@@ -13,7 +13,7 @@ import type { Context } from '@deepseek-ai/cordis'
 // error, so scope resolution goes through the sessions service (scopeOf
 // method) instead of the standalone helper.
 import type { ISessions, SessionFace, SessionId } from '@deepseek-ai/dsh-client-runtime/client'
-import type { ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attachment'
+import type { ImageAttachmentRef, ImageMediaType, MediaAttachmentRef, VideoAttachmentRef, VideoMediaType } from '@deepseek-ai/dsh-attachment'
 import type { ComposerAttachment } from './contract/slots.ts'
 import type { QueueAction, QueueItemId } from './contract/queue.ts'
 import type { ComposerBlocks } from './input/blocks.ts'
@@ -59,9 +59,9 @@ export interface IConversation {
 }
 
 /** Create one browser-only draft descriptor; only its id enters input state. */
-function browserDraftAttachment(file: File): ComposerAttachment {
+function browserDraftAttachment(file: File, kind: ComposerAttachment['kind']): ComposerAttachment {
   return {
-    kind: 'image',
+    kind,
     id: crypto.randomUUID() as DraftAttachmentId,
     previewUrl: URL.createObjectURL(file),
     file,
@@ -83,6 +83,19 @@ export class UnsupportedImageMediaTypeError extends Error {
   constructor(mediaType: string) {
     super(`unsupported image media type: ${mediaType || '(empty)'}`)
     this.name = 'UnsupportedImageMediaTypeError'
+    this.mediaType = mediaType
+  }
+}
+
+/** Unsupported browser-declared video type, localized by the UI boundary. */
+export class UnsupportedVideoMediaTypeError extends Error {
+  /** Browser-declared MIME value, possibly empty. */
+  readonly mediaType: string
+
+  /** @param mediaType - Browser-declared MIME value, possibly empty. */
+  constructor(mediaType: string) {
+    super(`unsupported video media type: ${mediaType || '(empty)'}`)
+    this.name = 'UnsupportedVideoMediaTypeError'
     this.mediaType = mediaType
   }
 }
@@ -149,7 +162,7 @@ export class ConversationController extends Service implements IConversation {
     if (attachments.length !== imageIds.length) {
       throw new Error('conversation.sendSession: one or more draft images are no longer available')
     }
-    const uploaded = await this.serializeImages(attachments.map(attachment => attachment.file))
+    const uploaded = await this.serializeAttachments(attachments)
     const content = [...uploaded, ...(text === '' ? [] : [{ type: 'text' as const, text }])]
     const result = await session.prompt(content, mode)
     if (!result.ok) throw new Error(`conversation.send failed: ${result.error.code}: ${result.error.message}`)
@@ -162,9 +175,8 @@ export class ConversationController extends Service implements IConversation {
    * @returns ordered draft descriptors.
    */
   createDraftImages(files: readonly File[]): readonly ComposerAttachment[] {
-    for (const file of files) imageMediaType(file.type)
     return files.map((file) => {
-      const attachment = browserDraftAttachment(file)
+      const attachment = browserDraftAttachment(file, mediaKind(file.type))
       this.draftAttachments.set(attachment.id, attachment)
       this.createdImageUrls.add(attachment.previewUrl)
       return attachment
@@ -212,21 +224,42 @@ export class ConversationController extends Service implements IConversation {
    * @returns browser URL valid until its rendered session is released.
    */
   resolveImage(sessionId: SessionId, attachment: ImageAttachmentRef): Promise<string> {
-    if (this.disposed) return Promise.reject(new Error('conversation.resolveImage: service is disposed'))
+    return this.resolveMedia(sessionId, attachment)
+  }
+
+  /**
+   * Resolve and cache one session-authorized historical video URL.
+   * @param sessionId - owning session authorization scope.
+   * @param attachment - durable video reference.
+   * @returns browser URL valid until its rendered session is released.
+   */
+  resolveVideo(sessionId: SessionId, attachment: VideoAttachmentRef): Promise<string> {
+    return this.resolveMedia(sessionId, attachment)
+  }
+
+  /**
+   * Shared image/video URL resolver: the read path and cache are media-type
+   * agnostic (the blob type comes from the reference's own `mediaType`).
+   * @param sessionId - owning session authorization scope.
+   * @param attachment - durable media reference.
+   * @returns browser URL valid until its rendered session is released.
+   */
+  private resolveMedia(sessionId: SessionId, attachment: MediaAttachmentRef): Promise<string> {
+    if (this.disposed) return Promise.reject(new Error('conversation.resolveMedia: service is disposed'))
     const key = `${sessionId}:${attachment.attachmentId}`
     const cached = this.imageUrls.get(key)
     if (cached !== undefined) return cached.pending
     const generation = this.imageGenerations.get(sessionId) ?? 0
     const session = this.requireSessions().binding(sessionId)?.session
     if (session === undefined) {
-      return Promise.reject(new Error(`conversation.resolveImage: unknown session "${sessionId}"`))
+      return Promise.reject(new Error(`conversation.resolveMedia: unknown session "${sessionId}"`))
     }
     const pending = session.readAttachment(attachment.attachmentId)
       .then((result) => {
         if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`)
-        if (this.disposed) throw new Error('conversation.resolveImage: service was disposed before loading completed')
+        if (this.disposed) throw new Error('conversation.resolveMedia: service was disposed before loading completed')
         if ((this.imageGenerations.get(sessionId) ?? 0) !== generation) {
-          throw new Error('historical image scope was released before loading completed')
+          throw new Error('historical media scope was released before loading completed')
         }
         if (typeof URL.createObjectURL !== 'function') {
           return `data:${result.value.attachment.mediaType};base64,${bytesToBase64(result.value.data)}`
@@ -312,15 +345,26 @@ export class ConversationController extends Service implements IConversation {
     return sessions
   }
 
-  /** Convert browser files to canonical base64 prompt parts. */
-  private serializeImages(images: readonly File[]): Promise<Parameters<SessionFace['prompt']>[0]> {
-    return Promise.all(images.map(async file => ({
-      type: 'image' as const,
-      mediaType: imageMediaType(file.type),
-      data: bytesToBase64(new Uint8Array(await file.arrayBuffer())),
-      ...(file.name === '' ? {} : { name: file.name }),
-    })))
+  /** Convert browser-owned draft media to canonical base64 prompt parts. */
+  private serializeAttachments(attachments: readonly ComposerAttachment[]): Promise<Parameters<SessionFace['prompt']>[0]> {
+    return Promise.all(attachments.map(async (attachment) => {
+      const data = bytesToBase64(new Uint8Array(await attachment.file.arrayBuffer()))
+      const name = attachment.file.name === '' ? {} : { name: attachment.file.name }
+      return attachment.kind === 'video'
+        ? { type: 'video' as const, mediaType: videoMediaType(attachment.file.type), data, ...name }
+        : { type: 'image' as const, mediaType: imageMediaType(attachment.file.type), data, ...name }
+    }))
   }
+}
+
+/** Classify one browser-declared MIME type as image or video (throws on neither). */
+function mediaKind(value: string): ComposerAttachment['kind'] {
+  if (value.startsWith('video/')) {
+    videoMediaType(value)
+    return 'video'
+  }
+  imageMediaType(value)
+  return 'image'
 }
 
 function imageMediaType(value: string): ImageMediaType {
@@ -332,6 +376,17 @@ function imageMediaType(value: string): ImageMediaType {
       return value
     default:
       throw new UnsupportedImageMediaTypeError(value)
+  }
+}
+
+function videoMediaType(value: string): VideoMediaType {
+  switch (value) {
+    case 'video/mp4':
+    case 'video/webm':
+    case 'video/quicktime':
+      return value
+    default:
+      throw new UnsupportedVideoMediaTypeError(value)
   }
 }
 

@@ -128,7 +128,8 @@
 }
 
 .crumb:hover {
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .crumbChevron {
@@ -352,7 +353,8 @@
 }
 
 .showHiddenToggle:hover {
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .showHiddenToggle:disabled {

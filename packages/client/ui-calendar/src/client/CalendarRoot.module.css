@@ -1,0 +1,264 @@
+/* 成果日历 sidebar entry + floating calendar card + results popover.
+   Theme-following through --dsw-* tokens; the heat palette is fixed blue. */
+
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.trigger:hover { background: var(--dsw-alias-button-hover-fill); color: var(--dsw-alias-button-hover-fg); }
+/* 收起（rail）态：纯图标按钮，居中的 32px 方格，与画布等底部动作一致、各自占一行。 */
+.triggerRail { width: 32px; height: 32px; padding: 0; justify-content: center; }
+/* Open (selected) state: same deep-blue fill + white as the hover state and
+   the sibling footer actions' pressed states. */
+.triggerActive { background: var(--dsw-alias-button-hover-fill); color: var(--dsw-alias-button-hover-fg); }
+.glyph { width: 16px; height: 16px; flex: none; }
+.triggerLabel { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- floating layers ---- */
+.panel, .results {
+  position: fixed;
+  bottom: 16px;
+  z-index: 60;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, .18), 0 3px 10px rgba(0, 0, 0, .08);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ---- calendar card ---- */
+.panel { width: 210px; padding: 10px 12px; }
+.calNav { display: flex; align-items: center; gap: 6px; padding-bottom: 6px; }
+.monthLabel { flex: 1; font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+.navBtn {
+  width: 21px; height: 21px;
+  border-radius: 6px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px; line-height: 1;
+  cursor: pointer;
+  display: grid; place-items: center;
+}
+.navBtn:hover { background: var(--dsw-alias-button-hover-fill); color: var(--dsw-alias-button-hover-fg); border-color: transparent; }
+.todayBtn {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.todayBtn:hover { background: var(--dsw-alias-button-hover-fill); color: var(--dsw-alias-button-hover-fg); border-color: transparent; }
+.weekRow { display: grid; grid-template-columns: repeat(7, 1fr); }
+.wd { text-align: center; font-size: 10px; color: var(--dsw-alias-label-caption); padding: 1px 0; }
+.grid { display: grid; grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(6, auto); gap: 3px; }
+.cell {
+  aspect-ratio: 1 / 1;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  padding: 0;
+  background: var(--dsw-alias-bg-base);
+  cursor: pointer;
+  position: relative;
+  transition: border-color .12s, background .12s;
+  font: inherit;
+  color: inherit;
+}
+.cell:hover { border-color: var(--dsw-alias-border-l2); }
+.dim { opacity: .38; }
+.dnum { position: absolute; top: 3px; left: 5px; font-size: 10.5px; font-weight: 600; color: var(--dsw-alias-label-tertiary); }
+.today { box-shadow: 0 2px 8px rgba(65, 118, 230, .5); }
+.selected { border-color: var(--dsw-alias-state-business-primary); box-shadow: inset 0 0 0 1px var(--dsw-alias-state-business-primary); }
+.today.selected { box-shadow: 0 2px 8px rgba(65, 118, 230, .5), inset 0 0 0 1px var(--dsw-alias-state-business-primary); }
+/* 今天标记：数字背后的圆圈，颜色随日格背景自适应。
+   白格（无热力）→ 深蓝圆 + 白数字；非白格（有热力）→ 白圆 + 深蓝数字。
+   查看其他日期时只留圆圈（数字由渲染层决定）。 */
+.todayMark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 18px;
+  height: 18px;
+  /* !important：覆盖全局像素风主题的 * { border-radius: 0 !important } 重置，保证今日标记始终是圆圈。 */
+  border-radius: 50% !important;
+  background: #2f54b8;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+.h1 .todayMark, .h2 .todayMark, .h3 .todayMark, .h4 .todayMark {
+  background: #fff;
+  color: #2f54b8;
+}
+/* density heat: 无 / 1-2 / 3-5 / 6-9 / 10+ */
+.h0 { background: var(--dsw-alias-bg-base); }
+.h1 { background: #c7dcf8; }
+.h2 { background: #a3c4f2; }
+.h3 { background: #7ba5ea; }
+.h4 { background: #4f83dc; }
+.h1 .dnum, .h2 .dnum, .h3 .dnum, .h4 .dnum { color: #fff; }
+.legend { display: flex; align-items: center; gap: 4px; font-size: 10px; color: var(--dsw-alias-label-caption); padding-top: 7px; }
+.sw { width: 10px; height: 10px; border-radius: 3px; border: 1px solid var(--dsw-alias-border-l1); flex: none; }
+.l0 { background: var(--dsw-alias-bg-base); }
+.l1 { background: #c7dcf8; }
+.l2 { background: #a3c4f2; }
+.l3 { background: #7ba5ea; }
+.l4 { background: #4f83dc; }
+
+/* ---- results popover ---- */
+.results { width: 372px; max-height: min(540px, 80vh); }
+.detailHead { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 14px 8px; }
+.dateBig { flex: 1; font-size: 13px; font-weight: 650; color: var(--dsw-alias-label-primary); }
+.dateSub { font-size: 10.5px; color: var(--dsw-alias-label-caption); }
+.iconBtn {
+  width: 24px; height: 24px;
+  border: none; border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  display: grid; place-items: center;
+}
+.iconBtn:hover { background: var(--dsw-alias-button-hover-fill); color: var(--dsw-alias-button-hover-fg); }
+.xGlyph { width: 13px; height: 13px; }
+.detailFilters {
+  flex: none;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 0 14px 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+.filtersLabel { font-size: 10.5px; color: var(--dsw-alias-label-caption); flex: none; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.chip:hover { background: var(--dsw-alias-button-hover-fill); color: var(--dsw-alias-button-hover-fg); border-color: transparent; }
+.chipOn {
+  background: var(--dsw-alias-bg-module-platform);
+  border-color: var(--dsw-alias-state-business-primary);
+  color: var(--dsw-alias-state-business-primary);
+  font-weight: 500;
+}
+.toggle {
+  margin-left: auto;
+  display: flex; align-items: center; gap: 5px;
+  border: none; background: transparent;
+  font: inherit; font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.switch {
+  width: 26px; height: 15px;
+  border-radius: 999px;
+  background: var(--dsw-alias-border-l3);
+  position: relative;
+  transition: background .15s;
+  flex: none;
+}
+.switch::after {
+  content: '';
+  position: absolute; left: 2px; top: 2px;
+  width: 11px; height: 11px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left .15s;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .2);
+}
+.toggleOn .switch { background: var(--dsw-alias-state-business-primary); }
+.toggleOn .switch::after { left: 13px; }
+.detailList {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 60px;
+  padding: 8px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dsw-alias-border-l3) transparent;
+  overscroll-behavior: contain;
+}
+.empty { color: var(--dsw-alias-label-caption); text-align: center; padding: 26px 0; font-size: 12px; line-height: 1.7; }
+
+/* flex: none 让卡片保持自然高度：展开成果项时向下挤出（而不是被压缩裁切），
+   列表内容超出弹窗高度时由 .detailList 滚动查看。 */
+.card { flex: none; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); overflow: hidden; }
+.card:hover { border-color: var(--dsw-alias-border-l2); }
+.cardHead {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none; background: transparent;
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  text-align: left;
+}
+.title { font-size: 12.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cardHead:hover .title { color: var(--dsw-alias-state-business-primary); }
+.wsTag {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-module-platform);
+  border-radius: 5px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+.fileBadge { flex: none; font-size: 10.5px; color: var(--dsw-alias-label-tertiary); }
+.time { flex: none; margin-left: auto; font-size: 10.5px; color: var(--dsw-alias-label-caption); }
+.chev { flex: none; width: 15px; height: 15px; color: var(--dsw-alias-label-caption); transition: transform .15s; }
+.chevOpen { transform: rotate(90deg); }
+.cardBody { border-top: 1px solid var(--dsw-alias-border-l1); padding: 8px 10px 10px; }
+.summary { font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-secondary); margin-bottom: 8px; }
+.filesLabel { font-size: 10.5px; font-weight: 500; color: var(--dsw-alias-label-caption); margin-bottom: 5px; }
+.fileRow {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-markdown-code-block);
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  padding: 4px 7px;
+  margin-bottom: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cardActions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.openBtn {
+  font-size: 11px;
+  padding: 4px 10px;
+  border: none; border-radius: 6px;
+  background: var(--dsw-alias-button-contrast-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-weight: 500;
+  cursor: pointer;
+}
+.openBtn:hover { background: var(--dsw-alias-button-hover-fill); color: var(--dsw-alias-button-hover-fg); }

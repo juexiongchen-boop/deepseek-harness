@@ -74,6 +74,11 @@
   opacity: 1;
 }
 
+.remove:hover {
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+}
+
 /* Touch surfaces have no hover to reveal the control. */
 @media (pointer: coarse) {
   .remove {
@@ -106,7 +111,9 @@
 }
 
 .arrow:hover {
-  background: var(--dsw-alias-interactive-bg-hover-solid);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+  border-color: transparent;
 }
 
 .arrowLeft {

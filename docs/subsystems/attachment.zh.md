@@ -109,7 +109,33 @@ abstract saveImage(input: SaveImageAttachment): Promise<ImageAttachmentRef>
  * @throws the signal reason when aborted, or a storage error when verification fails.
  */
 abstract readImage(ref: ImageAttachmentRef, signal?: AbortSignal): Promise<StoredImageAttachment>
+
+/**
+ * Validate one video without persisting it. Default rejects; video-capable
+ * stores override. Batch callers validate every member before saving any member.
+ * @param input - encoded bytes, declared media type, and optional display name.
+ * @returns completion after the container header has been inspected.
+ */
+async validateVideo(input: SaveVideoAttachment): Promise<void>
+
+/**
+ * Validate and durably commit one video before its owning session event is appended.
+ * Default rejects; video-capable stores override.
+ * @param input - encoded bytes, declared media type, and optional display name.
+ * @returns a durable content-addressed reference.
+ */
+async saveVideo(input: SaveVideoAttachment): Promise<VideoAttachmentRef>
+
+/**
+ * Read one video and verify that bytes still match the recorded reference.
+ * Default rejects; video-capable stores override.
+ * @param ref - durable reference from the session log.
+ * @param signal - optional cancellation for backend read and verification work.
+ * @returns the verified bytes and canonical reference.
+ * @throws the signal reason when aborted, or a storage error when verification fails.
+ */
+async readVideo(ref: VideoAttachmentRef, signal?: AbortSignal): Promise<StoredVideoAttachment>
 ```
 
-Source: [`packages/attachment/attachment/src/index.ts:29`](../../packages/attachment/attachment/src/index.ts)
+Source: [`packages/attachment/attachment/src/index.ts:41`](../../packages/attachment/attachment/src/index.ts)
 <!-- END GENERATED cordis-surface -->

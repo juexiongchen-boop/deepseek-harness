@@ -61,8 +61,8 @@
 }
 
 .action:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 /* Unavailable stays focusable and hoverable so Tooltip can explain why. */

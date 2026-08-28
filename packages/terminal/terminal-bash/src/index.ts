@@ -8,11 +8,11 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import { TerminalBackendCleanupError } from '@deepseek-ai/dsh-terminal'
-import type { TerminalBackend, TerminalBackendSpawnSpec } from '@deepseek-ai/dsh-terminal'
+import type { TerminalBackend, TerminalBackendSpawnSpec, TerminalSandboxFacts } from '@deepseek-ai/dsh-terminal'
 import type { SubprocessTerminalHandle, SubprocessTerminalSpawnSpec } from '@deepseek-ai/dsh-subprocess'
-import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { effectiveSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
-import { type Config, type ResolvedConfig, validateConfig } from './config.ts'
+import { type Config, type ResolvedConfig, resolveShellPath, validateConfig } from './config.ts'
 import { LocalPtySession } from './session.ts'
 import { CONTROLLED_PROMPT } from './sanitize.ts'
 
@@ -68,15 +68,28 @@ function childEnvironment(spec: TerminalBackendSpawnSpec): Record<string, string
   }
 }
 
-function spawnArgv(ctx: Context, config: ResolvedConfig, policy: SandboxExecutionPolicy): string[] {
-  const argv = [config.shellPath, ...config.shellArgs]
-  if (policy.mode === 'danger-full-access') return argv
+function spawnArgv(ctx: Context, config: ResolvedConfig, policy: SandboxExecutionPolicy): { argv: string[]; sandbox: TerminalSandboxFacts } {
+  const argv = [resolveShellPath(config.shellPath), ...config.shellArgs]
+  if (policy.mode === 'danger-full-access') {
+    return {
+      argv,
+      sandbox: { mode: 'danger-full-access', enforcement: 'full', denialSignatures: [] },
+    }
+  }
   const sandbox = ctx.get('sandbox')
   if (sandbox === undefined) {
     throw new Error(`terminal-bash: sandbox mode "${policy.mode}" requires a ctx.sandbox provider in the execution world`)
   }
   // Re-state the discriminant because object spread does not preserve its narrowed type.
-  return sandbox.confine(argv, { ...policy, mode: policy.mode }).argv
+  const confined = sandbox.confine(argv, { ...policy, mode: policy.mode })
+  return {
+    argv: confined.argv,
+    sandbox: {
+      mode: policy.mode,
+      enforcement: confined.enforcement,
+      denialSignatures: confined.denialSignatures,
+    },
+  }
 }
 
 // TODO(pty-initialize-race-home): Fold this outer abort race into
@@ -119,11 +132,14 @@ export class BashTerminalBackend implements TerminalBackend {
   async spawn(spec: TerminalBackendSpawnSpec): Promise<LocalPtySession> {
     spec.signal?.throwIfAborted()
     ensureSandboxModeFence(this.ctx, spec.owner)
-    const policy = this.ctx.sandboxPolicy.resolve({ session: spec.owner.session })
-    const argv = spawnArgv(this.ctx, this.config, policy)
-    if (argv[0] === undefined) throw new Error('terminal-bash: sandbox returned empty argv')
+    const policy = this.ctx.sandboxPolicy.resolve({
+      session: spec.owner.session,
+      ...spec.sandboxMode !== undefined ? { mode: spec.sandboxMode as SandboxMode } : {},
+    })
+    const wrapped = spawnArgv(this.ctx, this.config, policy)
+    if (wrapped.argv[0] === undefined) throw new Error('terminal-bash: sandbox returned empty argv')
     const terminal = await this.spawnTerminal({
-      argv,
+      argv: wrapped.argv,
       cwd: spec.cwd ?? policy.workspaceRoot,
       env: childEnvironment(spec),
       rows: this.config.rows,
@@ -132,6 +148,7 @@ export class BashTerminalBackend implements TerminalBackend {
       signal: spec.signal,
     })
     const session = this.createSession(terminal, this.config)
+    session.sandbox = wrapped.sandbox
     try {
       await initializeSession(session, spec.signal)
       return session

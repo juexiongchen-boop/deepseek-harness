@@ -262,7 +262,7 @@ describe('StatsLine', () => {
       tokenUsage: USAGE,
       contextPressure: { pressureTokens: 32_000, contextWindow: 128_000 },
     })} />)
-    // Context occupancy lives on the composer's ContextMeter ring, not here.
+    // Context occupancy lives on the composer's ContextMeter bar, not here.
     expect(view.container.textContent)
       .toBe('Cache hit 90%| Input 100 tok · Output 5 tok')
   })

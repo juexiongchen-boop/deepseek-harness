@@ -219,7 +219,7 @@ function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<Questi
               return (
                 <button
                   type="button" key={`${option.label}-${String(optionIndex)}`}
-                  className={clsx(css.option, selected && question.multiSelect !== true && css.optionSelected)}
+                  className={clsx(css.option, selected && css.optionSelected)}
                   role={question.multiSelect === true ? 'checkbox' : 'radio'}
                   aria-checked={selected}
                   aria-label={display.label}

@@ -104,7 +104,7 @@
 }
 
 .discuss:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 @media (max-width: 720px) {

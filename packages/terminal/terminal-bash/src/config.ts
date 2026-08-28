@@ -1,6 +1,38 @@
 /** Validated configuration for the local PTY backend. */
 
+import { existsSync } from 'node:fs'
 import z from '@deepseek-ai/schemastery'
+
+/** POSIX default; kept as the schema default on every platform for stable configs. */
+export const DEFAULT_SHELL_PATH = '/bin/bash'
+
+/** Common Git Bash install locations probed when the POSIX default runs on Windows. */
+export const WINDOWS_BASH_CANDIDATES = [
+  'C:\\Program Files\\Git\\bin\\bash.exe',
+  'C:\\Program Files\\Git\\usr\\bin\\bash.exe',
+  'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
+] as const
+
+/**
+ * Resolve the configured bash path for the execution platform. A caller who
+ * configures a custom path always wins; only the POSIX default is remapped on
+ * Windows so the persistent bash tool keeps working on Git Bash hosts.
+ * @param configured - resolved `shellPath` config value.
+ * @param platform - target Node platform for deterministic tests.
+ * @returns the executable to hand to the PTY backend.
+ */
+export function resolveShellPath(
+  configured: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform !== 'win32' || configured !== DEFAULT_SHELL_PATH) return configured
+  for (const candidate of WINDOWS_BASH_CANDIDATES) {
+    if (existsSync(candidate)) return candidate
+  }
+  // Git Bash is not installed in a probed location; let CreateProcess search
+  // PATH for bash.exe rather than passing a POSIX-style path it cannot open.
+  return 'bash.exe'
+}
 
 /** Public plugin configuration. */
 export interface Config {

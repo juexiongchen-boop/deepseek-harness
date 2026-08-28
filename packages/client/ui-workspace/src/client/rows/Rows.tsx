@@ -175,7 +175,7 @@ export function ProjectRowItem({ group, onToggle, onCreate, actions, drag, t }: 
                 aria-label={t('actions.workspace.aria', { name: label })}
                 onClick={(e) => { e.stopPropagation(); setMenuOpen(v => !v) }}
               >
-                <IconEllipsisOutline16 />
+                <IconEllipsisOutline16 size={24} />
               </button>
             )}
           />
@@ -186,13 +186,15 @@ export function ProjectRowItem({ group, onToggle, onCreate, actions, drag, t }: 
           aria-label={t('actions.newSession.aria', { name: label })}
           onClick={(e) => { e.stopPropagation(); onCreate() }}
         >
-          <IconPlusOutline16 />
+          <IconPlusOutline16 size={24} />
         </button>
       </span>
     </div>
   )
-  // The ungrouped bucket has no backing Workspace: no card to show.
-  if (row.createdAt === undefined) return ownRow
+  // The ungrouped bucket has no backing Workspace: no card to show, and the
+  // current Workspace needs none — its path is already the working context;
+  // other Workspaces keep the card to disambiguate their paths.
+  if (row.createdAt === undefined || row.containsCurrent) return ownRow
   return (
     <HoverCard
       anchor={ownRow}
@@ -277,9 +279,7 @@ function SessionHoverContent({ node, now, t }: { node: SessionNode; now: number;
   return (
     <div className={css.hoverContent}>
       <div className={css.hoverTitle}>{displayTitle(node, t)}</div>
-      {/* Same placeholder rule as the row's trailing cell: no timestamp
-          before the first prompt. */}
-      {!node.blank && <div className={css.hoverTime}>{hoverTimeLabel(node.updatedAt, now, t)}</div>}
+      <div className={css.hoverTime}>{hoverTimeLabel(node.updatedAt, now, t)}</div>
       {statuses.map(status => (
         <div className={css.hoverStatus} key={status.label}>
           <StateDot state={status.state} />
@@ -454,7 +454,7 @@ export function SessionNodeItem({ node, currentId, now, onOpen, onRename, onFork
                 aria-label={t('actions.session.aria', { name: title })}
                 onClick={(e) => { e.stopPropagation(); setMenuOpen(v => !v) }}
               >
-                <IconEllipsisOutline16 />
+                <IconEllipsisOutline16 size={24} />
               </button>
             )}
           />

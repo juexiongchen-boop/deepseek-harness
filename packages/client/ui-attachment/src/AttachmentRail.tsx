@@ -14,6 +14,8 @@ export interface AttachmentRailItem {
   id: string
   /** Object or data URL rendered as the thumbnail. */
   previewUrl: string
+  /** Media kind; defaults to image (video items render a muted first-frame preview). */
+  kind?: 'image' | 'video'
   /** Image alt text (display name with the owner's fallback applied). */
   alt: string
   /** Accessible label of the item's remove control. */
@@ -172,7 +174,9 @@ export function AttachmentRail<T extends AttachmentRailItem>({ items, labels, on
               title={labels.open}
               onClick={() => { onOpen(item) }}
             >
-              <img src={item.previewUrl} alt={item.alt} />
+              {item.kind === 'video'
+                ? <video src={item.previewUrl} muted preload="metadata" playsInline />
+                : <img src={item.previewUrl} alt={item.alt} />}
             </button>
             <button
               type="button"

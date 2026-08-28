@@ -39,6 +39,7 @@
           * You don't have access to the internet via this tool.
           * You do have access to a mirror of common linux and python packages via apt and pip.
           * State is persistent across command calls and discussions with the user.
+          * Commands may run under a file sandbox. A blocked file operation is reported as [sandbox: file access denied under <mode> mode] — a policy denial, not a bug in the command. Do not retry another way; instead retry the exact command once with sandbox_permissions (the narrowest wider mode that suffices) + justification. The approval prompt asks the user. An approved escalation widens this persistent shell until it is reset.
           * To inspect a particular line range of a file, e.g. lines 10-25, try 'sed -n 10,25p /path/to/the/file'.
           * Please avoid commands that may produce a very large amount of output.
           * Please run long lived commands in the background, e.g. 'sleep 10 &' or start a server in the background.

@@ -7,12 +7,12 @@
  * (running/removed/promptError) are self-selected via useSession. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ChangeEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react'
+import type { ChangeEvent, CompositionEvent, DragEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   IconPlusOutline16, IconWarningOutline16, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { AttachmentRail, DropOverlay, ImageLightbox } from '@deepseek-ai/dsh-client-ui-attachment'
+import { AttachmentRail, DropOverlay, ImageLightbox, VideoLightbox } from '@deepseek-ai/dsh-client-ui-attachment'
 import type { AttachmentRailItem } from '@deepseek-ai/dsh-client-ui-attachment'
 // Type-only: the `plan` projection key merge (the TodoDock posture — the
 // composer reads a host-computed value; the domain owns the key).
@@ -88,6 +88,7 @@ export function InputBar({
   // The deployment's image-intake limits (absent while no attachment service
   // is composed — the pre-check below then defers entirely to the host).
   const imageLimits = useProjection('imageLimits')
+  const videoLimits = useProjection('videoLimits')
   // Prompt failures are ordinary failures (no create/attach transaction exists
   // anymore): the toast announces promptError, the draft stays in the machine,
   // and the user resubmits. A remount over a session whose machine still holds
@@ -106,15 +107,74 @@ export function InputBar({
   const dragDepthRef = useRef(0)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const mirrorRef = useRef<HTMLDivElement | null>(null)
+  // Caret rule: after a native edit the browser positions the caret itself;
+  // onChange records the draft that edit produced so the caret effect below
+  // can tell native edits apart from external draft writes.
+  const lastNativeDraftRef = useRef<string | null>(null)
+  // Cut/paste declare their exact caret through restoreCaret; the caret effect
+  // consumes the declaration when it applies the caret on commit.
+  const plannedCaretRef = useRef<number | null>(null)
   // IME guard: composition Enter picks a candidate, it must not send. The ref outlives renders;
   // clearing is deferred one tick because Safari delivers the closing keydown AFTER compositionend.
   const composingRef = useRef(false)
-  const onCompositionStart = (): void => {
+  // Geometry at composition open: the selection end the session started over and
+  // the value's length then — the commit-caret target derives from these below.
+  const compositionOpenRef = useRef<{ end: number; valueLength: number } | null>(null)
+  // The trailing commit-caret assertion and the value it was computed against: a
+  // deliberate caret gesture (keydown / pointerdown / a new session) cancels it,
+  // and any edit since the first snap voids its stale target.
+  const commitSnapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const commitSnapValueRef = useRef('')
+  const cancelCommitSnap = (): void => {
+    if (commitSnapTimerRef.current !== null) {
+      clearTimeout(commitSnapTimerRef.current)
+      commitSnapTimerRef.current = null
+    }
+  }
+  const onCompositionStart = (e: CompositionEvent<HTMLTextAreaElement>): void => {
     composingRef.current = true
+    cancelCommitSnap() // a new session supersedes the previous one's pending re-assertion
+    const el = e.currentTarget
+    // selectionEnd is number|null in lib.dom; the type-aware lint program narrows it.
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    compositionOpenRef.current = { end: el.selectionEnd ?? el.value.length, valueLength: el.value.length }
   }
   const onCompositionEnd = (): void => {
+    const open = compositionOpenRef.current
+    compositionOpenRef.current = null
     setTimeout(() => {
       composingRef.current = false
+      // An IME can leave the caret inside the just-committed run (before the
+      // last character), which reads as a misaligned caret against the backdrop
+      // glyphs. Snap it after the last COMMITTED character once composition
+      // closes — the caret rule elsewhere only covers non-native draft writes,
+      // while this covers the composition-commit case itself. The committed
+      // run's end is the session's opening selection end shifted by the value's
+      // length change across the session (the composition string left the
+      // value, the committed text entered it): the draft's end for an
+      // end-anchored session, mid-draft for a mid-draft one — never blindly
+      // the draft's end.
+      const el = inputRef.current
+      if (el === null || document.activeElement !== el || el.value.length === 0) return
+      const committedEnd = open === null
+        ? el.value.length
+        : open.end + (el.value.length - open.valueLength)
+      const caret = Math.max(0, Math.min(committedEnd, el.value.length))
+      el.setSelectionRange(caret, caret)
+      // A TSF IME (Windows) can still place its own commit caret AFTER this
+      // tick — the observed "caret before the last character" a single snap
+      // misses — so re-assert once a beat later. The cancellation paths and
+      // the value check keep a deliberate caret move or a further edit from
+      // being overridden.
+      commitSnapValueRef.current = el.value
+      cancelCommitSnap()
+      commitSnapTimerRef.current = setTimeout(() => {
+        commitSnapTimerRef.current = null
+        const again = inputRef.current
+        if (again === null || document.activeElement !== again) return
+        if (again.value !== commitSnapValueRef.current) return
+        again.setSelectionRange(caret, caret)
+      }, 60)
     }, 10)
   }
 
@@ -231,18 +291,39 @@ export function InputBar({
     revealSelectionFocus(el)
   }, [draft !== ''])
 
+  // Caret rule: the caret lands after the last character whenever the draft
+  // changes for any reason other than a native edit. External draft writes
+  // (session switch, workspace hand-off, failed-send restore, menu picks)
+  // never pass through onChange, so no engine positions the caret for them:
+  // a reused, focused textarea keeps its old offset and the caret lands
+  // mid-text. Own the rule here while the box has focus. Cut/paste declare
+  // their exact caret through restoreCaret; a live paste attempt's
+  // insertedRange.end keeps the caret on the insertion even when the async
+  // token upgrade rewrites the draft afterwards.
+  useEffect(() => {
+    const el = inputRef.current
+    if (el === null) return
+    if (lastNativeDraftRef.current === draft) return
+    lastNativeDraftRef.current = draft
+    const planned = plannedCaretRef.current
+    plannedCaretRef.current = null
+    if (locked || document.activeElement !== el) return
+    const caret = planned
+      ?? (keyboard?.snapshot.paste !== undefined ? keyboard.snapshot.paste.insertedRange.end : el.value.length)
+    el.setSelectionRange(caret, caret)
+    revealCaret(caret)
+  }, [draft, locked, keyboard])
+
   // Caret restore after an edit the composer performs itself. The machine owns
   // the draft and the undo log, so paste and cut suppress the native edit and
   // write the value through the machine — and a
   // programmatic selection change reveals nothing: measured in chromium and
   // WebKit, pasting a long block leaves the view where it was while the caret
   // sits at the end of the draft. Native typing gets its reveal from the
-  // browser; these two have to ask for it, so they share one restore.
-  const restoreCaret = (el: HTMLTextAreaElement, caret: number): void => {
-    requestAnimationFrame(() => {
-      el.setSelectionRange(caret, caret)
-      revealCaret(caret)
-    })
+  // browser; these two have to ask for it. The declaration here is applied by
+  // the caret effect above on commit, when the value has landed in the DOM.
+  const restoreCaret = (_el: HTMLTextAreaElement, caret: number): void => {
+    plannedCaretRef.current = caret
   }
 
   // Wheel chaining on the draft scrollport, one lifetime (it is never
@@ -268,6 +349,8 @@ export function InputBar({
   }, [])
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
+    // A real key gesture supersedes the pending commit-caret re-assertion.
+    cancelCommitSnap()
     if (workspaceTrigger) {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
@@ -343,6 +426,8 @@ export function InputBar({
     if (keyboard === undefined || locked) return // disabled/read-only states cannot edit the draft
     if (machineBusy) return // submitting is the read-only span; adjudicating holds the pending lock
     const next = e.target.value
+    lastNativeDraftRef.current = next // native edit: the browser owns the caret for this draft
+    plannedCaretRef.current = null // a stale cut/paste declaration must not leak into the next write
     keyboard.setDraft(next)
     // selectionStart is number|null in lib.dom; the type-aware lint program narrows it.
     // oxlint-disable-next-line typescript/no-unnecessary-condition
@@ -416,6 +501,28 @@ export function InputBar({
     keyboard.track(keyboard.snapshot.draft, caret)
   }
 
+  // Explorer path-drop intake (dsh-better-sidebar drags a tree row): the
+  // absolute path arrives under a dedicated type, so OS file drops and plain
+  // text drags keep their existing paths untouched.
+  const onDragOverPath = (e: DragEvent<HTMLTextAreaElement>): void => {
+    if (!e.dataTransfer.types.includes('application/x-dsh-file-path')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+  }
+
+  const onDropPath = (e: DragEvent<HTMLTextAreaElement>): void => {
+    const path = e.dataTransfer.getData('application/x-dsh-file-path')
+    if (path === '') return
+    e.preventDefault()
+    if (keyboard === undefined || machineBusy || locked) return
+    const el = e.currentTarget
+    const sel = selectionOf(el)
+    keyboard.pasteBegin(path, sel)
+    const caret = sel.start + path.length
+    restoreCaret(el, caret)
+    keyboard.track(keyboard.snapshot.draft, caret)
+  }
+
   // Intake pre-check (DeepSeek Chat semantics): an addition that would break
   // a projected limit is refused as a whole batch, announced immediately, and
   // never enters the rail — no more submit-time failure rolling the rail
@@ -424,29 +531,47 @@ export function InputBar({
   const intakeImages = useCallback((files: readonly File[]): void => {
     if (addImages === undefined || files.length === 0) return
     const rejected = ((): string | null => {
-      if (imageLimits !== undefined) {
-        // Format precedes limits (DeepSeek Chat's filter order): a batch with
-        // a non-image must announce the format problem, not a count or size
-        // it could never pass anyway — addImages rejects it authoritatively.
-        if (files.some(file => !(imageLimits.mediaTypes as readonly string[]).includes(file.type))) {
-          return addImages(files)
-        }
-        if (attachments.length + files.length > imageLimits.maxImagesPerMessage) {
-          return t('image.tooMany', { count: imageLimits.maxImagesPerMessage })
-        }
-        if (files.some(file => file.size > imageLimits.maxImageBytes)) {
-          return t('image.fileTooLarge', { size: imageSizeText(imageLimits.maxImageBytes) })
-        }
-        const total = attachments.reduce((sum, attachment) => sum + attachment.file.size, 0)
-          + files.reduce((sum, file) => sum + file.size, 0)
-        if (total > imageLimits.maxMessageImageBytes) {
-          return t('image.totalTooLarge', { size: imageSizeText(imageLimits.maxMessageImageBytes) })
-        }
+      const images = files.filter(file => !file.type.startsWith('video/'))
+      const videos = files.filter(file => file.type.startsWith('video/'))
+      const imageCount = attachments.filter(attachment => attachment.kind === 'image').length
+      const videoCount = attachments.filter(attachment => attachment.kind === 'video').length
+      // Format precedes limits (DeepSeek Chat's filter order): a batch with a
+      // non-image/non-video must announce the format problem, not a count or
+      // size it could never pass anyway — addImages rejects it authoritatively.
+      if (imageLimits !== undefined && images.some(file => !(imageLimits.mediaTypes as readonly string[]).includes(file.type))) {
+        return addImages(files)
+      }
+      if (videoLimits !== undefined && videos.some(file => !(videoLimits.mediaTypes as readonly string[]).includes(file.type))) {
+        return addImages(files)
+      }
+      if (imageLimits !== undefined && imageCount + images.length > imageLimits.maxImagesPerMessage) {
+        return t('image.tooMany', { count: imageLimits.maxImagesPerMessage })
+      }
+      if (videoLimits !== undefined && videoCount + videos.length > videoLimits.maxVideosPerMessage) {
+        return t('video.tooMany', { count: videoLimits.maxVideosPerMessage })
+      }
+      if (imageLimits !== undefined && images.some(file => file.size > imageLimits.maxImageBytes)) {
+        return t('image.fileTooLarge', { size: imageSizeText(imageLimits.maxImageBytes) })
+      }
+      if (videoLimits !== undefined && videos.some(file => file.size > videoLimits.maxVideoBytes)) {
+        return t('video.fileTooLarge', { size: imageSizeText(videoLimits.maxVideoBytes) })
+      }
+      const imageTotal = attachments.filter(attachment => attachment.kind === 'image')
+        .reduce((sum, attachment) => sum + attachment.file.size, 0)
+        + images.reduce((sum, file) => sum + file.size, 0)
+      const videoTotal = attachments.filter(attachment => attachment.kind === 'video')
+        .reduce((sum, attachment) => sum + attachment.file.size, 0)
+        + videos.reduce((sum, file) => sum + file.size, 0)
+      if (imageLimits !== undefined && imageTotal > imageLimits.maxMessageImageBytes) {
+        return t('image.totalTooLarge', { size: imageSizeText(imageLimits.maxMessageImageBytes) })
+      }
+      if (videoLimits !== undefined && videoTotal > videoLimits.maxMessageVideoBytes) {
+        return t('video.totalTooLarge', { size: imageSizeText(videoLimits.maxMessageVideoBytes) })
       }
       return addImages(files)
     })()
     if (rejected !== null) showToast(rejected)
-  }, [addImages, attachments, imageLimits, showToast, t])
+  }, [addImages, attachments, imageLimits, videoLimits, showToast, t])
 
   // Whole-page file-drop intake (DeepSeek Chat behavior): the listeners live
   // on the document so a drop anywhere over the window adds images, not only
@@ -512,7 +637,8 @@ export function InputBar({
   const railItems = useMemo<ComposerRailItem[]>(() => attachments.map(attachment => ({
     id: attachment.id,
     previewUrl: attachment.previewUrl,
-    alt: attachment.file.name || t('image.pending'),
+    kind: attachment.kind,
+    alt: attachment.file.name || (attachment.kind === 'video' ? t('video.label') : t('image.pending')),
     removeLabel: t('image.remove', { name: attachment.file.name }),
     attachment,
   })), [attachments, t])
@@ -521,6 +647,9 @@ export function InputBar({
     // Any caret/selection gesture ends a live paste attempt (the machine
     // cannot observe DOM selection). Cheap no-op when none is live.
     if (keyboard !== undefined && keyboard.snapshot.paste !== undefined) keyboard.invalidatePaste()
+    // A deliberate caret move also supersedes the pending commit-caret
+    // re-assertion (our own programmatic snaps do not fire select).
+    cancelCommitSnap()
     void e
   }
 
@@ -675,6 +804,13 @@ export function InputBar({
         onPointerDown={workspaceTrigger ? (e) => { e.stopPropagation() } : undefined}
       >
         {overlay !== undefined && <div className={css.overlayAnchor}>{overlay}</div>}
+        {/* Context occupancy: the horizontal progress bar pinned to the very
+            top of the card — above the accessory row, the attachment rail and
+            the draft — so it stays put as the composer grows taller (image
+            attachments included). Null until a provider reports pressure and
+            capacity, so the card's flex gap adds no space while it is
+            absent. */}
+        <ContextMeter useProjection={useProjection} t={t} />
         {accessory !== undefined && <div className={css.accessory}>{accessory}</div>}
         {railItems.length > 0 && (
           <div className={css.attachments}>
@@ -719,10 +855,13 @@ export function InputBar({
               rows={2}
               onChange={onChange}
               onKeyDown={onKeyDown}
+              onPointerDown={cancelCommitSnap}
               onSelect={onSelect}
               onCopy={(e) => { onCopyOrCut(e, false) }}
               onCut={(e) => { onCopyOrCut(e, true) }}
               onPaste={onPaste}
+              onDragOver={onDragOverPath}
+              onDrop={onDropPath}
               onCompositionStart={onCompositionStart}
               onCompositionEnd={onCompositionEnd}
             />
@@ -752,9 +891,11 @@ export function InputBar({
             {leftItems}
           </div>
           <div className={css.trailing}>
-            {rightItems}
+            {/* Contract order: the model seat, then input.right entries (a
+                control the user reaches on the way to sending), then the
+                primary send — matching the `conversation.input.right` doc. */}
             {renderSlot('conversation.input.model', { locked: modelSeatLocked })}
-            <ContextMeter useProjection={useProjection} t={t} />
+            {rightItems}
             {interruptible && (
               <Tooltip label={t('input.stop')} side="top" delayMs={500}>
                 <button
@@ -794,10 +935,18 @@ export function InputBar({
           </div>
         </div>
       </div>
-      {preview !== null && (
+      {preview !== null && preview.kind === 'image' && (
         <ImageLightbox
           src={preview.previewUrl}
           alt={preview.file.name || t('image.original')}
+          labels={lightboxLabels(t)}
+          onClose={closePreview}
+        />
+      )}
+      {preview !== null && preview.kind === 'video' && (
+        <VideoLightbox
+          src={preview.previewUrl}
+          title={preview.file.name || t('video.label')}
           labels={lightboxLabels(t)}
           onClose={closePreview}
         />

@@ -103,6 +103,8 @@ export class FakeApiClient implements IApiClient {
     () => Promise.resolve(ok({ attachment: { attachmentId: 'a' as never, mediaType: 'image/png', bytes: 1, width: 1, height: 1 }, data: 'AA==' }))
   onUpdateQueue: (payload: unknown) => Promise<RpcResponse<{ accepted: true }>> = () => Promise.resolve(ok({ accepted: true as const }))
   onCancel: (payload: unknown) => Promise<RpcResponse<{ accepted: true }>> = () => Promise.resolve(ok({ accepted: true as const }))
+  onArtifacts: (payload: unknown) => Promise<RpcResponse<{ files: { path: string; op: string; time: number }[]; lastAssistantText?: string; lastProductiveAt?: number }>> =
+    () => Promise.resolve(ok({ files: [] }))
 
   onDescribe: (payload: unknown) => Promise<RpcResponse<{
     version: string
@@ -146,6 +148,7 @@ export class FakeApiClient implements IApiClient {
     create: (payload: unknown) => this.record('session.create', payload, this.onCreate(payload)),
     history: (payload: { sessionId: SessionId; beforeSeq?: number; maxMessages?: number }) =>
       this.record('session.history', payload, this.onHistory(payload)),
+    artifacts: (payload: unknown) => this.record('session.artifacts', payload, this.onArtifacts(payload)),
     models: (payload: unknown) => this.record('session.models', payload, this.onModels(payload)),
     selectModel: (payload: { provider: string; model: string }) =>
       this.record('session.selectModel', payload, this.onSelectModel(payload)),

@@ -30,7 +30,8 @@
 
 .trigger:hover,
 .trigger:focus-visible {
-  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .trigger svg {
@@ -145,7 +146,8 @@
 }
 
 .disclosure:hover {
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .disclosureOpen {
@@ -269,5 +271,6 @@
 }
 
 .refresh:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }

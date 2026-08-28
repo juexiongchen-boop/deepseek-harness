@@ -14,9 +14,9 @@ import type { ReactNode } from 'react'
 import type { AssistantBlock } from '@deepseek-ai/dsh-client-runtime/client'
 import { JsonBlock, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives'
-import { ImageGallery, type ImageLoader } from '@deepseek-ai/dsh-client-ui-attachment'
+import { ImageGallery, type ImageLoader, VideoGallery, type VideoLoader } from '@deepseek-ai/dsh-client-ui-attachment'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
-import { messageImageLabels } from '../image-labels.ts'
+import { messageImageLabels, messageVideoLabels } from '../image-labels.ts'
 import { ReasoningRow } from './ReasoningRow.tsx'
 import css from './AssistantMarkdown.module.css'
 
@@ -27,6 +27,8 @@ export interface AssistantMarkdownProps {
   interrupted?: boolean | undefined
   /** Session-authorized durable image loader. */
   loadImage?: ImageLoader
+  /** Session-authorized durable video loader. */
+  loadVideo?: VideoLoader
   /** Resolved prose file mentions for this Assistant's closing turn. */
   mentions?: MarkdownFileMentions | undefined
   /** The owning view's locale seat, passed down as a plain prop. */
@@ -35,9 +37,10 @@ export interface AssistantMarkdownProps {
 
 /** Reasoning block as the Think variant summary row (figma 39:28304). */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
-  blocks, streaming, interrupted, loadImage, mentions, t,
+  blocks, streaming, interrupted, loadImage, loadVideo, mentions, t,
 }: AssistantMarkdownProps) {
   const imageLoader = loadImage ?? (() => Promise.reject(new Error(t('image.serviceUnavailable'))))
+  const videoLoader = loadVideo ?? (() => Promise.reject(new Error(t('video.serviceUnavailable'))))
   // Stable per locale revision (t identity changes on switch): a fresh object
   // per render would rebuild MarkdownText's component table every chunk.
   const codeLabels = useMemo(() => ({ copyLabel: t('copy'), copiedLabel: t('copied') }), [t])
@@ -83,6 +86,20 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
           i += 1
         }
         rendered.push(<ImageGallery key={start} images={group} load={imageLoader} align="start" labels={messageImageLabels(t)} />)
+        break
+      }
+      case 'video': {
+        // Consecutive video blocks share one gallery so several stack into a
+        // column instead of each opening a one-video group of its own.
+        const start = i
+        const group = [block]
+        while (i + 1 < blocks.length) {
+          const next = blocks[i + 1]
+          if (next === undefined || next.kind !== 'video') break
+          group.push(next)
+          i += 1
+        }
+        rendered.push(<VideoGallery key={start} videos={group} load={videoLoader} align="start" labels={messageVideoLabels(t)} />)
         break
       }
       // Grouped into tool rows by ChatView; hasVisible above skips an empty shell.

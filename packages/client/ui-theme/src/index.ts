@@ -5,12 +5,12 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import { settingsNamespace } from '@deepseek-ai/dsh-settings'
 import { injectBootTheme } from './boot-theme.ts'
 import {
-  DEFAULT_PREFERENCE, THEME_SETTINGS_NAMESPACE, ThemeSettingsSchema,
+  DEFAULT_PREFERENCE, DEFAULT_SKIN, THEME_SETTINGS_NAMESPACE, ThemeSettingsSchema,
   type ThemePreference, type ThemeSettings,
 } from './theme-settings.ts'
 
 export {
-  DEFAULT_PREFERENCE, THEME_PREFERENCE_FIELD, THEME_PREFERENCES, THEME_SETTINGS_NAMESPACE,
+  DEFAULT_PREFERENCE, DEFAULT_SKIN, SKIN_FIELD, THEME_PREFERENCE_FIELD, THEME_PREFERENCES, THEME_SETTINGS_NAMESPACE,
   type ThemePreference, type ThemeSettings,
 } from './theme-settings.ts'
 
@@ -25,6 +25,15 @@ function readPreference(ctx: Context): ThemePreference {
   return section.preference
 }
 
+/** Read the registered skin id or use the default without a settings provider. */
+function readSkin(ctx: Context): string {
+  const settings = ctx.get('settings')
+  if (settings === undefined) return DEFAULT_SKIN
+  const section = settings.get(THEME_NAMESPACE) as ThemeSettings | undefined
+  if (section === undefined) return DEFAULT_SKIN
+  return section.skin === undefined ? DEFAULT_SKIN : section.skin
+}
+
 /**
  * Register the durable theme section and initial-theme index transform when
  * their optional Host services are composed.
@@ -36,7 +45,7 @@ export function apply(ctx: Context): void {
   })
   ctx.inject(['webServer'], (httpCtx) => {
     httpCtx.effect(
-      () => httpCtx.webServer.tapIndex(html => injectBootTheme(html, readPreference(ctx))),
+      () => httpCtx.webServer.tapIndex(html => injectBootTheme(html, readPreference(ctx), readSkin(ctx))),
       'client-ui-theme: initial theme bootstrap',
     )
   })

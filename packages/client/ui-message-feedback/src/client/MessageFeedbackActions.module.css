@@ -17,8 +17,8 @@
 }
 
 .action:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .action:disabled {
@@ -29,7 +29,8 @@
 /* A recorded rating stays legible without hover, so the signal survives a
    pointer leaving the row. */
 .action[data-active] {
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .noteOpen {
@@ -48,8 +49,8 @@
 }
 
 .noteOpen:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .noteEditor {
@@ -96,8 +97,8 @@
 }
 
 .noteCancel:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .failure {

@@ -11,7 +11,7 @@ import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type { Agent, ModelSelection, ModelSelectionRef, AgentOptions, AgentStatus } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-presets/types'
 import { AttachmentError } from '@deepseek-ai/dsh-attachment'
-import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { ImageAttachmentRef, MediaAttachmentRef, VideoAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { contentHasImage, createUserMessage, freezeMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { errorChain } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, MessageSource } from '@deepseek-ai/dsh-llm'
@@ -90,7 +90,7 @@ import type { ApprovalOutcome, ApprovalRequestId } from '@deepseek-ai/dsh-user-a
 // `ctx.get('approval')` without a value dependency on the seam (optional composition).
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { approvalResponsePayloadSchema } from './api/approvals.schema.ts'
-import { imageLimitsProjectionSchema, sessionListMetadataProjectionSchema } from './api/sessions.schema.ts'
+import { imageLimitsProjectionSchema, sessionListMetadataProjectionSchema, videoLimitsProjectionSchema } from './api/sessions.schema.ts'
 import { questionResponsePayloadSchema } from './api/questions.schema.ts'
 import type { ClientResponse, RpcError, RpcReceipt, RpcRequest, RpcResponse } from './api/rpc.ts'
 import { RpcId } from './api/rpc.ts'
@@ -109,6 +109,10 @@ import {
   inspectApiRemoteSession,
 } from '@deepseek-ai/dsh-api-remotes'
 import { canOpenNativePath, openNativePath, openNativeTextFile } from './native-path-opener.ts'
+import {
+  CALENDAR_FILE_OPS, CALENDAR_MAX_FILES, CALENDAR_SUMMARY_MAX_CODE_POINTS,
+} from './api/sessions.ts'
+import type { SessionArtifacts } from './api/sessions.ts'
 
 /** Page size when history is called without maxMessages. */
 const DEFAULT_MAX_MESSAGES = 50
@@ -147,29 +151,49 @@ function decodeBase64(data: string): Uint8Array {
   return new Uint8Array(decoded)
 }
 
-/** Validate one prompt as a batch before publishing any durable image object. */
+/** Validate one prompt as a batch before publishing any durable attachment object. */
 async function durablePromptContent(ctx: Context, content: readonly PromptContentPart[]): Promise<ContentBlock[]> {
   if (content.every(part => part.type === 'text')) {
     return content.map(part => ({ type: 'text', text: part.text }))
   }
-  const limits = ctx.attachments.imageLimits
-  if (content.filter(part => part.type === 'image').length > limits.maxImagesPerMessage) {
+  const imageLimits = ctx.attachments.imageLimits
+  const videoLimits = ctx.attachments.videoLimits
+  if (content.filter(part => part.type === 'image').length > imageLimits.maxImagesPerMessage) {
     throw new AttachmentError('Prompt exceeds the configured image-count limit.', 'TOO_MANY_IMAGES')
+  }
+  if (content.filter(part => part.type === 'video').length > videoLimits.maxVideosPerMessage) {
+    throw new AttachmentError('Prompt exceeds the configured video-count limit.', 'TOO_MANY_VIDEOS')
   }
   const prepared = content.map(part => part.type === 'text'
     ? part
     : { part, data: decodeBase64(part.data) })
-  const images = prepared.filter((part): part is Extract<typeof part, { data: Uint8Array }> => 'data' in part)
-  const totalBytes = images.reduce((sum, image) => sum + image.data.byteLength, 0)
-  if (totalBytes > limits.maxMessageImageBytes) {
+  const binaries = prepared.filter((part): part is Extract<typeof part, { data: Uint8Array }> => 'data' in part)
+  const imageBytes = binaries
+    .filter(item => item.part.type === 'image')
+    .reduce((sum, item) => sum + item.data.byteLength, 0)
+  const videoBytes = binaries
+    .filter(item => item.part.type === 'video')
+    .reduce((sum, item) => sum + item.data.byteLength, 0)
+  if (imageBytes > imageLimits.maxMessageImageBytes) {
     throw new AttachmentError('Prompt exceeds the configured aggregate image-byte limit.', 'IMAGES_TOO_LARGE')
   }
-  for (const image of images) {
-    await ctx.attachments.validateImage({
-      data: image.data,
-      mediaType: image.part.mediaType,
-      ...image.part.name === undefined ? {} : { name: image.part.name },
-    })
+  if (videoBytes > videoLimits.maxMessageVideoBytes) {
+    throw new AttachmentError('Prompt exceeds the configured aggregate video-byte limit.', 'VIDEOS_TOO_LARGE')
+  }
+  for (const item of binaries) {
+    if (item.part.type === 'image') {
+      await ctx.attachments.validateImage({
+        data: item.data,
+        mediaType: item.part.mediaType,
+        ...item.part.name === undefined ? {} : { name: item.part.name },
+      })
+    } else {
+      await ctx.attachments.validateVideo({
+        data: item.data,
+        mediaType: item.part.mediaType,
+        ...item.part.name === undefined ? {} : { name: item.part.name },
+      })
+    }
   }
   const blocks: ContentBlock[] = []
   for (const item of prepared) {
@@ -177,28 +201,37 @@ async function durablePromptContent(ctx: Context, content: readonly PromptConten
       blocks.push({ type: 'text', text: item.text })
       continue
     }
-    const attachment = await ctx.attachments.saveImage({
-      data: item.data,
-      mediaType: item.part.mediaType,
-      ...item.part.name === undefined ? {} : { name: item.part.name },
-    })
-    blocks.push({ type: 'image', attachment })
+    if (item.part.type === 'image') {
+      const attachment = await ctx.attachments.saveImage({
+        data: item.data,
+        mediaType: item.part.mediaType,
+        ...item.part.name === undefined ? {} : { name: item.part.name },
+      })
+      blocks.push({ type: 'image', attachment })
+    } else {
+      const attachment = await ctx.attachments.saveVideo({
+        data: item.data,
+        mediaType: item.part.mediaType,
+        ...item.part.name === undefined ? {} : { name: item.part.name },
+      })
+      blocks.push({ type: 'video', attachment })
+    }
   }
   return blocks
 }
 
-/** Search durable content for an image reference, including nested tool results. */
-function imageBlockIn(content: unknown, match: (ref: ImageAttachmentRef) => boolean): ImageAttachmentRef | undefined {
+/** Search durable content for a media (image or video) reference, including nested tool results. */
+function mediaBlockIn(content: unknown, match: (ref: MediaAttachmentRef) => boolean): MediaAttachmentRef | undefined {
   if (!Array.isArray(content)) return undefined
   for (const value of content) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
     const block = value as { type?: unknown; attachment?: unknown; content?: unknown }
-    if (block.type === 'image' && typeof block.attachment === 'object' && block.attachment !== null) {
-      const ref = block.attachment as ImageAttachmentRef
+    if ((block.type === 'image' || block.type === 'video') && typeof block.attachment === 'object' && block.attachment !== null) {
+      const ref = block.attachment as MediaAttachmentRef
       if (match(ref)) return ref
     }
     if (block.type === 'tool-result') {
-      const nested = imageBlockIn(block.content, match)
+      const nested = mediaBlockIn(block.content, match)
       if (nested !== undefined) return nested
     }
   }
@@ -206,27 +239,27 @@ function imageBlockIn(content: unknown, match: (ref: ImageAttachmentRef) => bool
 }
 
 /** Search every durable event carrier that can own model-visible content. */
-function imageInEvent(event: SessionEvent, match: (ref: ImageAttachmentRef) => boolean): ImageAttachmentRef | undefined {
+function mediaInEvent(event: SessionEvent, match: (ref: MediaAttachmentRef) => boolean): MediaAttachmentRef | undefined {
   const data = event.data as {
     content?: unknown
     message?: { content?: unknown }
     inserted?: Array<{ content?: unknown }>
     chunk?: { type?: unknown; block?: unknown }
   }
-  const direct = imageBlockIn(data.content, match)
+  const direct = mediaBlockIn(data.content, match)
   if (direct !== undefined) return direct
   if (data.message !== undefined) {
-    const wrapped = imageBlockIn(data.message.content, match)
+    const wrapped = mediaBlockIn(data.message.content, match)
     if (wrapped !== undefined) return wrapped
   }
   if (data.inserted !== undefined) {
     for (const message of data.inserted) {
-      const inserted = imageBlockIn(message.content, match)
+      const inserted = mediaBlockIn(message.content, match)
       if (inserted !== undefined) return inserted
     }
   }
   if (event.type === 'assistant/chunk' && data.chunk?.type === 'block-end') {
-    return imageBlockIn([data.chunk.block], match)
+    return mediaBlockIn([data.chunk.block], match)
   }
   return undefined
 }
@@ -236,10 +269,10 @@ function messagesHaveImage(messages: readonly { content: readonly ContentBlock[]
   return messages.some(message => contentHasImage(message.content))
 }
 
-/** Resolve the first reference matching one opaque id. */
-function referencedImage(events: readonly SessionEvent[], attachmentId: string): ImageAttachmentRef | undefined {
+/** Resolve the first media reference matching one opaque id. */
+function referencedMedia(events: readonly SessionEvent[], attachmentId: string): MediaAttachmentRef | undefined {
   for (const event of events) {
-    const found = imageInEvent(event, ref => String(ref.attachmentId) === attachmentId)
+    const found = mediaInEvent(event, ref => String(ref.attachmentId) === attachmentId)
     if (found !== undefined) return found
   }
   return undefined
@@ -838,6 +871,58 @@ type HistorySource =
   | { readonly kind: 'attached'; readonly session: Session }
   | { readonly kind: 'detached'; readonly header: SessionHeader; readonly events: SessionEvent[] }
 
+/**
+ * Scan one transcript for calendar artifacts: file-write tool calls, the
+ * last non-empty assistant text, and the last productive time. Pure over the
+ * event array — both attached and detached callers hand in their own cut.
+ * @param events - full transcript events in seq order.
+ * @returns the bounded artifact summary (see {@link SessionArtifacts}).
+ */
+function calendarArtifactsOf(events: readonly SessionEvent[]): SessionArtifacts {
+  const fileOps = new Set<string>(CALENDAR_FILE_OPS)
+  const files: SessionArtifacts['files'] = []
+  let lastAssistantText: string | undefined
+  let lastAssistantTime = 0
+  for (const event of events) {
+    if (event.type === 'tool/call') {
+      if (files.length >= CALENDAR_MAX_FILES) continue
+      const data = event.data as { name?: unknown; arguments?: unknown }
+      if (typeof data.name !== 'string' || !fileOps.has(data.name)) continue
+      if (typeof data.arguments !== 'string') continue
+      let args: { file_path?: unknown; target_file?: unknown }
+      try {
+        args = JSON.parse(data.arguments) as { file_path?: unknown; target_file?: unknown }
+      } catch {
+        continue
+      }
+      const path = typeof args.file_path === 'string'
+        ? args.file_path
+        : typeof args.target_file === 'string' ? args.target_file : undefined
+      if (path === undefined || path.length === 0) continue
+      files.push({ path, op: data.name, time: event.time })
+    } else if (event.type === 'assistant/message') {
+      const data = event.data as { message?: { content?: readonly ContentBlock[] } }
+      if (data.message?.content === undefined) continue
+      const text = data.message.content
+        .map(part => part.type === 'text' ? part.text : '')
+        .join('')
+        .trim()
+      if (text.length === 0) continue
+      lastAssistantText = text
+      lastAssistantTime = event.time
+    }
+  }
+  const lastFileTime = files.reduce((max, file) => Math.max(max, file.time), 0)
+  const lastProductiveAt = Math.max(lastAssistantTime, lastFileTime)
+  return {
+    files,
+    ...lastAssistantText === undefined
+      ? {}
+      : { lastAssistantText: truncateUnicodeCodePoints(lastAssistantText, CALENDAR_SUMMARY_MAX_CODE_POINTS) },
+    ...lastProductiveAt === 0 ? {} : { lastProductiveAt },
+  }
+}
+
 function projectionsFor(ctx: Context, session: Session): SessionProjectionsBlock | undefined {
   const registry = ctx.get('sessionProjections')
   if (registry === undefined) return undefined
@@ -1319,6 +1404,14 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
       init: () => null,
       apply: state => state,
       view: () => projectionCtx.attachments.imageLimits,
+      stateVersion: 1,
+    })
+    projectionCtx.sessionProjections.register<'videoLimits', null>({
+      key: 'videoLimits',
+      schema: videoLimitsProjectionSchema,
+      init: () => null,
+      apply: state => state,
+      view: () => projectionCtx.attachments.videoLimits,
       stateVersion: 1,
     })
   })
@@ -2269,6 +2362,24 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         }
       },
 
+      async artifacts(request) {
+        const { sessionId } = request.payload
+        try {
+          const source = await historySourceFor(sessionId)
+          const events = source.kind === 'attached' ? source.session.events : source.events
+          return ok(request, calendarArtifactsOf(events))
+        } catch (error: unknown) {
+          if (error instanceof SessionNotFound) {
+            return err(request, { code: 'session-not-found', message: error.message, details: { sessionId } })
+          }
+          return err(request, {
+            code: 'internal',
+            message: `artifacts unavailable for session "${sessionId}": ${String(error)}`,
+            details: {},
+          })
+        }
+      },
+
       async models(request) {
         const { sessionId } = request.payload
         const found = await agentFor(sessionId)
@@ -2535,16 +2646,18 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
             details: {},
           })
         }
-        const ref = referencedImage(state.events, String(attachmentId))
+        const ref = referencedMedia(state.events, String(attachmentId))
         if (ref === undefined) {
           return err(request, {
             code: 'attachment-error',
-            message: 'Image is not referenced by this session.',
+            message: 'Attachment is not referenced by this session.',
             details: { reason: 'ATTACHMENT_NOT_REFERENCED' },
           })
         }
         try {
-          const stored = await ctx.attachments.readImage(ref)
+          const stored = ref.mediaType.startsWith('video/')
+            ? await ctx.attachments.readVideo(ref as VideoAttachmentRef)
+            : await ctx.attachments.readImage(ref as ImageAttachmentRef)
           return ok(request, {
             attachment: stored.ref,
             data: Buffer.from(stored.data).toString('base64'),
@@ -2559,7 +2672,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           }
           return err(request, {
             code: 'internal',
-            message: 'Unable to read image attachment.',
+            message: 'Unable to read media attachment.',
             details: {},
           })
         }

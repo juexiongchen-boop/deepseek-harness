@@ -3,7 +3,7 @@
  * application state; owners resolve every string). */
 
 import type {
-  AttachmentRailLabels, DropOverlayLabels, ImageLightboxLabels, MessageImageLabels,
+  AttachmentRailLabels, DropOverlayLabels, ImageLightboxLabels, MessageImageLabels, MessageVideoLabels,
 } from '@deepseek-ai/dsh-client-ui-attachment'
 import type { ImageAttachmentLimits } from '@deepseek-ai/dsh-attachment'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
@@ -79,6 +79,20 @@ export function messageImageLabels(t: Translate<ConversationKey>): MessageImageL
     loading: t('image.loading'),
     loadFailed: t('image.loadFailed'),
     lightbox: lightboxLabels(t),
+  }
+}
+
+/**
+ * Resolve the chat-history video strings.
+ * @param t - the conversation-namespace translate.
+ * @returns the message-video labels.
+ */
+export function messageVideoLabels(t: Translate<ConversationKey>): MessageVideoLabels {
+  return {
+    video: t('video.label'),
+    play: label => t('video.playLabel', { label }),
+    loading: t('video.loading'),
+    loadFailed: t('video.loadFailed'),
   }
 }
 

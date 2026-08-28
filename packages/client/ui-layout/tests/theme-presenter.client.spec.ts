@@ -5,16 +5,23 @@
 // retracts everything the presenter wrote.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
-import { DARK_ATTRIBUTE, ThemePresenter } from '@deepseek-ai/dsh-client-ui-layout/src/client/theme-presenter.ts'
+import type { SkinDefinition, ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
+import { DARK_ATTRIBUTE, SKIN_ATTRIBUTE, ThemePresenter } from '@deepseek-ai/dsh-client-ui-layout/src/client/theme-presenter.ts'
 
 const LIGHT_THEME_COLOR = 'rgb(255, 255, 255)'
 const DARK_THEME_COLOR = 'rgb(21, 21, 23)'
 
-function snapshot(colorScheme: 'light' | 'dark', tokens: Record<string, string> = {}): ThemeSnapshot {
+const NEUMORPHISM: SkinDefinition = { id: 'neumorphism', colorScheme: 'light', label: { zh: '新拟态', en: 'Neumorphism' } }
+
+function snapshot(
+  colorScheme: 'light' | 'dark',
+  tokens: Record<string, string> = {},
+  skin = 'default',
+  skins: SkinDefinition[] = [],
+): ThemeSnapshot {
   // The presenter must key off colorScheme, not the id — keep them distinct.
   const active = { id: `${colorScheme}-test`, colorScheme, tokens }
-  return { preference: colorScheme, active, themes: [active], revision: 1 }
+  return { preference: colorScheme, skin, skins, active, themes: [active], revision: 1 }
 }
 
 function clearThemePresentation(): void {
@@ -29,6 +36,7 @@ beforeEach(() => {
   clearThemePresentation()
   document.documentElement.style.removeProperty('color-scheme')
   document.body.removeAttribute(DARK_ATTRIBUTE)
+  document.body.removeAttribute(SKIN_ATTRIBUTE)
   document.body.removeAttribute('style')
   const style = document.createElement('style')
   style.dataset.themePresenterTest = ''
@@ -87,5 +95,36 @@ describe('ThemePresenter', () => {
     expect(document.body.style.getPropertyValue('--dsw-alias-bg')).toBe('')
     expect(document.body.style.getPropertyValue('--foreign')).toBe('kept')
     expect(meta?.isConnected).toBe(false)
+  })
+
+  it('a skin with a forced colorScheme sets the skin attribute and overrides the dark palette', () => {
+    const presenter = new ThemePresenter()
+    presenter.apply(snapshot('dark', {}, 'neumorphism', [NEUMORPHISM]))
+    expect(document.body.getAttribute(SKIN_ATTRIBUTE)).toBe('neumorphism')
+    // The skin overrides the resolved dark scheme: light color-scheme, no dark attribute.
+    expect(document.documentElement.style.colorScheme).toBe('light')
+    expect(document.body.hasAttribute(DARK_ATTRIBUTE)).toBe(false)
+    expect(themeColorMeta()?.content).toBe(LIGHT_THEME_COLOR)
+
+    presenter.apply(snapshot('dark'))
+    expect(document.body.hasAttribute(SKIN_ATTRIBUTE)).toBe(false)
+    expect(document.documentElement.style.colorScheme).toBe('dark')
+    expect(document.body.hasAttribute(DARK_ATTRIBUTE)).toBe(true)
+  })
+
+  it('a skin without a colorScheme follows the theme preference', () => {
+    const presenter = new ThemePresenter()
+    presenter.apply(snapshot('dark', {}, 'neutral', [{ id: 'neutral', label: { zh: '中性', en: 'Neutral' } }]))
+    expect(document.body.getAttribute(SKIN_ATTRIBUTE)).toBe('neutral')
+    expect(document.documentElement.style.colorScheme).toBe('dark')
+    expect(document.body.hasAttribute(DARK_ATTRIBUTE)).toBe(true)
+  })
+
+  it('dispose retracts the skin attribute it wrote', () => {
+    const presenter = new ThemePresenter()
+    presenter.apply(snapshot('light', {}, 'neumorphism', [NEUMORPHISM]))
+    expect(document.body.getAttribute(SKIN_ATTRIBUTE)).toBe('neumorphism')
+    presenter.dispose()
+    expect(document.body.hasAttribute(SKIN_ATTRIBUTE)).toBe(false)
   })
 })

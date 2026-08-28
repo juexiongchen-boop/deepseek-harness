@@ -356,6 +356,88 @@ class MacProcessInspector extends PosixProcessInspector {
 
 }
 
+const WINDOWS_PROCESS_TABLE_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  'Get-CimInstance Win32_Process | ForEach-Object { "{0}|{1}|{2}" -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate.ToFileTime() }',
+].join('; ')
+
+/**
+ * Parse the pipe-delimited process table emitted by
+ * {@link WINDOWS_PROCESS_TABLE_SCRIPT}. Malformed lines are ignored; the
+ * creation-time file time is preserved verbatim as the stable start identity.
+ */
+export function parseWindowsProcessTable(text: string): PsEntry[] {
+  return text.split(/\r?\n/).flatMap((line) => {
+    const match = /^(\d+)\|(\d+)\|(-?\d+)$/.exec(line.trim())
+    if (match?.[1] === undefined || match[2] === undefined || match[3] === undefined) return []
+    return [{ pid: Number(match[1]), parentPid: Number(match[2]), started: match[3] }]
+  })
+}
+
+/**
+ * Enumerate Windows processes through CIM. A failed enumeration yields an
+ * empty table: callers degrade to root-only liveness checks instead of
+ * inventing parentage.
+ */
+export function windowsProcessTable(internals: ProcessInspectorInternals): PsEntry[] {
+  try {
+    return parseWindowsProcessTable(internals.exec('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-Command',
+      WINDOWS_PROCESS_TABLE_SCRIPT,
+    ]))
+  } catch (_unavailableProcessTable) {
+    return []
+  }
+}
+
+/**
+ * Best-effort Windows process inspection. ConPTY owns foreground control and
+ * does not publish POSIX process-group ids, so the shell pid stands in as the
+ * foreground identity, input-wait probes are always negative, and readiness
+ * falls back to the terminal-bash prompt/quiet heuristics.
+ */
+export class WindowsProcessInspector extends PosixProcessInspector {
+  foregroundPgid(shellPid: number): number | undefined {
+    return Number.isSafeInteger(shellPid) && shellPid > 0 ? shellPid : undefined
+  }
+
+  isStdinWaiting(_pgid: number): boolean {
+    return false
+  }
+
+  processTree(rootPid: number): ProcessIdentity[] {
+    const tree = processTree(windowsProcessTable(this.internals), rootPid)
+    // Keep teardown able to kill the shell even when the process table is
+    // temporarily unavailable; liveness checks below do not compare the
+    // synthetic start identity.
+    return tree.length > 0 ? tree : [{ pid: rootPid, started: '0' }]
+  }
+
+  processSession(_sessionId: number): ProcessIdentity[] {
+    return []
+  }
+
+  isAlive(identity: ProcessIdentity): boolean {
+    try {
+      process.kill(identity.pid, 0)
+      return true
+    } catch (_missingProcess) {
+      return false
+    }
+  }
+
+  override signalGroup(pgid: number, signal: SubprocessTerminalSignal): void {
+    if (!Number.isSafeInteger(pgid) || pgid <= 0) {
+      throw new Error(`subprocess-local: cannot signal Windows process id ${String(pgid)}`)
+    }
+    this.internals.kill(pgid, signal)
+  }
+}
+
 /**
  * Create the supported platform inspector or fail at plugin load.
  * @param platform - target Node platform.
@@ -370,5 +452,6 @@ export function createProcessInspector(
 ): ProcessInspector {
   if (platform === 'linux') return new LinuxProcessInspector(arch, internals)
   if (platform === 'darwin') return new MacProcessInspector(internals)
+  if (platform === 'win32') return new WindowsProcessInspector(internals)
   throw new Error(`subprocess-local: terminal inspection is unsupported on platform ${platform}`)
 }

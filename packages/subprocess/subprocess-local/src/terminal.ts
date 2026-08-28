@@ -10,7 +10,7 @@ import type {
   SubprocessTerminalHandle,
   SubprocessTerminalSignal,
 } from '@deepseek-ai/dsh-subprocess'
-import type { ProcessIdentity, ProcessInspector } from './process-inspector.ts'
+import { WindowsProcessInspector, type ProcessIdentity, type ProcessInspector } from './process-inspector.ts'
 
 function delay(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
@@ -81,7 +81,9 @@ export class LocalTerminalHandle implements SubprocessTerminalHandle {
   // Local inspection is synchronous; the seam returns a promise for remote transports.
   // oxlint-disable-next-line typescript/require-await -- Preserve promise rejection semantics at the async provider contract.
   async inspectForeground(): Promise<SubprocessTerminalForeground | undefined> {
-    this.descendants()
+    // POSIX adopts session members discovered while polling; Windows process-table
+    // enumeration is too expensive to repeat on every readiness poll.
+    if (!this.windowsControl) this.descendants()
     const processGroupId = this.inspector.foregroundPgid(this.pid)
     if (processGroupId === undefined) return undefined
     return {
@@ -91,6 +93,7 @@ export class LocalTerminalHandle implements SubprocessTerminalHandle {
   }
 
   async signalForeground(signal: SubprocessTerminalSignal): Promise<number> {
+    if (this.windowsControl) return this.signalWindows(signal)
     const foreground = await this.inspectForeground()
     if (foreground === undefined) {
       throw new Error(`cannot resolve foreground process group for terminal ${this.pid}`)
@@ -100,6 +103,34 @@ export class LocalTerminalHandle implements SubprocessTerminalHandle {
     }
     this.inspector.signalGroup(foreground.processGroupId, signal)
     return foreground.processGroupId
+  }
+
+  /** Windows control is keyed off the inspector, not the host platform, so tests inject either behavior. */
+  private get windowsControl(): boolean {
+    return this.inspector instanceof WindowsProcessInspector
+  }
+
+  /**
+   * ConPTY does not expose foreground process groups. Interrupt-style signals
+   * are delivered as terminal input (Ctrl-C/Ctrl-Z); hard signals terminate the
+   * shell process, matching node-pty's Windows behavior.
+   */
+  private signalWindows(signal: SubprocessTerminalSignal): Promise<number> {
+    if (this.exited) throw new Error('terminal process has exited')
+    if (signal === 'SIGINT') {
+      this.terminal.write('\x03')
+      return Promise.resolve(this.pid)
+    }
+    if (signal === 'SIGTSTP') {
+      this.terminal.write('\x1a')
+      return Promise.resolve(this.pid)
+    }
+    try {
+      this.terminal.kill()
+    } catch (_alreadyExitedDuringSignal) {
+      // The exit callback is authoritative for teardown.
+    }
+    return Promise.resolve(this.pid)
   }
 
   terminate(): Promise<void> {

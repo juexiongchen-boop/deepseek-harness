@@ -158,8 +158,8 @@
 }
 
 .copyButton:hover {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-button-hover-fg);
+  background: var(--dsw-alias-button-hover-fill);
 }
 
 .copyButton:focus-visible {

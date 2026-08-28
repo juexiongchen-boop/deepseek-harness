@@ -615,6 +615,212 @@ describe('Enter semantics', () => {
     }
   })
 })
+describe('composition commit caret', () => {
+  it('snaps the caret after the last committed character of an end-anchored session', () => {
+    vi.useFakeTimers()
+    try {
+      const { textarea } = bench()
+      textarea.focus()
+      fireEvent.compositionStart(textarea)
+      fireEvent.change(textarea, { target: { value: '你好' } })
+      fireEvent.compositionEnd(textarea)
+      // The engine's in-run misplacement the correction answers.
+      textarea.setSelectionRange(1, 1)
+      act(() => { vi.advanceTimersByTime(10) })
+      expect(textarea.selectionStart).toBe(2)
+      expect(textarea.selectionEnd).toBe(2)
+      // The trailing assertion lands on the same spot (nothing moved since).
+      act(() => { vi.advanceTimersByTime(60) })
+      expect(textarea.selectionStart).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('snaps after the committed run — not the draft end — for a mid-draft session', () => {
+    vi.useFakeTimers()
+    try {
+      const { textarea } = bench({ draft: '前后' })
+      textarea.focus()
+      textarea.setSelectionRange(1, 1) // the session opens between 前 and 后
+      fireEvent.compositionStart(textarea)
+      fireEvent.change(textarea, { target: { value: '前中后' } })
+      fireEvent.compositionEnd(textarea)
+      textarea.setSelectionRange(1, 1) // the engine leaves the caret inside the run
+      act(() => { vi.advanceTimersByTime(10) })
+      expect(textarea.selectionStart).toBe(2) // after 中, before 后 — never the draft end (3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('corrects a caret the engine places AFTER the first correction (the Windows TSF race)', () => {
+    vi.useFakeTimers()
+    try {
+      const { textarea } = bench()
+      textarea.focus()
+      fireEvent.compositionStart(textarea)
+      fireEvent.change(textarea, { target: { value: '你好' } })
+      fireEvent.compositionEnd(textarea)
+      act(() => { vi.advanceTimersByTime(10) })
+      expect(textarea.selectionStart).toBe(2)
+      // The IME lands its own commit caret after the first snap ran.
+      textarea.setSelectionRange(1, 1)
+      act(() => { vi.advanceTimersByTime(60) })
+      expect(textarea.selectionStart).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a deliberate caret gesture between the assertions cancels the trailing one', () => {
+    vi.useFakeTimers()
+    try {
+      const keyed = bench()
+      keyed.textarea.focus()
+      fireEvent.compositionStart(keyed.textarea)
+      fireEvent.change(keyed.textarea, { target: { value: '你好' } })
+      fireEvent.compositionEnd(keyed.textarea)
+      act(() => { vi.advanceTimersByTime(10) })
+      fireEvent.keyDown(keyed.textarea, { key: 'ArrowLeft' })
+      keyed.textarea.setSelectionRange(0, 0)
+      act(() => { vi.advanceTimersByTime(60) })
+      expect(keyed.textarea.selectionStart).toBe(0)
+      cleanup()
+      // Pointer path: a click supersedes too.
+      const clicked = bench()
+      clicked.textarea.focus()
+      fireEvent.compositionStart(clicked.textarea)
+      fireEvent.change(clicked.textarea, { target: { value: '你好' } })
+      fireEvent.compositionEnd(clicked.textarea)
+      act(() => { vi.advanceTimersByTime(10) })
+      fireEvent.pointerDown(clicked.textarea)
+      clicked.textarea.setSelectionRange(0, 0)
+      act(() => { vi.advanceTimersByTime(60) })
+      expect(clicked.textarea.selectionStart).toBe(0)
+      cleanup()
+      // Selection path: a caret move whose gesture started outside the box.
+      const selected = bench()
+      selected.textarea.focus()
+      fireEvent.compositionStart(selected.textarea)
+      fireEvent.change(selected.textarea, { target: { value: '你好' } })
+      fireEvent.compositionEnd(selected.textarea)
+      act(() => { vi.advanceTimersByTime(10) })
+      fireEvent.select(selected.textarea)
+      selected.textarea.setSelectionRange(0, 0)
+      act(() => { vi.advanceTimersByTime(60) })
+      expect(selected.textarea.selectionStart).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('an unpaired compositionEnd still snaps to the draft end', () => {
+    vi.useFakeTimers()
+    try {
+      const { textarea } = bench({ draft: 'hello' })
+      textarea.focus()
+      fireEvent.compositionEnd(textarea) // some IMEs close without an open
+      textarea.setSelectionRange(1, 1)
+      act(() => { vi.advanceTimersByTime(10) })
+      expect(textarea.selectionStart).toBe(5)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('never moves the caret of a box that lost focus, and ignores an emptied draft', () => {
+    vi.useFakeTimers()
+    try {
+      const blurred = bench()
+      blurred.textarea.focus()
+      fireEvent.compositionStart(blurred.textarea)
+      fireEvent.change(blurred.textarea, { target: { value: '你好' } })
+      fireEvent.compositionEnd(blurred.textarea)
+      blurred.textarea.blur()
+      blurred.textarea.setSelectionRange(1, 1)
+      act(() => { vi.advanceTimersByTime(80) })
+      expect(blurred.textarea.selectionStart).toBe(1)
+      cleanup()
+      // A composition that commits nothing leaves nothing to correct.
+      const empty = bench()
+      empty.textarea.focus()
+      fireEvent.compositionStart(empty.textarea)
+      fireEvent.compositionEnd(empty.textarea)
+      act(() => { vi.advanceTimersByTime(80) })
+      expect(empty.textarea.selectionStart).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('the trailing assertion holds off when the draft moved after the first snap', () => {
+    vi.useFakeTimers()
+    try {
+      const { textarea } = bench()
+      textarea.focus()
+      fireEvent.compositionStart(textarea)
+      fireEvent.change(textarea, { target: { value: '你好' } })
+      fireEvent.compositionEnd(textarea)
+      act(() => { vi.advanceTimersByTime(10) })
+      expect(textarea.selectionStart).toBe(2)
+      // A further edit lands before the trailing tick (native typing, a text drop).
+      fireEvent.change(textarea, { target: { value: '你好x' } })
+      textarea.setSelectionRange(1, 1)
+      act(() => { vi.advanceTimersByTime(60) })
+      expect(textarea.selectionStart).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('the trailing assertion holds off when focus left between the two ticks', () => {
+    vi.useFakeTimers()
+    try {
+      const { textarea } = bench()
+      textarea.focus()
+      fireEvent.compositionStart(textarea)
+      fireEvent.change(textarea, { target: { value: '你好' } })
+      fireEvent.compositionEnd(textarea)
+      act(() => { vi.advanceTimersByTime(10) })
+      expect(textarea.selectionStart).toBe(2)
+      textarea.blur()
+      textarea.setSelectionRange(1, 1)
+      act(() => { vi.advanceTimersByTime(60) })
+      expect(textarea.selectionStart).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('pending corrections are inert once the box unmounts', () => {
+    vi.useFakeTimers()
+    try {
+      const early = bench()
+      early.textarea.focus()
+      fireEvent.compositionStart(early.textarea)
+      fireEvent.change(early.textarea, { target: { value: '你好' } })
+      fireEvent.compositionEnd(early.textarea)
+      const earlySpy = vi.spyOn(early.textarea, 'setSelectionRange')
+      early.view.unmount()
+      act(() => { vi.advanceTimersByTime(80) })
+      expect(earlySpy).not.toHaveBeenCalled()
+      // Between the two assertions the trailing tick is a no-op as well.
+      const late = bench()
+      late.textarea.focus()
+      fireEvent.compositionStart(late.textarea)
+      fireEvent.change(late.textarea, { target: { value: '你好' } })
+      fireEvent.compositionEnd(late.textarea)
+      act(() => { vi.advanceTimersByTime(10) })
+      const lateSpy = vi.spyOn(late.textarea, 'setSelectionRange')
+      late.view.unmount()
+      act(() => { vi.advanceTimersByTime(80) })
+      expect(lateSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
 
 describe('running and lock semantics', () => {
   it('running keeps the input free (typing + Enter queue) while the primary turns stop', () => {
@@ -864,9 +1070,9 @@ describe('running and lock semantics', () => {
     await settle()
     expect(scroll.scrollTop).toBe(88) // 524 - 436
     // Measured on the mirror's own text, at the index the paste left the caret
-    // (an empty draft's selection start, 0, plus the pasted length).
+    // (the pre-filled draft's end-of-draft caret, 200, plus the pasted length).
     expect(measured!.node).toBe(mirror.firstChild)
-    expect(measured!.offset).toBe('pasted'.length)
+    expect(measured!.offset).toBe(200 + 'pasted'.length)
     // A caret already inside the box does not move it.
     caretAt(200)
     fireEvent.paste(textarea, { clipboardData: { items: [], getData: () => 'more' } })
@@ -884,9 +1090,10 @@ describe('running and lock semantics', () => {
     caretAt(500)
     fireEvent.paste(textarea, { clipboardData: { items: [], getData: () => 'block\n' } })
     await settle()
-    // The four pastes accumulate at the draft's head, so the caret is at the
-    // end of what they inserted — and the measured index is the newline before it.
-    expect(measured!.offset).toBe('pastedmoreagainblock\n'.length - 1)
+    // The four pastes accumulate at the draft's tail (the mount caret is at
+    // the end of the pre-filled draft), so the caret is at the end of what
+    // they inserted — and the measured index is the newline before it.
+    expect(measured!.offset).toBe(200 + 'pastedmoreagainblock\n'.length - 1)
     expect(scroll.scrollTop).toBe(48 + 112) // from 48, by (524 + 24) - 436
   })
 

@@ -7,9 +7,20 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { TerminalReadResult, TerminalSendResult, TerminalSessionId } from '@deepseek-ai/dsh-terminal'
+import type {
+  TerminalReadResult,
+  TerminalSandboxFacts,
+  TerminalSandboxMode,
+  TerminalSendResult,
+  TerminalSessionId,
+} from '@deepseek-ai/dsh-terminal'
+import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, sandboxDenialMarker, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+import type { EscalationApprover, SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import type { ToolResult, ToolResultView } from '@deepseek-ai/dsh-tools'
+import { parseExitStatus } from '@deepseek-ai/dsh-shell'
 
 // TODO: Replace the file-search advice; arbitrary command output need not come from a searchable file.
 const TRUNCATED_MESSAGE = '<response clipped><NOTE>To save on context only part of this file has been shown to you. You should retry this tool after you have searched inside the file with `grep -n` in order to find the line numbers of what you are looking for.</NOTE>'
@@ -22,13 +33,14 @@ const TIMEOUT_CODE = 'PERSISTENT_BASH_TIMEOUT'
 const SCROLLBACK_PAGE_LINES = 1_000
 const POLL_INTERVAL_MS = 25
 
-const DEFAULT_DESCRIPTION = 'Run commands in a persistent bash shell. State, including the current directory and exported environment variables, persists across calls for this agent.'
+const DEFAULT_DESCRIPTION = 'Run commands in a persistent bash shell. State, including the current directory and exported environment variables, persists across calls for this agent. Commands may run under a file sandbox; a blocked file operation is reported as [sandbox: file access denied under <mode> mode] — a policy denial, not a bug in the command; do not retry another way. An approved sandbox_permissions escalation widens this persistent shell until it is reset.'
 
 interface ResolvedConfig {
   backendType: string
   timeoutMs: number
   maxOutputChars: number
   description: string
+  enableSandboxEscalation: boolean
 }
 
 interface CommandMarkers {
@@ -47,8 +59,14 @@ interface CapturedOutput {
   exitCode?: number
 }
 
+interface PersistentShellState {
+  id: TerminalSessionId
+  sandboxMode: TerminalSandboxMode
+  sandbox?: TerminalSandboxFacts
+}
+
 interface PersistentShells {
-  get(owner: Agent, signal: AbortSignal): Promise<TerminalSessionId>
+  get(owner: Agent, signal: AbortSignal, sandboxMode: TerminalSandboxMode): Promise<PersistentShellState>
   reset(owner: Agent, reason: string): Promise<void>
 }
 
@@ -184,6 +202,19 @@ function appendStatusMarker(content: string, marker: string | undefined): string
   return content.length === 0 ? marker : `${content}\n${marker}`
 }
 
+function sandboxNotices(
+  content: string,
+  facts: TerminalSandboxFacts | undefined,
+  escalationAvailable: boolean,
+): string {
+  if (facts === undefined || facts.mode === 'danger-full-access' || content.length === 0) return content
+  const denied = facts.denialSignatures.some(signature => content.toLowerCase().includes(signature))
+  if (!denied) return content
+  const notices = [sandboxDenialMarker(facts.mode)]
+  if (escalationAvailable) notices.push(escalationHintMarker('command'))
+  return `${content}\n${notices.join('\n')}`
+}
+
 function renderShellExitStatus(
   content: string,
   exitCode: number | null,
@@ -198,9 +229,9 @@ function renderShellExitStatus(
 }
 
 function persistentShells(ctx: Context, config: ResolvedConfig): PersistentShells {
-  const pending = new WeakMap<Agent, Promise<TerminalSessionId>>()
-  const live = new Map<Agent, TerminalSessionId>()
-  const creating = new Set<Promise<TerminalSessionId>>()
+  const pending = new WeakMap<Agent, Promise<PersistentShellState>>()
+  const live = new Map<Agent, PersistentShellState>()
+  const creating = new Set<Promise<PersistentShellState>>()
   const ownerCleanupInstalled = new WeakSet<Agent>()
   const lifecycle = new AbortController()
 
@@ -212,30 +243,42 @@ function persistentShells(ctx: Context, config: ResolvedConfig): PersistentShell
   ctx.effect(() => async () => {
     lifecycle.abort(new Error('tool-bash-persistent disposed during shell creation'))
     await Promise.allSettled([...creating])
-    const closing = [...live].map(async ([owner, id]) => { await close(owner, id, 'tool-bash-persistent disposed') })
+    const closing = [...live.entries()].map(async ([owner, state]) => { await close(owner, state.id, 'tool-bash-persistent disposed') })
     await Promise.all(closing)
     live.clear()
   }, 'tool-bash-persistent shell cleanup')
 
   const reset = async (owner: Agent, reason: string): Promise<void> => {
     pending.delete(owner)
-    const id = live.get(owner)
+    const state = live.get(owner)
     live.delete(owner)
-    if (id !== undefined) await close(owner, id, reason)
+    if (state !== undefined) await close(owner, state.id, reason)
   }
 
-  const get = (owner: Agent, signal: AbortSignal): Promise<TerminalSessionId> => {
+  const get = (owner: Agent, signal: AbortSignal, sandboxMode: TerminalSandboxMode): Promise<PersistentShellState> => {
     const existing = pending.get(owner)
     if (existing !== undefined) return existing
+    const liveState = live.get(owner)
+    if (liveState !== undefined && liveState.sandboxMode === sandboxMode) return Promise.resolve(liveState)
     const combinedSignal = AbortSignal.any([signal, lifecycle.signal])
     const creation = (async () => {
       try {
+        if (liveState !== undefined) {
+          live.delete(owner)
+          await close(owner, liveState.id, 'persistent bash sandbox mode changed')
+        }
         const cwd = owner.session.header.cwd
         const spawned = await ctx.terminals.spawn(owner, {
           type: config.backendType,
           ...cwd === undefined ? {} : { cwd },
+          sandboxMode,
         }, combinedSignal)
-        live.set(owner, spawned.sessionId)
+        const state: PersistentShellState = {
+          id: spawned.sessionId,
+          sandboxMode,
+          ...spawned.sandbox !== undefined ? { sandbox: spawned.sandbox } : {},
+        }
+        live.set(owner, state)
         if (!ownerCleanupInstalled.has(owner)) {
           ownerCleanupInstalled.add(owner)
           owner.ctx.effect(() => () => {
@@ -252,7 +295,7 @@ function persistentShells(ctx: Context, config: ResolvedConfig): PersistentShell
         if (result.sessionStatus.kind === 'exited' || result.waitReason === 'timeout') {
           throw new Error('persistent bash shell did not accept initialization')
         }
-        return spawned.sessionId
+        return state
       } catch (error: unknown) {
         await reset(owner, 'persistent bash initialization failed')
         throw error
@@ -260,6 +303,7 @@ function persistentShells(ctx: Context, config: ResolvedConfig): PersistentShell
     })()
     const tracked = creation.finally(() => {
       creating.delete(tracked)
+      pending.delete(owner)
     })
     creating.add(tracked)
     pending.set(owner, tracked)
@@ -276,9 +320,13 @@ async function executeCommand(
   command: string,
   config: ResolvedConfig,
   upstream: AbortSignal,
+  sandboxMode: TerminalSandboxMode,
+  escalationAvailable: boolean,
 ): Promise<string> {
   using commandDeadline = deadline(upstream, config.timeoutMs, TIMEOUT_CODE)
-  const id = await shells.get(owner, commandDeadline.signal)
+  const shell = await shells.get(owner, commandDeadline.signal, sandboxMode)
+  const id = shell.id
+  const facts = shell.sandbox
   const marker = markers()
   const wrapped = wrapCommand(command, marker)
   let first = true
@@ -307,10 +355,10 @@ async function executeCommand(
     const timedOut = timeoutOf(commandDeadline.signal, TIMEOUT_CODE)
     if (timedOut !== undefined) {
       const snapshot = retainedScrollback(ctx, owner, id, latest)
-      const partial = renderCaptured(
+      const partial = sandboxNotices(renderCaptured(
         partialOutput(snapshot, marker, fallback, fallbackTruncated),
         config.maxOutputChars,
-      )
+      ), facts, escalationAvailable)
       await shells.reset(owner, 'persistent bash command timed out')
       return [
         // TODO: Report a timeout only; this signal does not establish an OOM.
@@ -325,14 +373,14 @@ async function executeCommand(
     }
     if (latest.text.includes(marker.end)) {
       const complete = commandOutput(retainedScrollback(ctx, owner, id, latest), marker)
-      if (complete !== undefined) return renderCaptured(complete, config.maxOutputChars)
+      if (complete !== undefined) return sandboxNotices(renderCaptured(complete, config.maxOutputChars), facts, escalationAvailable)
     }
     if (result.sessionStatus.kind === 'exited') {
       const snapshot = retainedScrollback(ctx, owner, id, latest)
       await shells.reset(owner, 'persistent bash shell exited')
       return [
         renderShellExitStatus(
-          renderCaptured(partialOutput(snapshot, marker, fallback, fallbackTruncated), config.maxOutputChars),
+          sandboxNotices(renderCaptured(partialOutput(snapshot, marker, fallback, fallbackTruncated), config.maxOutputChars), facts, escalationAvailable),
           result.sessionStatus.exitCode,
           result.sessionStatus.signal,
         ),
@@ -341,10 +389,10 @@ async function executeCommand(
     }
     if (promptCompleted(result)) {
       const snapshot = retainedScrollback(ctx, owner, id, latest)
-      return renderCaptured(
+      return sandboxNotices(renderCaptured(
         partialOutput(snapshot, marker, fallback, fallbackTruncated),
         config.maxOutputChars,
-      )
+      ), facts, escalationAvailable)
     }
     await pause()
   }
@@ -357,6 +405,11 @@ async function executeCommand(
  */
 function registerPersistentBash(ctx: Context, config: ResolvedConfig): void {
   const shells = persistentShells(ctx, config)
+  const sandboxPolicy = ctx.get('sandboxPolicy') as SandboxPolicyService | undefined
+  const escalationAvailable = config.enableSandboxEscalation && sandboxPolicy !== undefined && ctx.get('sandbox') !== undefined
+  const description = escalationAvailable
+    ? `${config.description} When the file sandbox denies a command, retry the exact command once with sandbox_permissions (the narrowest wider mode that suffices) + justification; the approval prompt asks the user. An approved escalation widens this persistent shell until it is reset.`
+    : config.description
   const queues = new WeakMap<Agent, Promise<void>>()
 
   const serialized = async <T>(owner: Agent, operation: () => Promise<T>): Promise<T> => {
@@ -373,13 +426,24 @@ function registerPersistentBash(ctx: Context, config: ResolvedConfig): void {
 
   ctx.tools.register(defineTool({
     name: 'bash',
-    description: config.description,
+    description,
     parameters: {
       command: {
         type: 'string',
         required: true,
         description: 'The bash command to run. Relative path is preferred in the command.',
       },
+      ...escalationAvailable ? {
+        sandbox_permissions: {
+          type: 'string' as const,
+          enum: [...ESCALATION_TARGETS],
+          description: 'The wider sandbox mode this command needs. Only valid as a one-shot retry of a command the sandbox just denied; requires justification and user approval. The approved mode applies to this persistent shell until it is reset.',
+        },
+        justification: {
+          type: 'string' as const,
+          description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access.',
+        },
+      } : {},
     },
     output: {
       schema: { type: 'string' },
@@ -387,14 +451,58 @@ function registerPersistentBash(ctx: Context, config: ResolvedConfig): void {
     },
     async execute(args, exec) {
       if (args.command.trim().length === 0) throw new Error('command must be a non-empty string')
+      const sandboxPermissions = args.sandbox_permissions as string | undefined
+      const justification = args.justification as string | undefined
+      validateEscalationArgs(sandboxPermissions, justification)
       const owner = exec.agent
       if (owner === undefined) throw new Error('bash requires an owning agent session')
       return serialized(owner, async () => {
         exec.signal.throwIfAborted()
-        return executeCommand(ctx, shells, owner, args.command, config, exec.signal)
+        const standingPolicy: SandboxExecutionPolicy = sandboxPolicy?.resolve({ session: owner.session })
+          ?? { mode: 'danger-full-access', workspaceRoot: owner.session.header.cwd ?? process.cwd() }
+        let targetMode: TerminalSandboxMode = standingPolicy.mode
+        if (sandboxPermissions !== undefined) {
+          if (!escalationAvailable) {
+            throw new Error('sandbox_permissions is not available in this composition (no sandbox provider or sandbox policy)')
+          }
+          targetMode = await approveEscalation({
+            requestedMode: sandboxPermissions,
+            justification: justification ?? '',
+            effectiveMode: standingPolicy.mode,
+            subject: 'command',
+          }, {
+            approver: ctx.get('approval') as EscalationApprover<Agent, unknown> | undefined,
+            agent: owner,
+            callId: exec.callId,
+            toolName: 'bash',
+            signal: exec.signal,
+          })
+        }
+        return executeCommand(ctx, shells, owner, args.command, config, exec.signal, targetMode, escalationAvailable)
       })
     },
     presentCall: args => ({ card: 'terminal', title: args.command }),
+    // Settled calls present as the same terminal card: the rendered output is
+    // the card body and the trailing `[exit code: N]` marker lifts into the
+    // card's exit pill. Without this view the result side never declares the
+    // terminal intent, and the chat row stays a non-expandable summary.
+    presentResult: (_args: unknown, result: ToolResult): ToolResultView | undefined => {
+      const block = result.content.length === 1 ? result.content[0] : undefined
+      if (block === undefined || block.type !== 'text') return undefined
+      const raw = block.text
+      // Execution failures carry no terminal exit status; the generic fenced
+      // card keeps the full error text on the chat row's IN/OUT fallback path.
+      if (result.isError) {
+        return { card: 'generic', content: [{ type: 'text', text: `\`\`\`console\n${raw.replace(/\n+$/, '')}\n\`\`\`` }] }
+      }
+      // The exit marker becomes the card's exit pill, so it leaves the output
+      // body. parseExitStatus anchors the marker on a preceding newline, but
+      // this renderer emits a bare marker when a failing command produced no
+      // output at all (appendStatusMarker) — lend that marker its newline.
+      const anchored = /^\[(?:exit code: \d+|killed by signal: [^\]\n]+)\]$/.test(raw) ? `\n${raw}` : raw
+      const { body, ...exit } = parseExitStatus(anchored)
+      return { card: 'terminal', output: body, ...exit }
+    },
   }))
 }
 
@@ -411,6 +519,8 @@ export interface Config {
   maxOutputChars?: number
   /** Model-facing tool description; deployments may describe their environment. */
   description?: string
+  /** Expose sandbox_permissions escalation when a sandbox provider and policy are mounted (default true). */
+  enableSandboxEscalation?: boolean
 }
 
 /** Runtime configuration schema for the persistent Bash tool. */
@@ -419,6 +529,7 @@ export const Config: z<Config> = z.object({
   timeoutMs: z.number().default(300_000),
   maxOutputChars: z.number().default(16_000),
   description: z.string().default(DEFAULT_DESCRIPTION),
+  enableSandboxEscalation: z.boolean().default(true),
 })
 
 /** Register one owner-scoped persistent `bash` tool. */
@@ -428,6 +539,7 @@ export function apply(ctx: Context, config: Config): void {
     timeoutMs: config.timeoutMs ?? 300_000,
     maxOutputChars: config.maxOutputChars ?? 16_000,
     description: config.description ?? DEFAULT_DESCRIPTION,
+    enableSandboxEscalation: config.enableSandboxEscalation ?? true,
   }
   if (resolved.backendType.trim().length === 0) {
     throw new Error('tool-bash-persistent: backendType must be non-empty')
@@ -440,6 +552,9 @@ export function apply(ctx: Context, config: Config): void {
   }
   if (resolved.description.trim().length === 0) {
     throw new Error('tool-bash-persistent: description must be non-empty')
+  }
+  if (typeof resolved.enableSandboxEscalation !== 'boolean') {
+    throw new Error('tool-bash-persistent: enableSandboxEscalation must be a boolean')
   }
   registerPersistentBash(ctx, resolved)
 }

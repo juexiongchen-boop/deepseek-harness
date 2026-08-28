@@ -42,13 +42,13 @@
 }
 
 .toggle:hover {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .toggle[aria-pressed='true'] {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-button-hover-fg);
+  background: var(--dsw-alias-button-hover-fill);
 }
 
 .toggle:focus-visible {
@@ -91,7 +91,8 @@
 .control:hover:not(:disabled),
 .control[aria-checked='true'],
 .control[aria-pressed='true'] {
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .control:focus-visible {
@@ -150,8 +151,12 @@
 }
 
 .action:hover {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+}
+
+.action:hover .actionIcon {
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .action:focus-visible {

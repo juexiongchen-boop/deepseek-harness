@@ -42,7 +42,8 @@
 
 .tab:hover,
 .tab[data-active='true'] {
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .tab[data-active='true']::after,

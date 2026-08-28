@@ -135,8 +135,9 @@
 }
 
 .discard:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
-  border-color: var(--dsw-alias-label-dimmed);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+  border-color: transparent;
 }
 
 .save {

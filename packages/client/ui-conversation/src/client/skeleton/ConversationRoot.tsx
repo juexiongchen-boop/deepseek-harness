@@ -7,6 +7,7 @@ import clsx from 'clsx'
 import type { WorkspaceId } from '@deepseek-ai/dsh-client-runtime/client'
 import type { ConversationSlotProps, InputZone } from '../contract/slots.ts'
 import { HeroGlow, HeroShell, WorkspaceChip, workspaceLabel } from './EmptyHero.tsx'
+import { HeroVideoBackdrop } from './HeroVideoBackdrop.tsx'
 import css from './ConversationRoot.module.css'
 
 /** Full props composed from the slot contract. */
@@ -187,6 +188,9 @@ export function ConversationRoot({
     <div className={css.root} data-phase={phase}>
       {renderSlot('conversation.session.header', {})}
       <div className={css.scrollBody} data-conversation-scroll="">
+        {/* The full-bleed video backdrop covers the empty column in the hero
+            phase only; the session phase unmounts it with the rest of the hero. */}
+        {hero && <HeroVideoBackdrop />}
         {renderSlot('conversation.session', {})}
         {composerSeat}
       </div>

@@ -791,6 +791,10 @@ function assistantSourceBlock(block: AssistantBlock): TrajectorySourceBlock {
       type: 'image',
       content: stringifySourceValue(block.attachment),
     }
+    case 'video': return {
+      type: 'video',
+      content: stringifySourceValue(block.attachment),
+    }
     case 'other': return sourceBlock(block.block)
   }
 }

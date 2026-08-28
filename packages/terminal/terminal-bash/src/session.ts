@@ -11,6 +11,7 @@ import type {
   TerminalBackendSession,
   TerminalReadRequest,
   TerminalReadResult,
+  TerminalSandboxFacts,
   TerminalSendOperation,
   TerminalSendRead,
   TerminalSendRequest,
@@ -155,6 +156,7 @@ class LocalSendOperation implements TerminalSendOperation {
 /** Backend session wrapping one provider-owned terminal process. */
 export class LocalPtySession implements TerminalBackendSession {
   motd = ''
+  sandbox?: TerminalSandboxFacts
   readonly pid: number
   private readonly decoder = new TextDecoder()
   private readonly sanitizer: TerminalSanitizer

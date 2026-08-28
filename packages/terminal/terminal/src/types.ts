@@ -35,6 +35,27 @@ export type TerminalWaitReason = 'stdin_read' | 'inferred_idle' | 'timeout' | 's
  */
 export type TerminalSignal = 'SIGINT' | 'SIGTERM' | 'SIGKILL' | 'SIGTSTP' | 'SIGHUP'
 
+/**
+ * File-effect mode one PTY session is confined under. The terminal seam keeps
+ * its own closed union so it does not gain a runtime dependency on the sandbox
+ * package; sandbox-aware backends map it onto their policy type.
+ */
+export type TerminalSandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
+
+/** Sandbox facts a backend reports for one live terminal session. */
+export interface TerminalSandboxFacts {
+  /** File-effect mode the top-level shell process runs under. */
+  mode: TerminalSandboxMode
+  /** Enforcement completeness claimed by the selected sandbox backend. */
+  enforcement: 'full' | 'partial'
+  /**
+   * Case-insensitive stderr substrings the selected backend emits for a file
+   * access denied by confinement. Tool layers use these to render the shared
+   * sandbox-denial marker.
+   */
+  denialSignatures: readonly string[]
+}
+
 /** Top-level PTY process status, independent of a send's wait reason. */
 export type TerminalSessionStatus =
   | { kind: 'running' }
@@ -48,6 +69,12 @@ export interface TerminalSpawnRequest {
   name?: string
   /** Optional initial working directory interpreted by the backend. */
   cwd?: string
+  /**
+   * Optional file-effect mode for this PTY session. Backends that confine
+   * their shell honor it as a per-session override above the caller's session
+   * policy; backends that do not confine ignore it.
+   */
+  sandboxMode?: TerminalSandboxMode
 }
 
 /** Fully identified request handed from the registry to a backend. */
@@ -142,6 +169,8 @@ export interface TerminalSessionSnapshot {
   pid?: number
   /** Current top-level process status. */
   status: TerminalSessionStatus
+  /** Sandbox facts for a confining backend; absent when none are reported. */
+  sandbox?: TerminalSandboxFacts
 }
 
 /** Backend-owned live session retained by {@link TerminalSessionService}. */
@@ -150,6 +179,8 @@ export interface TerminalBackendSession {
   readonly motd: string
   /** Top-level process id when one exists. */
   readonly pid?: number
+  /** Sandbox facts for a confining backend; absent when none are reported. */
+  readonly sandbox?: TerminalSandboxFacts
   /** Start one exclusive send operation. */
   startSend(request: TerminalSendRequest): TerminalSendOperation
   /** Read one bounded page from retained scrollback. */

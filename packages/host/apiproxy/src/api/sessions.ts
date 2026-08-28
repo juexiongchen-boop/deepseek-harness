@@ -5,7 +5,7 @@
  */
 
 import type { MessageId } from '@deepseek-ai/dsh-llm/brand'
-import type { AttachmentIdType, ImageAttachmentLimits, ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attachment'
+import type { AttachmentIdType, ImageAttachmentLimits, ImageMediaType, MediaAttachmentRef, VideoAttachmentLimits, VideoMediaType } from '@deepseek-ai/dsh-attachment'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm/types'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 // The pure-type outlet: api/ is browser-importable, and the package root's
@@ -32,6 +32,13 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
      * composed — clients skip the pre-check and let the host answer.
      */
     imageLimits: ImageAttachmentLimits
+    /**
+     * The deployment's video-intake limits: the attachments service's config
+     * as this proxy enforces it at prompt admission, constant per host boot.
+     * Key absence means no attachment service is composed — clients skip the
+     * pre-check and let the host answer.
+     */
+    videoLimits: VideoAttachmentLimits
   }
 }
 
@@ -83,10 +90,11 @@ export interface SessionProjectionsBlock {
   values: Partial<SessionProjectionMap>
 }
 
-/** Browser-submitted prompt content; the host promotes image bytes to durable references. */
+/** Browser-submitted prompt content; the host promotes image/video bytes to durable references. */
 export type PromptContentPart =
   | { type: 'text'; text: string }
   | { type: 'image'; mediaType: ImageMediaType; data: string; name?: string }
+  | { type: 'video'; mediaType: VideoMediaType; data: string; name?: string }
 
 /** Complete model selection for one session. */
 export interface ModelSelection {
@@ -228,6 +236,38 @@ export interface SessionSearchItem {
   snippet: string
 }
 
+/** One produced-file record surfaced by `session.artifacts` (成果日历 file view). */
+export interface SessionArtifactFile {
+  /** Absolute path the file was written at (from the tool call arguments). */
+  path: string
+  /** The tool name that produced it (`write` / `edit` / `multi_edit`). */
+  op: string
+  /** Event time of the tool call, ms since epoch. */
+  time: number
+}
+
+/** Tool names whose calls contribute produced-file records to `session.artifacts`. */
+export const CALENDAR_FILE_OPS = ['write', 'edit', 'multi_edit'] as const
+
+/** Wire bound for one session's produced-file list. */
+export const CALENDAR_MAX_FILES = 200
+
+/** Code-point cap for the `lastAssistantText` summary field. */
+export const CALENDAR_SUMMARY_MAX_CODE_POINTS = 800
+
+/**
+ * Calendar artifact summary for one session: the file-write surface and the
+ * closing assistant text, derived from a transcript scan. `lastProductiveAt`
+ * is the later of the last assistant message and the last file write; absent
+ * for an empty transcript.
+ */
+export interface SessionArtifacts {
+  files: SessionArtifactFile[]
+  /** Plain text of the last non-empty assistant message, code-point truncated. */
+  lastAssistantText?: string
+  lastProductiveAt?: number
+}
+
 /** Session-domain unary methods (the map keys session.* of RpcMethodMap). */
 export interface SessionsApi {
   /** Lists persisted sessions (updatedAt descending). v1 returns everything; cursor is a reserved seat, unimplemented. */
@@ -281,6 +321,17 @@ export interface SessionsApi {
    */
   history(request: RpcRequest<{ sessionId: SessionId; beforeSeq?: number; maxMessages?: number }>):
   Promise<RpcResponse<{ events: HistoryEntry[]; hasMore: boolean; projections?: SessionProjectionsBlock }>>
+
+  /**
+   * Scans one session's transcript for calendar artifacts: file-write tool
+   * calls (path/op/time), the last non-empty assistant text, and the last
+   * productive time. Reads an attached Session or persistence inspection —
+   * never resumes or publishes an Agent. File lists cap at
+   * {@link CALENDAR_MAX_FILES} entries and the summary text is code-point
+   * truncated for wire-bounded payloads.
+   */
+  artifacts(request: RpcRequest<{ sessionId: SessionId }>):
+  Promise<RpcResponse<SessionArtifacts>>
 
   /**
    * Reads a fresh advisory model directory for an ordinary session. Provider
@@ -352,9 +403,9 @@ export interface SessionsApi {
   }>):
   Promise<RpcResponse<{ accepted: true; command?: { kind: 'success'; text?: string } }>>
 
-  /** Reads one durable image after proving that this session's log references its id. */
+  /** Reads one durable attachment (image or video) after proving that this session's log references its id. */
   attachment(request: RpcRequest<{ sessionId: SessionId; attachmentId: AttachmentIdType }>):
-  Promise<RpcResponse<{ attachment: ImageAttachmentRef; data: string }>>
+  Promise<RpcResponse<{ attachment: MediaAttachmentRef; data: string }>>
 
   /**
    * Edits, removes, or strictly steers one pending queued occurrence on an ordinary session.

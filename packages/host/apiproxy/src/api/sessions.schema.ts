@@ -12,10 +12,10 @@ import type { RequestPayload, ResponseValue } from './rpc-map.ts'
 import type { Wire } from './rpc.schema.ts'
 import type {
   HistoryEntry, ModelCatalogFailure, ModelCatalogModel, ModelProviderGroup, ModelReasoning,
-  ModelReasoningEffort, ModelSelection, SessionListMetadata, SessionProjectionsBlock, SessionSearchItem, SessionSummary,
+  ModelReasoningEffort, ModelSelection, SessionArtifactFile, SessionArtifacts, SessionListMetadata, SessionProjectionsBlock, SessionSearchItem, SessionSummary,
 } from './sessions.ts'
 import type { ToolEventView } from './events.ts'
-import type { AttachmentIdType, ImageAttachmentLimits, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { AttachmentIdType, ImageAttachmentLimits, ImageAttachmentRef, MediaAttachmentRef, VideoAttachmentLimits, VideoAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { WorkspaceId } from './workspace.ts'
 import {
   SESSION_SEARCH_RESULT_LIMIT,
@@ -64,9 +64,7 @@ export const sessionSummarySchema = z.object({
 /** session.list request payload (cursor is a reserved seat, unimplemented in v1). */
 export const sessionListRequestSchema = z.object({
   cursor: z.string().optional(),
-}) satisfies z.ZodType<Wire<RequestPayload<'session.list'>>>
-
-/** session.list response value. */
+}) satisfies z.ZodType<Wire<RequestPayload<'session.list'>>>/** session.list response value. */
 export const sessionListValueSchema: z.ZodType<Wire<ResponseValue<'session.list'>>> = z.object({
   items: z.array(sessionSummarySchema),
 })
@@ -234,12 +232,45 @@ export const imageLimitsProjectionSchema = z.object({
   mediaTypes: z.array(z.string()),
 }) as unknown as z.ZodType<ImageAttachmentLimits>
 
+/**
+ * videoLimits projection unit schema (host-side view validation). zod widens
+ * `readonly VideoMediaType[]` to `string[]`; on the JSON wire the two
+ * serialize identically, so the cast records exactly that widening.
+ */
+export const videoLimitsProjectionSchema = z.object({
+  // `.nonnegative()` (not `.positive()`) so the attachment seam's disabled
+  // default — all zeros, empty mediaTypes — validates as "no video support".
+  maxVideoBytes: z.number().int().nonnegative(),
+  maxVideosPerMessage: z.number().int().nonnegative(),
+  maxMessageVideoBytes: z.number().int().nonnegative(),
+  mediaTypes: z.array(z.string()),
+}) as unknown as z.ZodType<VideoAttachmentLimits>
+
 /** session.history response value (projections rides the tail page only). */
 export const sessionHistoryValueSchema: z.ZodType<Wire<ResponseValue<'session.history'>>> = z.object({
   events: z.array(historyEntrySchema),
   hasMore: z.boolean(),
   projections: sessionProjectionsBlockSchema.optional(),
 })
+
+/** One produced-file record of session.artifacts. */
+export const sessionArtifactFileSchema: z.ZodType<Wire<SessionArtifactFile>> = z.object({
+  path: z.string(),
+  op: z.string(),
+  time: z.number(),
+})
+
+/** session.artifacts request payload. */
+export const sessionArtifactsRequestSchema = z.object({
+  sessionId: sessionIdSchema,
+}) satisfies z.ZodType<Wire<RequestPayload<'session.artifacts'>>>
+
+/** session.artifacts response value. */
+export const sessionArtifactsValueSchema: z.ZodType<Wire<ResponseValue<'session.artifacts'>>> = z.object({
+  files: z.array(sessionArtifactFileSchema),
+  lastAssistantText: z.string().optional(),
+  lastProductiveAt: z.number().optional(),
+}) satisfies z.ZodType<Wire<SessionArtifacts>>
 
 /** session.models request payload. */
 export const sessionModelsRequestSchema = z.object({
@@ -278,10 +309,18 @@ export const imageMediaTypeSchema = z.union([
   z.literal('image/gif'),
 ])
 
+/** Browser-playable video media types accepted by the version-one browser wire. */
+export const videoMediaTypeSchema = z.union([
+  z.literal('video/mp4'),
+  z.literal('video/webm'),
+  z.literal('video/quicktime'),
+])
+
 /** Prompt wire content is intentionally narrower than merge-extensible durable core content. */
 export const promptContentPartSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }),
   z.object({ type: z.literal('image'), mediaType: imageMediaTypeSchema, data: z.string(), name: z.string().optional() }),
+  z.object({ type: z.literal('video'), mediaType: videoMediaTypeSchema, data: z.string(), name: z.string().optional() }),
 ])
 
 /** session.prompt request payload, including optional browser-local request provenance. */
@@ -314,6 +353,23 @@ export const imageAttachmentRefSchema = z.object({
   name: z.string().optional(),
 }) as unknown as z.ZodType<ImageAttachmentRef>
 
+/** Durable video reference returned from the authenticated session lookup. */
+export const videoAttachmentRefSchema = z.object({
+  attachmentId: attachmentIdSchema,
+  mediaType: videoMediaTypeSchema,
+  bytes: z.number().int().positive(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  durationMs: z.number().int().nonnegative().optional(),
+  name: z.string().optional(),
+}) as unknown as z.ZodType<VideoAttachmentRef>
+
+/** Either durable media reference (image or video) carried by `session.attachment`. */
+export const mediaAttachmentRefSchema = z.union([
+  imageAttachmentRefSchema,
+  videoAttachmentRefSchema,
+]) as unknown as z.ZodType<MediaAttachmentRef>
+
 /** session.attachment request payload. */
 export const sessionAttachmentRequestSchema = z.object({
   sessionId: sessionIdSchema,
@@ -322,7 +378,7 @@ export const sessionAttachmentRequestSchema = z.object({
 
 /** session.attachment response value. */
 export const sessionAttachmentValueSchema = z.object({
-  attachment: imageAttachmentRefSchema,
+  attachment: mediaAttachmentRefSchema,
   data: z.string(),
 }) satisfies z.ZodType<Wire<ResponseValue<'session.attachment'>>>
 

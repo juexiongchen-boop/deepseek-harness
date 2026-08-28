@@ -64,7 +64,8 @@
 }
 
 .reset:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .reset:disabled {

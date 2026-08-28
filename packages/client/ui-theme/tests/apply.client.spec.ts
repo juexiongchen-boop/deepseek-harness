@@ -125,6 +125,18 @@ describe('ui-theme apply', () => {
     await vi.waitFor(() => { expect(b.mutate).toHaveBeenCalledTimes(2) })
   })
 
+  it('routes skin writes through the face and mirrors them in the store', async () => {
+    const b = await bench()
+    declareItems(b.slots)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const theme = b.ctx.get('theme') as ThemeRuntime
+    const { instance, face } = faceOf(b.slots)
+    expect(instance.getSnapshot().skin).toBe('default')
+    face.setSkin('neumorphism')
+    expect(theme.getTheme().skin).toBe('neumorphism')
+    expect(instance.getSnapshot().skin).toBe('neumorphism')
+  })
+
   it('loads Host settings at boot, refreshes its namespace, and keeps remote browsers process-local', async () => {
     const b = await bench()
     b.setHostPreference('dark')

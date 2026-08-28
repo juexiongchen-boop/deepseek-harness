@@ -23,7 +23,13 @@
 
 .seat:not(:disabled):hover,
 .seat[aria-expanded='true'] {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+}
+
+.seat:not(:disabled):hover .seatIcon,
+.seat:not(:disabled):hover .chevron {
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .seat:disabled {

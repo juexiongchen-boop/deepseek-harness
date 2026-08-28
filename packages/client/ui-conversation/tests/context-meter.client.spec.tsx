@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// ContextMeter (composer trailing control): occupancy ring gating, the
+// ContextMeter (composer bar above the textarea): occupancy bar gating, the
 // click-open breakdown panel, and its close gestures.
 
 import { afterEach, describe, expect, it } from 'vitest'
@@ -37,13 +37,15 @@ describe('ContextMeter', () => {
     expect(meter({ contextPressure: { contextWindow: 128_000 } }).container.textContent).toBe('')
   })
 
-  it('shows the occupancy ring and opens the breakdown panel on click', () => {
+  it('shows the occupancy bar and opens the breakdown panel on click', () => {
     const view = meter({
       contextPressure: { pressureTokens: 32_000, contextWindow: 128_000 },
       contextBreakdown: BREAKDOWN,
     })
     const trigger = view.getByRole('button', { name: '上下文已用 25%' })
     expect(view.container.querySelector('[role="dialog"]')).toBeNull()
+    // The trigger IS the bar: one colored segment per composition row.
+    expect(trigger.getElementsByClassName(segmentClass)).toHaveLength(3)
     fireEvent.click(trigger)
     const panel = view.container.querySelector('[role="dialog"]')!
     expect(panel.textContent).toContain('~32K / 128K')
@@ -81,15 +83,18 @@ describe('ContextMeter', () => {
       contextPressure: { pressureTokens: 0, contextWindow: 128_000 },
       contextBreakdown: BREAKDOWN,
     })
-    fireEvent.click(view.getByRole('button', { name: '上下文已用 0%' }))
+    const trigger = view.getByRole('button', { name: '上下文已用 0%' })
+    fireEvent.click(trigger)
     const panel = view.container.querySelector('[role="dialog"]')!
     // `.segment` carries a min-width, so a zero-width part would still paint a
-    // filled sliver over an empty context.
+    // filled sliver over an empty context — neither the trigger bar nor the
+    // panel bar renders one.
+    expect(trigger.getElementsByClassName(segmentClass)).toHaveLength(0)
     expect(panel.getElementsByClassName(segmentClass)).toHaveLength(0)
     expect(panel.textContent).toContain('~0 / 128K')
   })
 
-  it('reads the ring from the projected figure so a compaction shows at once', () => {
+  it('reads the bar from the projected figure so a compaction shows at once', () => {
     // Same provider sample, a surface a compaction just shrank: the ring must
     // follow the projection rather than the sample it is anchored to.
     const view = meter({

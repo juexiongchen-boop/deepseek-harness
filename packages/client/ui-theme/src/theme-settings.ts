@@ -17,15 +17,29 @@ export type ThemePreference = typeof THEME_PREFERENCES[number]
 /** Default preference when the user-settings document has no override. */
 export const DEFAULT_PREFERENCE: ThemePreference = 'system'
 
+/** Field carrying the selected visual skin. */
+export const SKIN_FIELD = 'skin'
+
+/** The skin id meaning "no skin" — the stock deepseek look. */
+export const DEFAULT_SKIN = 'default'
+
 /** Durable theme section shared by the Host schema and the browser scope. */
 export interface ThemeSettings {
   /** Selected built-in preference. */
   preference: ThemePreference
+  /**
+   * Selected visual skin id (any id registered in the browser skin registry;
+   * absent means the default look). The schema accepts any string because the
+   * registry is runtime-composed by client plugins; an id no longer registered
+   * resolves back to the default at adoption time.
+   */
+  skin?: string
 }
 
 /** Durable theme schema; also the wire envelope the browser scope validates against. */
 export const ThemeSettingsSchema: z<ThemeSettings> = z.object({
   [THEME_PREFERENCE_FIELD]: z.union([...THEME_PREFERENCES]).default(DEFAULT_PREFERENCE),
+  [SKIN_FIELD]: z.string().required(false),
 })
 
 /**

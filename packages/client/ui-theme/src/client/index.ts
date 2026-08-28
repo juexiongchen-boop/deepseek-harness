@@ -20,7 +20,7 @@ import { AppearanceRow } from './AppearanceRow.tsx'
 import { createAppearanceRowStore } from './settings-store.ts'
 import { en, zh, type ThemeKey } from './locales.ts'
 import {
-  DEFAULT_PREFERENCE, isThemePreference, THEME_PREFERENCE_FIELD, THEME_SETTINGS_NAMESPACE,
+  DEFAULT_PREFERENCE, DEFAULT_SKIN, isThemePreference, SKIN_FIELD, THEME_PREFERENCE_FIELD, THEME_SETTINGS_NAMESPACE,
   type ThemePreference, type ThemeSettings,
 } from '../theme-settings.ts'
 
@@ -70,10 +70,37 @@ export interface ThemeDefinition {
   tokens: ThemeTokens
 }
 
+/**
+ * One selectable visual skin — an orthogonal, whole-interface style the
+ * Appearance row switches independently of the light/dark preference. A skin's
+ * visual identity (token palette + surface CSS) lives in a stylesheet keyed on
+ * `body[data-ds-skin='<id>']`; the registry only carries identity metadata so
+ * the presenter can set the attribute and the row can list the options.
+ */
+export interface SkinDefinition {
+  /** Skin id (the setSkin argument; `default` is reserved for "no skin"). */
+  id: string
+  /**
+   * Force this color scheme while the skin is active (light-only skins such as
+   * neumorphism/pixterm); absent means the skin follows the theme preference.
+   */
+  colorScheme?: 'light' | 'dark'
+  /** Bilingual display label for the Appearance row. */
+  label: { zh: string; en: string }
+}
+
 /** Immutable theme state published on every change. */
 export interface ThemeSnapshot {
   /** The persisted preference (may be `system`). */
   preference: ThemePreference
+  /**
+   * The persisted visual skin id (`default` means the stock look). The
+   * presenter projects it as `body[data-ds-skin='<id>']` for a skin
+   * stylesheet to key on.
+   */
+  skin: string
+  /** Registered skins in registration order (never includes `default`). */
+  skins: readonly SkinDefinition[]
   /**
    * The resolved active theme (`system` resolved via prefers-color-scheme)
    * with override layers folded into its tokens (seq order, later layers win
@@ -151,7 +178,9 @@ export class ThemeRuntime {
   private readonly ctx: Context
   private readonly host: SettingsScope<ThemeSettings>
   private themes: ThemeDefinition[] = [...BUILTIN_THEMES]
+  private skins: SkinDefinition[] = []
   private preference: ThemePreference
+  private skin: string
   private revision = 0
   private snapshot: ThemeSnapshot
   private readonly media: MediaQueryList | undefined
@@ -168,6 +197,7 @@ export class ThemeRuntime {
     this.ctx = ctx
     this.host = host
     this.preference = DEFAULT_PREFERENCE
+    this.skin = DEFAULT_SKIN
     // Non-browser runs (node e2e booting the client tree) have no matchMedia.
     this.media = typeof matchMedia === 'undefined' ? undefined : matchMedia('(prefers-color-scheme: dark)')
     this.snapshot = this.buildSnapshot()
@@ -229,12 +259,58 @@ export class ThemeRuntime {
     this.publish()
   }
 
+  /**
+   * Switch the visual skin — the only skin write entry. Accepted values are
+   * written through the settings scope and emit `theme/change`.
+   * @param id - `default` or a registered skin id; unknown ids throw.
+   */
+  setSkin(id: string): void {
+    if (id !== DEFAULT_SKIN && !this.skins.some(s => s.id === id)) {
+      throw new Error(`skin "${id}" is not registered`)
+    }
+    if (this.skin === id) return
+    this.skin = id
+    void this.host.set(SKIN_FIELD, id)
+    this.publish()
+  }
+
+  /**
+   * Register a visual skin. Duplicate id throws (single occupant per id;
+   * `default` is reserved for the stock look).
+   * @param definition - skin id, optional forced color scheme, and bilingual label.
+   * @returns disposer. Disposing the skin backing the active preference resets
+   * the preference to the default so the UI never keeps a dangling skin id.
+   */
+  registerSkin(definition: SkinDefinition): () => void {
+    if (definition.id === DEFAULT_SKIN) throw new Error(`skin id "${DEFAULT_SKIN}" is reserved`)
+    if (this.skins.some(s => s.id === definition.id)) {
+      throw new Error(`skin "${definition.id}" is already registered`)
+    }
+    this.skins = [...this.skins, definition]
+    this.publish()
+    return () => {
+      if (!this.skins.some(s => s.id === definition.id)) return
+      this.skins = this.skins.filter(s => s.id !== definition.id)
+      if (this.skin === definition.id) this.skin = DEFAULT_SKIN
+      this.publish()
+    }
+  }
+
   /** Adopt the scope's accepted durable preference without writing it back. */
   private adopt(): void {
     const section = this.host.getSnapshot().value
-    if (section === undefined || this.preference === section.preference) return
-    this.preference = section.preference
-    this.publish()
+    if (section === undefined) return
+    const skin = section.skin !== undefined && this.isSkinRegistered(section.skin) ? section.skin : DEFAULT_SKIN
+    if (this.preference !== section.preference || this.skin !== skin) {
+      this.preference = section.preference
+      this.skin = skin
+      this.publish()
+    }
+  }
+
+  /** A persisted skin id is valid only while its skin is still registered. */
+  private isSkinRegistered(id: string): boolean {
+    return this.skins.some(s => s.id === id)
   }
 
   /**
@@ -300,6 +376,8 @@ export class ThemeRuntime {
     if (active === undefined) throw new Error(`theme registry lost "${resolvedId}"`)
     return Object.freeze({
       preference: this.preference,
+      skin: this.skin,
+      skins: Object.freeze([...this.skins]),
       active: this.composeActive(active),
       themes: Object.freeze([...this.themes]),
       revision: this.revision,
@@ -388,19 +466,39 @@ export function apply(ctx: ClientContext): void {
 
   ctx.effect(() => ctx.locale.register(SETTINGS_NS, { zh, en }), 'ui-theme: settings row dictionaries')
 
+  // The shipped neumorphism skin: a light-only clay surface treatment. The
+  // skin's palette + surface CSS lives in styles/neumorphism.css, keyed on
+  // `body[data-ds-skin='neumorphism']`.
+  const disposeNeumorphism = theme.registerSkin({
+    id: 'neumorphism',
+    colorScheme: 'light',
+    label: { zh: '新拟态', en: 'Neumorphism' },
+  })
+
   const store = createAppearanceRowStore()
   let bound: BoundActions<typeof store> | undefined
   const sync = (snapshot: ThemeSnapshot): void => {
-    bound?.sync(snapshot.preference, snapshot.revision)
+    bound?.sync(
+      snapshot.preference,
+      snapshot.skin,
+      snapshot.skins.map(skin => ({ id: skin.id, zh: skin.label.zh, en: skin.label.en })),
+      snapshot.revision,
+    )
+  }
+  const syncLocale = (): void => {
+    bound?.syncLocale(ctx.locale.getLocale().active)
   }
   ctx.on('theme/change', sync)
+  ctx.on('locale/change', syncLocale)
   const injected = (actions: BoundActions<typeof store>): AppearanceRowInjected => {
     bound = actions
-    // Re-sync from the getter so no event is lost between registration and
+    // Re-sync from the getters so no event is lost between registration and
     // first render (the store's revision guard drops stale duplicates).
     sync(theme.getTheme())
+    syncLocale()
     return {
       setTheme: (id) => { theme.setTheme(id) },
+      setSkin: (id) => { theme.setSkin(id) },
     }
   }
   ctx.slots.inject('settings.general.item', () => ctx.slots.register({
@@ -411,4 +509,6 @@ export function apply(ctx: ClientContext): void {
     locale: SETTINGS_NS,
     inject: injected,
   }, AppearanceRow))
+
+  ctx.effect(() => disposeNeumorphism, 'ui-theme: neumorphism skin registration')
 }

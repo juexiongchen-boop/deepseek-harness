@@ -48,6 +48,34 @@ describe('ThemeRuntime', () => {
     expect(host.set).toHaveBeenCalledOnce()
   })
 
+  it('defaults to the default skin and setSkin switches, writes through the scope, and republishes', () => {
+    const { theme, events, host } = make()
+    expect(theme.getTheme().skin).toBe('default')
+    theme.registerSkin({ id: 'sepia', label: { zh: '棕褐', en: 'Sepia' } })
+    theme.setSkin('sepia')
+    expect(theme.getTheme().skin).toBe('sepia')
+    expect(host.set).toHaveBeenCalledWith('skin', 'sepia')
+    expect(events).toHaveLength(2) // register + set
+    // Same-value set is a no-op (no extra event).
+    theme.setSkin('sepia')
+    expect(events).toHaveLength(2)
+    // Unknown skins throw.
+    expect(() => { theme.setSkin('unregistered') }).toThrow('not registered')
+  })
+
+  it('registers skins, rejects duplicates and the reserved default id, and resets on dispose', () => {
+    const { theme, events } = make()
+    const dispose = theme.registerSkin({ id: 'sepia', label: { zh: '棕褐', en: 'Sepia' } })
+    expect(theme.getTheme().skins.map(s => s.id)).toEqual(['sepia'])
+    expect(() => theme.registerSkin({ id: 'sepia', label: { zh: 'x', en: 'x' } })).toThrow('already registered')
+    expect(() => theme.registerSkin({ id: 'default', label: { zh: 'x', en: 'x' } })).toThrow('reserved')
+    theme.setSkin('sepia')
+    dispose()
+    expect(theme.getTheme().skin).toBe('default')
+    expect(theme.getTheme().skins).toEqual([])
+    expect(events.length).toBe(4) // register + duplicate-free + set + dispose
+  })
+
   it('adopts a published Host section without writing it back', () => {
     const { theme, events, host } = make()
     host.publish({ status: 'ready', value: { preference: 'dark' }, revision: 1, writable: true })
@@ -56,6 +84,20 @@ describe('ThemeRuntime', () => {
     expect(host.set).not.toHaveBeenCalled()
     host.publish({ value: { preference: 'dark' }, revision: 2 })
     expect(events).toHaveLength(1)
+  })
+
+  it('adopts a persisted skin and falls back to the default when absent or unregistered', () => {
+    const { theme, host } = make()
+    theme.registerSkin({ id: 'sepia', label: { zh: '棕褐', en: 'Sepia' } })
+    host.publish({ status: 'ready', value: { preference: 'system', skin: 'sepia' }, revision: 1, writable: true })
+    expect(theme.getTheme().skin).toBe('sepia')
+    expect(host.set).not.toHaveBeenCalled()
+    // A section without a skin (older document) resolves back to the default.
+    host.publish({ value: { preference: 'system' }, revision: 2 })
+    expect(theme.getTheme().skin).toBe('default')
+    // An id no longer registered also resolves back to the default.
+    host.publish({ value: { preference: 'system', skin: 'gone' }, revision: 3 })
+    expect(theme.getTheme().skin).toBe('default')
   })
 
   it('adopts a section already standing at construction', () => {

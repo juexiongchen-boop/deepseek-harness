@@ -12,6 +12,13 @@ import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 /** Body attribute selecting the dark base palette in the token stylesheets. */
 export const DARK_ATTRIBUTE = 'data-ds-dark-theme'
 
+/**
+ * Body attribute selecting a visual skin; a skin stylesheet keys its palette +
+ * surface overrides on `body[data-ds-skin='<id>']`. Absent means the stock
+ * look.
+ */
+export const SKIN_ATTRIBUTE = 'data-ds-skin'
+
 /** Applies theme snapshots to the document; one instance per plugin fiber. */
 export class ThemePresenter {
   /** Token names this presenter wrote in the last apply (its retraction set). */
@@ -35,11 +42,16 @@ export class ThemePresenter {
    * @param snapshot - resolved theme snapshot from ctx.theme.
    */
   apply(snapshot: ThemeSnapshot): void {
-    const scheme = snapshot.active.colorScheme
+    // A skin may declare a forced color scheme (light-only skins such as
+    // neumorphism/pixterm); otherwise the skin follows the theme preference.
+    const skinDef = snapshot.skins.find(s => s.id === snapshot.skin)
+    const scheme = skinDef?.colorScheme ?? snapshot.active.colorScheme
     document.documentElement.style.colorScheme = scheme
     const body = document.body
     if (scheme === 'dark') body.setAttribute(DARK_ATTRIBUTE, '')
     else body.removeAttribute(DARK_ATTRIBUTE)
+    if (skinDef !== undefined) body.setAttribute(SKIN_ATTRIBUTE, skinDef.id)
+    else body.removeAttribute(SKIN_ATTRIBUTE)
     for (const name of this.appliedTokens) body.style.removeProperty(name)
     this.appliedTokens = []
     for (const [name, value] of Object.entries(snapshot.active.tokens)) {
@@ -50,11 +62,12 @@ export class ThemePresenter {
     if (!this.themeColorMeta.isConnected) document.head.append(this.themeColorMeta)
   }
 
-  /** Retract root color-scheme, the palette attribute, token variables, and the owned metadata node. */
+  /** Retract root color-scheme, the palette and skin attributes, token variables, and the owned metadata node. */
   dispose(): void {
     document.documentElement.style.removeProperty('color-scheme')
     const body = document.body
     body.removeAttribute(DARK_ATTRIBUTE)
+    body.removeAttribute(SKIN_ATTRIBUTE)
     for (const name of this.appliedTokens) body.style.removeProperty(name)
     this.appliedTokens = []
     this.themeColorMeta.remove()

@@ -1,0 +1,678 @@
+/* Neumorphism skin (ui-gallery style 13 "新拟态"). A whole-surface visual
+ * style keyed on `body[data-ds-skin='neumorphism']`, set by ui-layout's
+ * ThemePresenter. It is a light-only treatment: the presenter forces the light
+ * base palette while the skin is active, so every override here assumes the
+ * light `--dsw-static-*` ladder and no `data-ds-dark-theme`.
+ *
+ * Every override is `!important` on purpose. Third-party skin plugins (e.g.
+ * dsh-pixterm-theme) skin the app through the theme service's
+ * `overrideTokens`, which the presenter projects as INLINE custom properties
+ * on <body> — inline declarations beat ordinary stylesheet rules. Marking the
+ * alias/shadow overrides `!important` moves them into the author-important
+ * layer, which outranks those inline (non-important) token writes, so a
+ * selected skin fully wins over any plugin token layer. The same `!important`
+ * also out-prioritizes a skin plugin's brute-force `* { ... !important }`
+ * sheet by way of the higher `body[data-ds-skin]` specificity.
+ *
+ * Imported last in the web shell's base.css so it outranks the light/dark
+ * palette blocks of design-platform.css and gradient-shadow-text.css.
+ *
+ * Lighting model: a single light source at the TOP-LEFT. Raised clay gets a
+ * dark drop shadow bottom-right plus a white bounce-light top-left AND a 1px
+ * inner top highlight (the edge facing the light) — without that inner edge
+ * light, controls read flat instead of extruded. Recessed wells invert the
+ * pair to inset shadows.
+ *
+ * GLOBAL BUTTON CONTRACT (all clay buttons):
+ *  - idle / any other state: outer shadow, normal coefficient, light-gray
+ *    glyph+label. (Inputs stay inset wells — they are not buttons.)
+ *  - hover: outer shadow with the LARGER coefficient, fill unchanged,
+ *    glyph+label turn dark gray.
+ *  - click / selected (:active, aria-pressed, aria-current, aria-expanded):
+ *    outer shadow with the normal coefficient, fill unchanged,
+ *    glyph+label turn accent blue.
+ *  - the fill color never changes between states.
+ *  - pure-text buttons and tabs carry none of this — type alone shows state.
+ *  - explorer: folders (父级) follow the contract; file rows (子级) stay flat.
+ */
+
+body[data-ds-skin='neumorphism'] {
+  /* ---- neumorphism primitives (skin-local, no conflict, no !important) ---- */
+  --dsw-nm-bg: #eceef4;
+  --dsw-nm-bg-raised: #f3f4f8;
+  --dsw-nm-bg-recessed: #e3e6ee;
+  --dsw-nm-ink: #3d4450;
+  --dsw-nm-text: #484f5d;
+  --dsw-nm-muted: #788294;
+  --dsw-nm-caption: #939daf;
+  --dsw-nm-accent: #7f8be0;
+  --dsw-nm-accent-soft: #aab3f2;
+
+  /* Shadow ingredients. The dark half is a desaturated blue-gray tinted to the
+   * clay (never pure black); the light half is near-white bounce light. */
+  --dsw-nm-shadow-dark: rgba(158, 170, 198, 0.5);
+  --dsw-nm-shadow-dark-soft: rgba(158, 170, 198, 0.38);
+  --dsw-nm-shadow-light: rgba(255, 255, 255, 0.95);
+  --dsw-nm-shadow-light-soft: rgba(255, 255, 255, 0.75);
+  /* The lit top edge of a raised surface — the piece that sells the extrusion. */
+  --dsw-nm-edge-light: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  /* normal outer coefficient — used for click / selected */
+  --dsw-nm-raised:
+    3px 3px 8px var(--dsw-nm-shadow-dark-soft),
+    -3px -3px 8px var(--dsw-nm-shadow-light),
+    var(--dsw-nm-edge-light);
+  /* larger outer coefficient — used for hover */
+  --dsw-nm-raised-hover:
+    8px 8px 20px var(--dsw-nm-shadow-dark),
+    -8px -8px 20px #ffffff,
+    var(--dsw-nm-edge-light);
+  /* inset well — the idle / "everything else" button state */
+  --dsw-nm-pressed:
+    inset 3px 3px 8px var(--dsw-nm-shadow-dark),
+    inset -3px -3px 8px var(--dsw-nm-shadow-light);
+  --dsw-nm-well:
+    inset 3px 3px 8px var(--dsw-nm-shadow-dark-soft),
+    inset -3px -3px 8px var(--dsw-nm-shadow-light);
+
+  /* The clay base. The wave + grain texture is scoped to the conversation
+   * column (HeroVideoBackdrop) — the canvas and sidebars stay plain clay. */
+  background: var(--dsw-nm-bg) !important;
+
+  /* ---- alias palette (author-important: beats inline plugin token layers) ---- */
+  --dsw-alias-bg-base: var(--dsw-nm-bg) !important;
+  --dsw-alias-bg-layer-1: var(--dsw-nm-bg) !important;
+  --dsw-alias-bg-layer-2: var(--dsw-nm-bg-recessed) !important;
+  --dsw-alias-bg-layer-3: var(--dsw-nm-bg) !important;
+  --dsw-alias-bg-mask-1: rgba(61, 68, 80, 0.24) !important;
+  --dsw-alias-bg-mask-2: rgba(61, 68, 80, 0.12) !important;
+  --dsw-alias-bg-mask-3: rgba(61, 68, 80, 0.42) !important;
+  --dsw-alias-bg-mask-photo: rgba(61, 68, 80, 0.9) !important;
+  --dsw-alias-bg-mask-drop: rgba(236, 238, 244, 0.75) !important;
+  --dsw-alias-bg-module-platform: var(--dsw-nm-bg-recessed) !important;
+  --dsw-alias-bg-multi-select: var(--dsw-nm-bg) !important;
+  --dsw-alias-bg-overlay: var(--dsw-nm-bg-raised) !important;
+  --dsw-alias-bg-skeleton: rgba(61, 68, 80, 0.07) !important;
+  --dsw-alias-border-inverted2: rgba(61, 68, 80, 0) !important;
+  --dsw-alias-border-inverted: rgba(61, 68, 80, 0) !important;
+  --dsw-alias-border-l1: rgba(61, 68, 80, 0.04) !important;
+  --dsw-alias-border-l2-darkmode-thin: rgba(61, 68, 80, 0.06) !important;
+  --dsw-alias-border-l2: rgba(61, 68, 80, 0.08) !important;
+  --dsw-alias-border-l3: rgba(61, 68, 80, 0.11) !important;
+  --dsw-alias-border-l4: rgba(61, 68, 80, 0.16) !important;
+  --dsw-alias-brand-primary-invert: var(--dsw-nm-bg) !important;
+  --dsw-alias-brand-primary-new-colorprimary-new-color: var(--dsw-nm-accent) !important;
+  --dsw-alias-brand-primary: var(--dsw-nm-ink) !important;
+  --dsw-alias-brand-text: var(--dsw-nm-ink) !important;
+  /* All button fill tokens collapse onto the clay: the fill must never change
+   * between states, so dark/accent fills are flattened to the surface color
+   * and the state machine drives shadow + content color instead. */
+  --dsw-alias-button-contrast-fill: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-elevated-fill: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-floating-fill: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-floating-hover: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-ghost-active-border: var(--dsw-nm-accent) !important;
+  --dsw-alias-button-ghost-active-fill: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-ghost-active-hover: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-info-fill: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-info-hover: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-primary-dimmed: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-primary-fill: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-primary-hover: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-hover-fill: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-hover-fg: var(--dsw-nm-text) !important;
+  --dsw-alias-button-tool-bar-fill-invisible: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-tool-bar-fill: var(--dsw-nm-bg) !important;
+  --dsw-alias-button-tool-bar-hover: var(--dsw-nm-bg) !important;
+  --dsw-alias-interactive-bg-active: rgba(61, 68, 80, 0.06) !important;
+  --dsw-alias-interactive-bg-hover-accent: rgba(127, 139, 224, 0.16) !important;
+  --dsw-alias-interactive-bg-hover-danger: rgba(224, 91, 108, 0.08) !important;
+  --dsw-alias-interactive-bg-hover-solid: var(--dsw-nm-bg-raised) !important;
+  --dsw-alias-interactive-bg-hover: rgba(255, 255, 255, 0.5) !important;
+  --dsw-alias-label-caption: var(--dsw-nm-caption) !important;
+  --dsw-alias-label-dimmed: #aab1bd !important;
+  --dsw-alias-label-primary-bluish: var(--dsw-nm-ink) !important;
+  --dsw-alias-label-primary-dimmed: var(--dsw-nm-text) !important;
+  --dsw-alias-label-primary-foreground: #ffffff !important;
+  --dsw-alias-label-primary-inverted: var(--dsw-nm-bg) !important;
+  --dsw-alias-label-primary: var(--dsw-nm-ink) !important;
+  --dsw-alias-label-secondary: var(--dsw-nm-muted) !important;
+  --dsw-alias-label-tertiary: var(--dsw-nm-caption) !important;
+  --dsw-alias-markdown-citation: var(--dsw-nm-bg-recessed) !important;
+  --dsw-alias-markdown-code-block-banner: var(--dsw-nm-bg-raised) !important;
+  --dsw-alias-markdown-code-block: var(--dsw-nm-bg-recessed) !important;
+  --dsw-alias-markdown-code-segment-selected: var(--dsw-nm-bg-raised) !important;
+  --dsw-alias-markdown-code-segment-unselected: var(--dsw-nm-bg-recessed) !important;
+  --dsw-alias-markdown-inline-code: var(--dsw-nm-bg-recessed) !important;
+  --dsw-alias-markdown-placeholder: #aab1bd !important;
+  --dsw-alias-markdown-tag: var(--dsw-nm-bg-recessed) !important;
+  --dsw-alias-scrollbar-bg-l1: #ccd2dd !important;
+  --dsw-alias-scrollbar-bg-l2: #c6cdda !important;
+  --dsw-alias-scrollbar-hover-l1: #aeb6c4 !important;
+  --dsw-alias-scrollbar-hover-l2: #aeb6c4 !important;
+  --dsw-alias-state-business-primary: var(--dsw-nm-accent) !important;
+  --dsw-alias-state-business-tertiary: #e2e6f7 !important;
+  --dsw-alias-state-error-primary: #e05b6c !important;
+  --dsw-alias-state-error-secondary: #e07a88 !important;
+  --dsw-alias-state-success-primary: #4fae8a !important;
+  --dsw-alias-state-success-secondary: #6cc4a2 !important;
+  --dsw-alias-state-success-tertiary: #e0f2ea !important;
+  --dsw-alias-state-warn-label: #c98a3c !important;
+  --dsw-alias-state-warn-primary: #d99a45 !important;
+  --dsw-alias-state-warn-secondary: #e6b06a !important;
+  --dsw-alias-state-warn-tertiary: #f6e9d6 !important;
+  --dsw-alias-toast-bg: var(--dsw-nm-text) !important;
+  --dsw-alias-tooltip-bg: var(--dsw-nm-text) !important;
+  --dsw-specific-bubble-highlight: #dce2f7 !important;
+  --dsw-specific-bubble: var(--dsw-nm-bg-raised) !important;
+  --dsw-specific-input-major: var(--dsw-nm-bg) !important;
+  --dsw-specific-login-input: var(--dsw-nm-bg-raised) !important;
+  --dsw-specific-menu: var(--dsw-nm-bg-raised) !important;
+  --dsw-specific-selector: var(--dsw-nm-bg) !important;
+  /* The sidebar sits flush with the clay base instead of a darker slab —
+   * separation comes from the soft shadows on its items, not a fill shift. */
+  --dsw-specific-sidebar-fill: var(--dsw-nm-bg) !important;
+  --dsw-specific-sidebar-nav-item-active-accent: #c9d3f7 !important;
+  --dsw-specific-sidebar-nav-item-active: var(--dsw-nm-bg) !important;
+  --dsw-specific-sidebar-nav-item-hover: var(--dsw-nm-bg-raised) !important;
+  --dsw-specific-tip: var(--dsw-nm-bg-recessed) !important;
+
+  /* ---- elevation: soft dual-direction shadows (light from top-left) ---- */
+  --dsw-shadow-lv1:
+    4px 4px 10px var(--dsw-nm-shadow-dark-soft),
+    -4px -4px 10px var(--dsw-nm-shadow-light) !important;
+  --dsw-shadow-lv1-blur:
+    8px 8px 18px rgba(158, 170, 198, 0.32),
+    -8px -8px 18px var(--dsw-nm-shadow-light-soft) !important;
+  --dsw-shadow-lv2:
+    7px 7px 16px var(--dsw-nm-shadow-dark),
+    -7px -7px 16px var(--dsw-nm-shadow-light) !important;
+  --dsw-shadow-lv3:
+    12px 12px 28px rgba(158, 170, 198, 0.55),
+    -12px -12px 28px #ffffff !important;
+}
+
+/* ---- surface restoration ----
+ * A skin plugin that styles via a brute-force `* { ... !important }` sheet
+ * (pixel font, square corners, hard borders) would otherwise leak through the
+ * token overrides above. These rules carry the `body[data-ds-skin]` prefix, so
+ * they win on specificity over the plugin's bare element/universal selectors.
+ * 10px is the clay baseline: small controls get tighter or fully round radii
+ * below so corners never swallow their icons. */
+body[data-ds-skin='neumorphism'],
+body[data-ds-skin='neumorphism'] *,
+body[data-ds-skin='neumorphism'] *::before,
+body[data-ds-skin='neumorphism'] *::after {
+  font-family: var(--dsw-font-family) !important;
+  border-radius: 10px !important;
+}
+
+/* SVGs paint their own geometry and the UA stylesheet gives them
+ * overflow:hidden — a blanket corner radius would clip strokes near the
+ * corners (fold icons, collapse glyphs). Keep icons fully visible. */
+body[data-ds-skin='neumorphism'] svg {
+  border-radius: 0 !important;
+}
+
+/* Code and terminal surfaces keep the monospace stack. */
+body[data-ds-skin='neumorphism'] code,
+body[data-ds-skin='neumorphism'] pre,
+body[data-ds-skin='neumorphism'] kbd,
+body[data-ds-skin='neumorphism'] samp,
+body[data-ds-skin='neumorphism'] textarea,
+body[data-ds-skin='neumorphism'] .xterm,
+body[data-ds-skin='neumorphism'] .xterm * {
+  font-family: var(--ds-font-family-code) !important;
+}
+
+/* ================= interactive controls =================
+ * State machine per the global contract: idle = outer shadow (normal
+ * coefficient) + light gray, hover = big outer shadow + dark gray,
+ * click/selected = outer shadow + blue. The fill is clay in every state.
+ * Borders go transparent — on clay, hard outlines fight the shadow modeling
+ * and read as flat wireframes. */
+body[data-ds-skin='neumorphism'] button,
+body[data-ds-skin='neumorphism'] [role='button'] {
+  background-color: var(--dsw-nm-bg) !important;
+  border-color: transparent !important;
+  text-shadow: none !important;
+  box-shadow: var(--dsw-nm-raised) !important;
+  color: var(--dsw-nm-muted) !important;
+  transition:
+    box-shadow 0.18s ease,
+    color 0.18s ease,
+    transform 0.18s ease !important;
+}
+body[data-ds-skin='neumorphism'] button:hover:not(:disabled),
+body[data-ds-skin='neumorphism'] [role='button']:hover {
+  box-shadow: var(--dsw-nm-raised-hover) !important;
+  color: var(--dsw-nm-text) !important;
+}
+body[data-ds-skin='neumorphism'] button:hover:not(:disabled) *,
+body[data-ds-skin='neumorphism'] [role='button']:hover * {
+  color: var(--dsw-nm-text) !important;
+}
+body[data-ds-skin='neumorphism'] button:active:not(:disabled),
+body[data-ds-skin='neumorphism'] [role='button']:active,
+body[data-ds-skin='neumorphism'] button[aria-pressed='true'],
+body[data-ds-skin='neumorphism'] [role='button'][aria-pressed='true'],
+body[data-ds-skin='neumorphism'] button[aria-current='true'],
+body[data-ds-skin='neumorphism'] [role='button'][aria-current='true'],
+body[data-ds-skin='neumorphism'] button[aria-expanded='true'],
+body[data-ds-skin='neumorphism'] [role='button'][aria-expanded='true'],
+body[data-ds-skin='neumorphism'] button[data-state='open'],
+body[data-ds-skin='neumorphism'] [role='button'][data-state='open'] {
+  box-shadow: var(--dsw-nm-raised) !important;
+  color: var(--dsw-nm-accent) !important;
+}
+body[data-ds-skin='neumorphism'] button:active:not(:disabled) *,
+body[data-ds-skin='neumorphism'] [role='button']:active *,
+body[data-ds-skin='neumorphism'] button[aria-pressed='true'] *,
+body[data-ds-skin='neumorphism'] [role='button'][aria-pressed='true'] *,
+body[data-ds-skin='neumorphism'] button[aria-current='true'] *,
+body[data-ds-skin='neumorphism'] [role='button'][aria-current='true'] *,
+body[data-ds-skin='neumorphism'] button[aria-expanded='true'] *,
+body[data-ds-skin='neumorphism'] [role='button'][aria-expanded='true'] *,
+body[data-ds-skin='neumorphism'] button[data-state='open'] *,
+body[data-ds-skin='neumorphism'] [role='button'][data-state='open'] * {
+  color: var(--dsw-nm-accent) !important;
+}
+
+/* The workspace tree (leftmost file column) stays a plain list: no clay
+ * fill, no shadow, no state-driven background changes at all. */
+body[data-ds-skin='neumorphism'] [role='treeitem'],
+body[data-ds-skin='neumorphism'] [role='treeitem']:hover,
+body[data-ds-skin='neumorphism'] [role='treeitem']:active,
+body[data-ds-skin='neumorphism'] [role='treeitem'][aria-selected='true'] {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Text-only buttons and tabs carry NO clay in any state: no pill, no shadow,
+ * no inset — selection reads through the type alone (ink + bold). */
+body[data-ds-skin='neumorphism'] button:not(:has(svg)):not(:has(img)),
+body[data-ds-skin='neumorphism'] [role='button']:not(:has(svg)):not(:has(img)),
+body[data-ds-skin='neumorphism'] [role='tab'],
+body[data-ds-skin='neumorphism'] button:not(:has(svg)):not(:has(img)):hover,
+body[data-ds-skin='neumorphism'] [role='button']:not(:has(svg)):not(:has(img)):hover,
+body[data-ds-skin='neumorphism'] [role='tab']:hover,
+body[data-ds-skin='neumorphism'] button:not(:has(svg)):not(:has(img)):active,
+body[data-ds-skin='neumorphism'] [role='button']:not(:has(svg)):not(:has(img)):active,
+body[data-ds-skin='neumorphism'] [role='tab']:active,
+body[data-ds-skin='neumorphism'] button[aria-pressed='true']:not(:has(svg)):not(:has(img)),
+body[data-ds-skin='neumorphism'] button[aria-pressed='false']:not(:has(svg)):not(:has(img)),
+body[data-ds-skin='neumorphism'] button[aria-current='true']:not(:has(svg)):not(:has(img)) {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+body[data-ds-skin='neumorphism'] button[aria-pressed='true']:not(:has(svg)):not(:has(img)),
+body[data-ds-skin='neumorphism'] [role='tab'][aria-selected='true'],
+body[data-ds-skin='neumorphism'] button[aria-current='true']:not(:has(svg)):not(:has(img)) {
+  color: var(--dsw-nm-ink) !important;
+  font-weight: 700 !important;
+}
+
+/* Question-dialog option rows: flat labels at rest (a single-select row shows
+ * a number rather than an svg, so it would otherwise fall into the text-only
+ * strip above). Hover and selection lift the row into raised clay with an
+ * outer projection; at rest there is NO shadow, so only the active row pops. */
+body[data-ds-skin='neumorphism'] [data-question-key] button[role='radio'],
+body[data-ds-skin='neumorphism'] [data-question-key] button[role='checkbox'] {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--dsw-nm-muted) !important;
+}
+
+body[data-ds-skin='neumorphism'] [data-question-key] button[role='radio']:hover:not(:disabled),
+body[data-ds-skin='neumorphism'] [data-question-key] button[role='checkbox']:hover:not(:disabled) {
+  background-color: var(--dsw-nm-bg) !important;
+  box-shadow: var(--dsw-nm-raised-hover) !important;
+  color: var(--dsw-nm-text) !important;
+}
+
+body[data-ds-skin='neumorphism'] [data-question-key] button[role='radio'][aria-checked='true'],
+body[data-ds-skin='neumorphism'] [data-question-key] button[role='checkbox'][aria-checked='true'] {
+  background-color: var(--dsw-nm-bg) !important;
+  box-shadow: var(--dsw-nm-raised) !important;
+  color: var(--dsw-nm-ink) !important;
+}
+
+/* Icon-only buttons carry no clay by default — they are glyphs, not pills.
+ * They get breathing room and follow the same color state machine; hover
+ * raises a round disc on demand. Toggle buttons (aria-pressed) and brand /
+ * wordmark buttons are excluded; the big picker tiles keep their clay. */
+body[data-ds-skin='neumorphism'] button:has(> svg:only-child):not([aria-pressed]):not([class*='brand']):not([class*='logo']),
+body[data-ds-skin='neumorphism'] [role='button']:has(> svg:only-child):not([aria-pressed]):not([class*='brand']):not([class*='logo']) {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  padding: 5px !important;
+  border-radius: 999px !important;
+}
+body[data-ds-skin='neumorphism'] button:has(> svg:only-child):not([aria-pressed]):not([class*='brand']):not([class*='logo']):hover,
+body[data-ds-skin='neumorphism'] [role='button']:has(> svg:only-child):not([aria-pressed]):not([class*='brand']):not([class*='logo']):hover {
+  background-color: var(--dsw-nm-bg) !important;
+  box-shadow: var(--dsw-nm-raised-hover) !important;
+}
+body[data-ds-skin='neumorphism'] button:has(> svg:only-child):not([aria-pressed]):not([class*='brand']):not([class*='logo']):active,
+body[data-ds-skin='neumorphism'] [role='button']:has(> svg:only-child):not([aria-pressed]):not([class*='brand']):not([class*='logo']):active {
+  background-color: var(--dsw-nm-bg) !important;
+  box-shadow: var(--dsw-nm-raised) !important;
+}
+
+/* The deepseek wordmark is a logo, not a control — never clay it. */
+body[data-ds-skin='neumorphism'] button[class*='brand'],
+body[data-ds-skin='neumorphism'] button[class*='brand']:hover,
+body[data-ds-skin='neumorphism'] button[class*='brand']:active,
+body[data-ds-skin='neumorphism'] button[class*='logo'],
+body[data-ds-skin='neumorphism'] button[class*='logo']:hover,
+body[data-ds-skin='neumorphism'] button[class*='logo']:active {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Conversation header chips (preset, background jobs, session log) are text
+ * labels — no clay, just type. */
+body[data-ds-skin='neumorphism'] [data-slot^='conversation.session.header'] button,
+body[data-ds-skin='neumorphism'] [data-slot^='conversation.session.header'] [role='button'],
+body[data-ds-skin='neumorphism'] [data-slot^='conversation.session.header'] button:hover,
+body[data-ds-skin='neumorphism'] [data-slot^='conversation.session.header'] [role='button']:hover,
+body[data-ds-skin='neumorphism'] [data-slot^='conversation.session.header'] button:active,
+body[data-ds-skin='neumorphism'] [data-slot^='conversation.session.header'] [role='button']:active {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Explorer file rows: keep the clay strip, but taller and with air between
+ * rows so the list stops feeling laminated. Rows sit 18px off the explorer
+ * boundary. */
+body[data-ds-skin='neumorphism'] [class*='explorerBody'] {
+  padding-inline: 18px !important;
+}
+body[data-ds-skin='neumorphism'] [class*='explorerRow'] {
+  min-height: 40px !important;
+  margin-block: 3px !important;
+}
+
+/* Explorer nesting rule: folders (父级, explorerDir) keep the clay state
+ * machine; plain file rows (子级文件) stay flat in every state. */
+body[data-ds-skin='neumorphism'] [class*='explorerRow']:not([class*='explorerDir']),
+body[data-ds-skin='neumorphism'] [class*='explorerRow']:not([class*='explorerDir']):hover,
+body[data-ds-skin='neumorphism'] [class*='explorerRow']:not([class*='explorerDir']):active {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Parent folder strips are ~240px long; overflowing names ellipsize.
+ * (The component rows are content-box, so force border-box for the 240px to
+ * be the visible strip length, padding included.) */
+body[data-ds-skin='neumorphism'] [class*='explorerDir'] {
+  box-sizing: border-box !important;
+  width: min(240px, calc(100% - 8px)) !important;
+  overflow: hidden !important;
+}
+body[data-ds-skin='neumorphism'] [class*='explorerDir'] [class*='explorerName'] {
+  /* shrink but don't grow — the trailing reference badge follows the name
+   * directly, so a grown name would shove it past the 240px strip edge */
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+/* Icons and the type badge keep their size inside the 240px strip; only the
+ * name absorbs the squeeze. (The badge sits one wrapper deep.) The badge
+ * trails the file name at a fixed 18px gap instead of the strip's edge. */
+body[data-ds-skin='neumorphism'] [class*='explorerDir'] > *:not([class*='explorerName']),
+body[data-ds-skin='neumorphism'] [class*='explorerDir'] [class*='explorerRef'] {
+  flex: none !important;
+}
+body[data-ds-skin='neumorphism'] [class*='explorerDir'] [class*='explorerRef'] {
+  /* 12px margin + the frame's own 6px gap = 18px between name and badge */
+  margin-left: 12px !important;
+}
+
+/* Tree depth is encoded in the row's inline padding-left (28px + 22px per
+ * level). Convert the depth part into margin so the clay strip itself
+ * stair-steps right per level — the indent becomes visible on the strip,
+ * not just the text. (Inline styles lose to author !important.) */
+body[data-ds-skin='neumorphism'] [class*='explorerRow'][style*='padding-left: 50px'] { margin-left: 22px !important; padding-left: 28px !important; }
+body[data-ds-skin='neumorphism'] [class*='explorerRow'][style*='padding-left: 72px'] { margin-left: 44px !important; padding-left: 28px !important; }
+body[data-ds-skin='neumorphism'] [class*='explorerRow'][style*='padding-left: 94px'] { margin-left: 66px !important; padding-left: 28px !important; }
+body[data-ds-skin='neumorphism'] [class*='explorerRow'][style*='padding-left: 116px'] { margin-left: 88px !important; padding-left: 28px !important; }
+body[data-ds-skin='neumorphism'] [class*='explorerRow'][style*='padding-left: 138px'] { margin-left: 110px !important; padding-left: 28px !important; }
+body[data-ds-skin='neumorphism'] [class*='explorerRow'][style*='padding-left: 160px'] { margin-left: 132px !important; padding-left: 28px !important; }
+body[data-ds-skin='neumorphism'] [class*='explorerRow'][style*='padding-left: 182px'] { margin-left: 154px !important; padding-left: 28px !important; }
+body[data-ds-skin='neumorphism'] [class*='explorerRow'][style*='padding-left: 204px'] { margin-left: 176px !important; padding-left: 28px !important; }
+
+/* Explorer rows have no aria hooks — selection is the explorerRowSelected
+ * class. Per the global contract it gets the outer shadow + blue content.
+ * A selected FILE stays flat; only its text turns blue. */
+body[data-ds-skin='neumorphism'] [class*='explorerDir'][class*='explorerRowSelected'],
+body[data-ds-skin='neumorphism'] [class*='explorerDir'][class*='explorerRowSelected']:hover {
+  background-color: var(--dsw-nm-bg) !important;
+  box-shadow: var(--dsw-nm-raised) !important;
+  color: var(--dsw-nm-accent) !important;
+}
+body[data-ds-skin='neumorphism'] [class*='explorerDir'][class*='explorerRowSelected'] * {
+  color: var(--dsw-nm-accent) !important;
+}
+body[data-ds-skin='neumorphism'] [class*='explorerRow']:not([class*='explorerDir'])[class*='explorerRowSelected'],
+body[data-ds-skin='neumorphism'] [class*='explorerRow']:not([class*='explorerDir'])[class*='explorerRowSelected'] * {
+  color: var(--dsw-nm-accent) !important;
+  font-weight: 700 !important;
+}
+
+/* ================= workspace/session hover card =================
+ * The workspace browser's folder (project) and session rows open a HoverCard
+ * preview (full title / path / time / status dots). Its stock surface is a
+ * dark plate with white text — on the clay that leaves the labels unreadable,
+ * so the card becomes a raised surface and its text drops onto the skin's
+ * gray ladder. The :has() pins the rule to exactly this preview: hoverContent
+ * exists only inside the portaled card, so the sole div ancestor is the card
+ * itself (body/html are not divs). Copyable cards also carry role="button",
+ * but blank-session cards do not — matching on the content instead of the
+ * role keeps both clay, and the later rule still outranks the global
+ * role="button" treatment. */
+body[data-ds-skin='neumorphism'] div:has([class*='hoverContent']) {
+  background: var(--dsw-nm-bg-raised) !important;
+  box-shadow: var(--dsw-nm-raised) !important;
+}
+body[data-ds-skin='neumorphism'] [class*='hoverTitle'] {
+  color: var(--dsw-nm-ink) !important;
+}
+body[data-ds-skin='neumorphism'] [class*='hoverPath'],
+body[data-ds-skin='neumorphism'] [class*='hoverTime'] {
+  color: var(--dsw-nm-muted) !important;
+}
+body[data-ds-skin='neumorphism'] [class*='hoverStatus'] {
+  color: var(--dsw-nm-caption) !important;
+}
+/* The transient "copied" feedback replaces the card body with a single label;
+ * it inherits the white the stock sheet gave it, so pin it to the gray ladder
+ * as well. */
+body[data-ds-skin='neumorphism'] [role='button'] [class*='copied'] {
+  color: var(--dsw-nm-muted) !important;
+}
+
+/* Chat tool / reasoning bars (data-disclosure-row): 12px of breathing room
+ * between the bar's clay frame and its icon + label. */
+body[data-ds-skin='neumorphism'] [data-disclosure-row] {
+  padding-left: 12px !important;
+}
+
+/* Trajectory detail category tabs (Summary / Payload / Result / …): keep the
+ * clay chip but with real breathing room, centered in the tab bar; the active
+ * chip raises with blue text per the global contract. (These are text-only
+ * buttons, so this rule must outrank the text-only strip above.) */
+body[data-ds-skin='neumorphism'] [class*='detailTabs'] {
+  /* center the chips when they fit; fall back to start alignment (scrollable)
+   * instead of clipping both ends in a narrow pane */
+  justify-content: safe center !important;
+}
+body[data-ds-skin='neumorphism'] [class*='detailTabs'] [class*='detailTab'] {
+  background-color: var(--dsw-nm-bg) !important;
+  box-shadow: var(--dsw-nm-raised) !important;
+  border-radius: 999px !important;
+  padding: 6px 16px !important;
+  margin-block: 4px !important;
+}
+body[data-ds-skin='neumorphism'] [class*='detailTabs'] [class*='detailTab']:hover {
+  box-shadow: var(--dsw-nm-raised-hover) !important;
+  color: var(--dsw-nm-text) !important;
+}
+body[data-ds-skin='neumorphism'] [class*='detailTabs'] [class*='detailTabActive'],
+body[data-ds-skin='neumorphism'] [class*='detailTabs'] [class*='detailTabActive']:hover {
+  box-shadow: var(--dsw-nm-raised) !important;
+  color: var(--dsw-nm-accent) !important;
+}
+/* The pill + blue text already mark the active tab; drop the underline bar. */
+body[data-ds-skin='neumorphism'] [class*='detailTabs'] [class*='detailTabActive']::after {
+  display: none !important;
+}
+
+/* Trajectory detail jump buttons (Preview / Thinking / Request Timing ›):
+ * the stock title has zero padding so the clay chip hugs the glyphs — give
+ * it real padding, and let the heading row grow to fit the taller chip. */
+body[data-ds-skin='neumorphism'] [class*='overviewHeading'] {
+  height: auto !important;
+  padding-block: 6px 8px !important;
+}
+body[data-ds-skin='neumorphism'] [class*='overviewTitle'] {
+  padding: 6px 14px !important;
+}
+
+/* The composer starts four lines tall instead of one, so the input area
+ * reads as a writing surface, not a slit. The mirror div is the static
+ * in-flow element that drives the container's height. */
+body[data-ds-skin='neumorphism'] [data-input-mirror] {
+  min-height: calc(4lh + 4px) !important;
+}
+
+/* ---- composer toolbar ----
+ * The 命令 (+), mic, and send buttons are icon-only, but on the composer bar
+ * they sit beside the clay model/permission selectors, so in this scope they
+ * get clay discs instead of staying flat, then follow the same global state
+ * machine. (The doubled [data-slot] attribute only raises specificity above
+ * the flat icon-button rule.) */
+body[data-ds-skin='neumorphism'] [data-slot='conversation.composer.bar'][data-slot] button:has(> svg:only-child):not([class*='brand']):not([class*='logo']) {
+  background-color: var(--dsw-nm-bg) !important;
+  box-shadow: var(--dsw-nm-raised) !important;
+  border-radius: 999px !important;
+}
+body[data-ds-skin='neumorphism'] [data-slot='conversation.composer.bar'][data-slot] button:has(> svg:only-child):not([class*='brand']):not([class*='logo']):hover {
+  background-color: var(--dsw-nm-bg) !important;
+  box-shadow: var(--dsw-nm-raised-hover) !important;
+}
+/* The stock component hover paints an accent-colored fill on these triggers;
+ * pin the clay fill so the background never changes color. */
+body[data-ds-skin='neumorphism'] [data-slot='conversation.composer.bar'] button:hover:not(:disabled),
+body[data-ds-skin='neumorphism'] [data-slot='conversation.composer.bar'] button:focus-visible,
+body[data-ds-skin='neumorphism'] [data-slot='conversation.composer.bar'] button[aria-pressed='true'],
+body[data-ds-skin='neumorphism'] [data-slot='conversation.composer.bar'] button[aria-expanded='true'] {
+  background-color: var(--dsw-nm-bg) !important;
+}
+/* Menu-open triggers count as "clicked": blue glyph + label. */
+body[data-ds-skin='neumorphism'] [data-slot='conversation.composer.bar'] button[aria-expanded='true'],
+body[data-ds-skin='neumorphism'] [data-slot='conversation.composer.bar'] button[aria-expanded='true'] * {
+  color: var(--dsw-nm-accent) !important;
+}
+
+/* Checkboxes and radios: small clay studs with tight corners, inset at rest
+ * per the global contract. */
+body[data-ds-skin='neumorphism'] input[type='checkbox'],
+body[data-ds-skin='neumorphism'] input[type='radio'] {
+  border-color: transparent !important;
+  border-radius: 6px !important;
+  box-shadow: var(--dsw-nm-well) !important;
+}
+
+/* Text fields are recessed wells carved into the surface. */
+body[data-ds-skin='neumorphism'] input:not([type='checkbox']):not([type='radio']):not([type='range']),
+body[data-ds-skin='neumorphism'] select {
+  background-color: var(--dsw-nm-bg) !important;
+  border-color: transparent !important;
+  box-shadow: var(--dsw-nm-well) !important;
+  color: var(--dsw-nm-ink) !important;
+}
+body[data-ds-skin='neumorphism'] input::placeholder,
+body[data-ds-skin='neumorphism'] textarea::placeholder {
+  color: var(--dsw-nm-caption) !important;
+}
+
+/* Plain textareas get the well treatment directly. The chat composer textarea
+ * (data-phase) must stay TRANSPARENT: it renders its own text invisibly and a
+ * mirror div paints the glyphs — an opaque background here would hide whatever
+ * the user types. Its backdrop div carries the clay well instead. */
+body[data-ds-skin='neumorphism'] textarea:not([data-phase]) {
+  background-color: var(--dsw-nm-bg) !important;
+  border-color: transparent !important;
+  box-shadow: var(--dsw-nm-well) !important;
+  color: var(--dsw-nm-ink) !important;
+}
+body[data-ds-skin='neumorphism'] textarea[data-phase] {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  caret-color: var(--dsw-nm-accent) !important;
+}
+body[data-ds-skin='neumorphism'] [data-input-backdrop] {
+  background: var(--dsw-nm-bg) !important;
+  box-shadow: var(--dsw-nm-well) !important;
+}
+
+/* The two-layer composer's textarea, backdrop, and mirror MUST share one font
+   stack: the caret and selection belong to the textarea while the glyphs are
+   painted by the backdrop, so any fork between them makes the caret drift off
+   the visible text. The blanket monospace rule above (textarea → code stack)
+   combined with the `*` reset (divs → UI stack) forks exactly that pair, so
+   the composer's own stack is restored on all three layers — DshChipCell first
+   (the chip placeholder's 4em cell width), UI font after. */
+body[data-ds-skin='neumorphism'] textarea[data-phase],
+body[data-ds-skin='neumorphism'] [data-input-backdrop],
+body[data-ds-skin='neumorphism'] [data-input-mirror] {
+  font-family: 'DshChipCell', var(--dsw-font-family) !important;
+}
+
+/* Switch tracks recess into the clay; the knob rises above it. An ON track
+ * fills with the soft accent so the state reads at a glance. */
+body[data-ds-skin='neumorphism'] [role='switch'] {
+  background-color: var(--dsw-nm-bg) !important;
+  border-color: transparent !important;
+  border-radius: 999px !important;
+  box-shadow:
+    inset 3px 3px 7px var(--dsw-nm-shadow-dark-soft),
+    inset -3px -3px 7px var(--dsw-nm-shadow-light) !important;
+}
+body[data-ds-skin='neumorphism'] [role='switch'][aria-checked='true'] {
+  background-color: var(--dsw-nm-accent-soft) !important;
+}
+body[data-ds-skin='neumorphism'] [role='switch'] > * {
+  border-radius: 999px !important;
+  box-shadow:
+    2px 2px 6px var(--dsw-nm-shadow-dark-soft),
+    -2px -2px 6px var(--dsw-nm-shadow-light) !important;
+}
+
+/* Clay kills the default ring many components draw with box-shadow, so keep
+ * keyboard focus visible with a soft accent outline instead. Tabs are the
+ * exception: their selected state already reads through bold ink + underline,
+ * and a ring box around the active tab label just adds noise. */
+body[data-ds-skin='neumorphism'] :focus-visible {
+  outline: 2px solid var(--dsw-nm-accent) !important;
+  outline-offset: 2px !important;
+}
+body[data-ds-skin='neumorphism'] [role='tab']:focus-visible {
+  outline: none !important;
+}
+
+/* A skin plugin may add full-screen CRT scanlines / a vignette on body
+ * pseudo-elements — drop them so the clay base stays clean. */
+body[data-ds-skin='neumorphism']::before,
+body[data-ds-skin='neumorphism']::after {
+  content: none !important;
+}
+
+/* The wave + grain texture is scoped to the conversation column
+ * (HeroVideoBackdrop), so the left/right sidebars keep their plain clay — no
+ * skin-level reveal/hide is needed; the hero layer mounts on its own inside the
+ * center column and the canvas stays opaque. */

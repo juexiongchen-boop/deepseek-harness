@@ -90,6 +90,8 @@
 }
 
 .earlierHistory:hover {
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
   opacity: 1;
 }
 

@@ -167,8 +167,9 @@
 
 /* Solid hover fill (a translucent token would let content bleed through). */
 .inspectButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover-solid);
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-hover-fill);
+  border-color: transparent;
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 /* Expanded-body scroll wrapper for the run_code CodeBlock; the IN/OUT card

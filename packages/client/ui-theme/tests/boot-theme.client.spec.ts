@@ -27,6 +27,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   document.documentElement.style.removeProperty('color-scheme')
   document.body.removeAttribute(DARK_ATTRIBUTE)
+  document.body.removeAttribute('data-ds-skin')
 })
 
 describe('theme boot index transform', () => {
@@ -67,5 +68,28 @@ describe('theme boot index transform', () => {
   it('appends the script to a body-less fragment', () => {
     const html = injectBootTheme('<main>loading</main>', 'dark')
     expect(html.startsWith('<main>loading</main><script>')).toBe(true)
+  })
+
+  it('sets the skin attribute and leaves the preference-derived palette untouched', () => {
+    mockSystemDark(false)
+    const injected = injectBootTheme('<html><body><div id="root"></div></body></html>', 'dark', 'neumorphism')
+    const source = /<script>([\s\S]*?)<\/script>/.exec(injected)?.[1]
+    if (source === undefined) throw new Error('theme bootstrap script missing')
+    runInNewContext(source, { document, matchMedia: globalThis.matchMedia })
+    // The pre-plugin interval only paints the base palette; a light-only skin's
+    // forced scheme is applied by the presenter after the skin registry loads.
+    expect(document.documentElement.style.colorScheme).toBe('dark')
+    expect(document.body.hasAttribute(DARK_ATTRIBUTE)).toBe(true)
+    expect(document.body.getAttribute('data-ds-skin')).toBe('neumorphism')
+  })
+
+  it('omits the skin attribute for the default skin', () => {
+    mockSystemDark(false)
+    const injected = injectBootTheme('<html><body><div id="root"></div></body></html>', 'light', 'default')
+    const source = /<script>([\s\S]*?)<\/script>/.exec(injected)?.[1]
+    if (source === undefined) throw new Error('theme bootstrap script missing')
+    runInNewContext(source, { document, matchMedia: globalThis.matchMedia })
+    expect(document.body.hasAttribute('data-ds-skin')).toBe(false)
+    expect(document.body.hasAttribute(DARK_ATTRIBUTE)).toBe(false)
   })
 })

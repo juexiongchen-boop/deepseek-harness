@@ -233,6 +233,12 @@
      share the stack, so placeholder advances agree by construction. */
   font-family: 'DshChipCell', var(--dsw-font-family);
   font-size: inherit;
+    /* Tracking is part of the shared-metrics premise: a global sheet tracks
+       plain divs (0.34px) while the textarea keeps the initial `normal`, so
+       every glyph lands a fixed delta off the caret, growing with the draft.
+       Pin spacing on all three layers — one value, by construction. */
+    letter-spacing: inherit;
+    word-spacing: inherit;
   /* Three consumers, not two: the mirror sizes the stack, the layers must break
      lines identically, and the caret reveal parses this value to step one line
      down for a caret that sits after a newline. That parse needs a length, so a
@@ -251,6 +257,18 @@
      it: WebKit reserves gutter space for an overflow-y:auto textarea and not
      for the overflow:hidden layers beside it, leaving them 8px apart
      (768 against 776) — worth 2 to 5 wrapped lines on a long draft. */
+}
+
+/* Restated at element+class specificity on purpose: the shared rule above pins
+   the same values, but a bare class loses to ancestor-qualified div rules from
+   global sheets — the composer's backdrop took a global 0.34px tracking while
+   the textarea kept `normal`, so every glyph landed a fixed delta off the
+   caret, growing with the draft. One tracking value per layer, by construction. */
+textarea.input,
+div.mirror,
+div.backdrop {
+  letter-spacing: inherit;
+  word-spacing: inherit;
 }
 
 /* figma 34:10434: #ADB2B8 light / #81858C dark — the caption pair exactly. */
@@ -338,7 +356,8 @@
 }
 
 .add:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover-solid);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .add:disabled {
@@ -402,7 +421,8 @@
 }
 
 .primary:hover:not(:disabled) {
-  background: var(--dsw-alias-button-info-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .primary:disabled {

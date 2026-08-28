@@ -141,6 +141,11 @@
   cursor: pointer;
 }
 
+.older button:hover:not(:disabled) {
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+}
+
 .older button:disabled {
   cursor: default;
   opacity: 0.6;
@@ -188,5 +193,7 @@
 }
 
 .toBottom:hover {
-  background: var(--dsw-alias-button-floating-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+  border-color: transparent;
 }

@@ -188,7 +188,7 @@ export const StatsLine = memo(function StatsLine({ useSession, useProjection, t 
     }
     if (speeds.length > 0) groups.push(speeds.join(' · '))
   }
-  // Context occupancy deliberately lives on the composer's ContextMeter ring,
+  // Context occupancy deliberately lives on the composer's ContextMeter bar,
   // not here — one home per fact.
   // Billing rides the durable projection, so these survive paging and
   // compaction. Gated on actual token activity: a session whose steps all

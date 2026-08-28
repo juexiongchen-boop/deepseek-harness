@@ -1,0 +1,35 @@
+/* Ambient particle-wave texture for the CENTER conversation column. Inert
+   decoration: no pointer events, aria-hidden on the host, and it paints below
+   the composer stack (z-index 1 inside the same scrollport). The canvas covers
+   the whole hero scrollport, so the sidebars are unaffected. */
+
+.layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Enter with the hero, never pop: a slow single fade. */
+@media (prefers-reduced-motion: no-preference) {
+  .layer {
+    animation: hero-texture-enter 0.8s var(--ds-ease-in-out) both;
+  }
+
+  @keyframes hero-texture-enter {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+}

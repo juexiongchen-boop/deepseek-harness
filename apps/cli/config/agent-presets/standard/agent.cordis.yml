@@ -249,3 +249,9 @@
   config:
     fetch: false
     searchTimeoutMs: 60000
+
+# Cross-conversation workspace context: a per-workspace SQLite database with
+# context_read / context_write / context_delete tools and automatic injection
+# of the workspace's recent records into each turn's runtime context.
+- id: shared-context
+  name: '@deepseek-ai/dsh-shared-context'

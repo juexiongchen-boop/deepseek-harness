@@ -3,6 +3,7 @@ import {
   createProcessInspector,
   linuxProcessGroupHasLiveMembers,
   parseProcStat,
+  parseWindowsProcessTable,
 } from '@deepseek-ai/dsh-subprocess-local/src/process-inspector.ts'
 import type { ProcessInspectorInternals } from '@deepseek-ai/dsh-subprocess-local/src/process-inspector.ts'
 
@@ -237,12 +238,59 @@ describe('macOS process inspector', () => {
     ])
   })
 
-  it('returns undefined for missing or invalid foreground groups and rejects unsupported platforms', () => {
+  it('returns undefined for missing or invalid foreground groups', () => {
     const fake = fakeInternals()
     fake.setTpgid('-1')
     expect(createProcessInspector('darwin', 'arm64', fake.internals).foregroundPgid(1)).toBeUndefined()
     fake.internals.exec = () => { throw new Error('gone') }
     expect(createProcessInspector('darwin', 'arm64', fake.internals).foregroundPgid(1)).toBeUndefined()
-    expect(() => createProcessInspector('win32', 'x64', fake.internals)).toThrow('unsupported on platform win32')
+  })
+})
+
+describe('Windows process inspector', () => {
+  it('parses the CIM pipe table and roots the process tree', () => {
+    const table = [
+      '10|1|133700000000000000',
+      '11|10|133700000000000001',
+      '12|11|133700000000000002',
+      '13|99|133700000000000003',
+      '',
+      'malformed',
+    ].join('\n')
+    expect(parseWindowsProcessTable(table)).toEqual([
+      { pid: 10, parentPid: 1, started: '133700000000000000' },
+      { pid: 11, parentPid: 10, started: '133700000000000001' },
+      { pid: 12, parentPid: 11, started: '133700000000000002' },
+      { pid: 13, parentPid: 99, started: '133700000000000003' },
+    ])
+
+    const fake = fakeInternals()
+    fake.setPs(table)
+    const inspector = createProcessInspector('win32', 'x64', fake.internals)
+    expect(inspector.foregroundPgid(10)).toBe(10)
+    expect(inspector.foregroundPgid(-1)).toBeUndefined()
+    expect(inspector.isStdinWaiting(10)).toBe(false)
+    expect(inspector.processTree(10)).toEqual([
+      { pid: 12, started: '133700000000000002' },
+      { pid: 11, started: '133700000000000001' },
+      { pid: 10, started: '133700000000000000' },
+    ])
+    expect(inspector.processSession(10)).toEqual([])
+    expect(inspector.isAlive({ pid: process.pid, started: '133700000000000001' })).toBe(true)
+    inspector.signalGroup(10, 'SIGINT')
+    inspector.signalProcess({ pid: process.pid, started: '133700000000000001' }, 'SIGTERM')
+    expect(fake.kills).toEqual([[10, 'SIGINT'], [process.pid, 'SIGTERM']])
+  })
+
+  it('degrades to a root-only identity when the process table is unavailable', () => {
+    const fake = fakeInternals()
+    fake.internals.exec = () => { throw new Error('powershell unavailable') }
+    const inspector = createProcessInspector('win32', 'x64', fake.internals)
+    expect(inspector.processTree(42)).toEqual([{ pid: 42, started: '0' }])
+    expect(inspector.processSession(42)).toEqual([])
+  })
+
+  it('rejects unknown platforms', () => {
+    expect(() => createProcessInspector('freebsd' as NodeJS.Platform, 'x64', fakeInternals().internals)).toThrow('unsupported on platform freebsd')
   })
 })

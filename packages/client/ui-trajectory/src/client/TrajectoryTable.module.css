@@ -80,8 +80,8 @@
 }
 
 .historyLoadButton:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .historyLoadButton:focus-visible {
@@ -952,8 +952,8 @@
 }
 
 .close:hover {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .detailTabs {
@@ -990,8 +990,8 @@
 }
 
 .detailTab:hover {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .detailTabActive {
@@ -1025,24 +1025,8 @@
 }
 
 .detailBodySummary {
-  display: flex;
   box-sizing: border-box;
-  flex-direction: column;
   padding-bottom: calc(12px + var(--dsh-trajectory-bottom-clearance, 0px));
-  overflow: hidden;
-}
-
-.detailBodySummary > .overview {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
-.detailBodySummary > .compactedSummary {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
 }
 
 .summaryScrollRegion {
@@ -1162,20 +1146,15 @@
 
 .overviewSections {
   display: flex;
-  flex: 1;
-  min-height: min-content;
   flex-direction: column;
-  overflow: hidden;
   border-top: 0;
 }
 
 .overviewSection {
   display: flex;
-  flex: 1 1 0;
-  max-height: max-content;
+  flex: none;
   min-height: 28px;
   flex-direction: column;
-  overflow: hidden;
 }
 
 .overviewSection + .overviewSection {
@@ -1233,10 +1212,6 @@
 }
 
 .overviewPreview {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
   background: var(--dsw-alias-bg-layer-1);
 }
 
@@ -1380,7 +1355,8 @@
 }
 
 .thinkingToggle:hover {
-  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .thinkingToggle:focus-visible {
@@ -1620,7 +1596,8 @@
 }
 
 .assistantToolCallButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .assistantToolCallButton:focus-visible {
@@ -1636,6 +1613,11 @@
 }
 
 .assistantToolCallButton:hover .assistantToolCallIcon,
+.assistantToolCallButton:hover .assistantToolCallName,
+.assistantToolCallButton:hover .assistantToolCallArgs {
+  color: var(--dsw-alias-button-hover-fg);
+}
+
 .assistantToolCallButton:focus-visible .assistantToolCallIcon {
   color: var(--dsw-alias-label-secondary);
 }

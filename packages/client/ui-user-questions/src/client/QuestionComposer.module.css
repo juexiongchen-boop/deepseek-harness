@@ -112,8 +112,8 @@
 }
 
 .iconButton:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .iconButton:disabled {
@@ -160,16 +160,28 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
-.option:hover:not(:disabled),
-.optionSelected {
+/* Hover previews the row with a light tint. Selection instead keeps the
+   card's background (the fill never changes), lifts the row with an outer
+   shadow, and keeps the label dark — shadow + text carry the state. */
+.option:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.optionSelected {
-  border-color: var(--dsw-alias-border-l2);
+.optionSelected,
+.optionSelected:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: var(--dsw-shadow-lv2);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* Selected copy steps the description up one gray so the whole row reads
+   darker against the raised surface. */
+.optionSelected .description {
+  color: var(--dsw-alias-label-secondary);
 }
 
 .option:disabled {
@@ -285,18 +297,22 @@
   padding: 8px 12px 8px 8px;
   border: 1px solid transparent;
   border-radius: 12px;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
+/* Custom answer row mirrors the option states: light tint on hover/focus,
+   outer shadow once a draft is typed — the fill itself never changes. */
 .customRow:hover,
-.customRow:focus-within,
-.customRowActive {
+.customRow:focus-within {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.customRow:focus-within,
-.customRowActive {
-  border-color: var(--dsw-alias-border-l2);
+.customRowActive,
+.customRowActive:hover,
+.customRowActive:focus-within {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: var(--dsw-shadow-lv2);
 }
 
 .customInput {

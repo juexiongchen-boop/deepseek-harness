@@ -104,7 +104,8 @@
 }
 
 .crumb:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .crumbCurrent {
@@ -352,8 +353,11 @@
 }
 
 /* Hero: the composer sits inside the session scroll body; center there so
-   the tree seat matches active (sticky footer) without a Root remount. */
+   the tree seat matches active (sticky footer) without a Root remount. The
+   scroll body is the positioning context for the full-bleed video backdrop
+   layer (HeroVideoBackdrop), which covers the whole empty column in this phase. */
 .root[data-phase='hero'] .scrollBody {
+  position: relative;
   justify-content: center;
   overflow-y: auto;
 }

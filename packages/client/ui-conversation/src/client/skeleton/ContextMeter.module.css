@@ -1,51 +1,71 @@
-/* Context-occupancy ring beside the send button plus its click-open breakdown
-   panel (menu surface: r12, inverted hairline, shadow-lv3). */
+/* Context-occupancy horizontal bar pinned to the top of the composer card
+   (above the accessory row, the attachment rail and the draft) plus its
+   click-open breakdown panel (r12, elevated layer fill, shadow-lv3 for
+   elevation, no hairline border). */
 
 .root {
   position: relative;
-  display: inline-flex;
+  display: block;
+  /* Side inset matches the card's other full-bleed rows (attachments rail);
+     the negative margins fold the card's 12px flex gaps into a tighter 8px
+     rhythm around the slim bar — at the top edge this also tightens the
+     card's own 10px top padding. */
+  margin: -4px 0;
+  padding: 0 12px;
 }
 
-/* Same 28px circular hit target family as the composer's attach button. */
+/* Full-width bar trigger: the 4px track is centered inside a 16px hit target,
+   so the visible affordance stays hairline-thin while the clickable area
+   keeps the composer's comfortable control sizing. */
 .trigger {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 16px;
+  padding: 0;
   border: none;
   border-radius: 999px;
   background: transparent;
-  color: var(--dsw-alias-label-secondary);
   cursor: pointer;
+  /* No outline ring: the wide bar reads as a surface, not a framed control —
+     hover/focus feedback is the track brightening below instead. */
+  outline: none;
 }
 
-.trigger:hover {
+.trigger .bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.trigger:hover .bar,
+.trigger:focus-visible .bar {
+  background: var(--dsw-alias-border-l3);
+}
+
+.bar {
+  display: flex;
+  gap: 1px;
+  height: 4px;
+  border-radius: 999px;
   background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.track {
-  fill: none;
-  stroke: var(--dsw-alias-border-l3);
-  stroke-width: 2;
-}
-
-.fill {
-  fill: none;
-  stroke: var(--dsw-alias-label-tertiary);
-  stroke-width: 2;
-  stroke-linecap: round;
+  overflow: hidden;
 }
 
 .panel {
   position: absolute;
   bottom: calc(100% + 8px);
-  right: 0;
+  /* The root's 12px side padding insets the bar; align the panel's right edge
+     with the bar's end instead of the card's edge. */
+  right: 12px;
   z-index: 100;
   box-sizing: border-box;
   width: 264px;
   padding: 12px;
-  border: 1px solid var(--dsw-alias-border-inverted);
+  /* Elevated fill plus the lv3 shadow separate the popup from the
+     conversation — no hairline border. */
   border-radius: 12px;
   background: var(--dsw-specific-menu);
   box-shadow: var(--dsw-shadow-lv3);
@@ -83,14 +103,8 @@
   display: none;
 }
 
-.bar {
-  display: flex;
-  gap: 1px;
+.panel .bar {
   margin: 10px 0 12px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--dsw-alias-interactive-bg-hover);
-  overflow: hidden;
 }
 
 .segment {

@@ -140,7 +140,8 @@
 }
 
 .iconButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .collapsed .iconButton {
@@ -169,6 +170,11 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* The base rail ink must not outrank the hover flip back to white. */
+.collapsed .iconButton:hover {
+  color: var(--dsw-alias-button-hover-fg);
+}
+
 /* New Session: 38px bar, 12px radius (figma 133:7634 geometry, squared-off
    corners); collapsed it renders as the rail's plain icon control. */
 .newSession {
@@ -193,7 +199,9 @@
 }
 
 .newSession:hover {
-  background: var(--dsw-alias-button-floating-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+  border-color: transparent;
 }
 
 .collapsed .newSession {
@@ -208,7 +216,8 @@
 }
 
 .collapsed .newSession:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .newSessionLabel {
@@ -269,6 +278,14 @@
   display: flex;
   justify-content: center;
   width: auto;
+}
+
+/* 收起（rail）态：底部动作各自占一行、上下排列并居中——避免并排挤在一行时
+   超出窄栏宽度被裁切（如成果日历 + 画布两个图标）。 */
+.collapsed .footerActions {
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -59,7 +59,14 @@
 }
 
 .compactionButton:not(:disabled):hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+}
+
+.compactionButton:not(:disabled):hover .compactionLeading,
+.compactionButton:not(:disabled):hover .compactionTitle,
+.compactionButton:not(:disabled):hover .compactionSummary {
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .compactionLeading {

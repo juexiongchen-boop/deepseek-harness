@@ -1,4 +1,5 @@
-/** Composer context-occupancy meter: a ring beside the send button fed by the
+/** Composer context-occupancy meter: a horizontal bar pinned to the top of
+ * the composer card (above the attachment rail and the draft), fed by the
  * `contextPressure` projection, with a click-open panel of the heuristic
  * `contextBreakdown` composition (system prompt, tools, conversation).
  * Renders nothing until a provider reports both pressure and a route
@@ -12,10 +13,6 @@ import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ComposerBarProps } from '../contract/slots.ts'
 import { contextOccupancy, formatTokens } from '../chat/StatsLine.tsx'
 import css from './ContextMeter.module.css'
-
-/** Ring geometry: 14px viewBox, 2px stroke. */
-const RADIUS = 5.5
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 
 /**
  * Marker the localized occupancy sentence is split on, so the panel headline
@@ -77,9 +74,11 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
     .map(part => part.trim())
 
   // The bar's overall length stays the provider-exact percent; the heuristic
-  // breakdown only proportions its colored parts. A zero-width part is dropped
-  // instead of rendered: `.segment`'s min-width keeps a hairline part visible,
-  // which at 0% occupancy would draw a filled bar over an empty context.
+  // breakdown only proportions its colored parts — the trigger above the
+  // textarea and the panel bar share this same split. A zero-width part is
+  // dropped instead of rendered: `.segment`'s min-width keeps a hairline part
+  // visible, which at 0% occupancy would draw a filled bar over an empty
+  // context.
   const breakdownTotal = breakdown === undefined
     ? 0
     : breakdown.systemTokens + breakdown.toolsTokens + breakdown.messageTokens
@@ -87,6 +86,18 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
     ? [{ key: 'total', color: undefined, width: percent }]
     : ROWS.map(row => ({ key: row.key, color: row.color, width: percent * breakdown[row.key] / breakdownTotal }))
   const segments = parts.filter(part => part.width > 0)
+
+  const bar = (
+    <span className={css.bar} aria-hidden>
+      {segments.map(segment => (
+        <span
+          key={segment.key}
+          className={segment.color === undefined ? css.segment : `${css.segment} ${segment.color}`}
+          style={{ width: `${segment.width}%` }}
+        />
+      ))}
+    </span>
+  )
 
   return (
     <span ref={rootRef} className={css.root}>
@@ -99,17 +110,7 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
           aria-expanded={open}
           onClick={() => { setOpen(!open) }}
         >
-          <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden>
-            <circle className={css.track} cx="7" cy="7" r={RADIUS} />
-            <circle
-              className={css.fill}
-              cx="7"
-              cy="7"
-              r={RADIUS}
-              strokeDasharray={`${CIRCUMFERENCE * percent / 100} ${CIRCUMFERENCE}`}
-              transform="rotate(-90 7 7)"
-            />
-          </svg>
+          {bar}
         </button>
       </Tooltip>
       {open && (
@@ -124,15 +125,7 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
               {`~${formatTokens(context.usedTokens)} / ${formatTokens(context.contextWindow)}`}
             </span>
           </div>
-          <div className={css.bar}>
-            {segments.map(segment => (
-              <div
-                key={segment.key}
-                className={segment.color === undefined ? css.segment : `${css.segment} ${segment.color}`}
-                style={{ width: `${segment.width}%` }}
-              />
-            ))}
-          </div>
+          {bar}
           {breakdown !== undefined && (
             <dl className={css.rows}>
               {ROWS.map(row => (

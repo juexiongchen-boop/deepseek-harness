@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { PassThrough } from 'node:stream'
+import { resolve as resolvePath } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -10,6 +11,7 @@ import SandboxPolicyService, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-p
 import TerminalSessionService, { TerminalBackendCleanupError, TerminalSessionId } from '@deepseek-ai/dsh-terminal'
 import { BashTerminalBackend } from '@deepseek-ai/dsh-terminal-bash'
 import * as ptyLocal from '@deepseek-ai/dsh-terminal-bash'
+import { resolveShellPath } from '@deepseek-ai/dsh-terminal-bash/src/config.ts'
 import type { ResolvedConfig } from '@deepseek-ai/dsh-terminal-bash/src/config.ts'
 import type { LocalPtySession } from '@deepseek-ai/dsh-terminal-bash/src/session.ts'
 import { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -201,7 +203,7 @@ describe('BashTerminalBackend startup rollback', () => {
     }
 
     expect(spawned).toMatchObject({
-      argv: ['/sandbox', '--', '/bin/bash', '-i'],
+      argv: ['/sandbox', '--', resolveShellPath('/bin/bash'), '-i'],
       cols: 80,
       rows: 24,
       cwd: '/work',
@@ -214,8 +216,8 @@ describe('BashTerminalBackend startup rollback', () => {
     expect(spawned?.env?.PTY_TEST_SECRET).toBeUndefined()
     expect(initialized).toHaveBeenCalledWith(undefined)
     expect((ctx.sandbox as RecordingSandbox).calls).toEqual([{
-      argv: ['/bin/bash', '-i'],
-      policy: { mode: 'workspace-write', sessionId: 'agent', workspaceRoot: '/workspace' },
+      argv: [resolveShellPath('/bin/bash'), '-i'],
+      policy: { mode: 'workspace-write', sessionId: 'agent', workspaceRoot: resolvePath('/workspace') },
     }])
   })
 
@@ -242,12 +244,12 @@ describe('BashTerminalBackend startup rollback', () => {
     expect(await backend.spawn(spec(owner))).toBe(session)
 
     expect(spawned).toMatchObject({
-      argv: ['/sandbox', '--', '/bin/bash', '-i'],
-      cwd: '/session-workspace',
+      argv: ['/sandbox', '--', resolveShellPath('/bin/bash'), '-i'],
+      cwd: resolvePath('/session-workspace'),
     })
     expect((ctx.sandbox as RecordingSandbox).calls).toEqual([{
-      argv: ['/bin/bash', '-i'],
-      policy: { mode: 'workspace-write', sessionId: 'agent', workspaceRoot: '/session-workspace' },
+      argv: [resolveShellPath('/bin/bash'), '-i'],
+      policy: { mode: 'workspace-write', sessionId: 'agent', workspaceRoot: resolvePath('/session-workspace') },
     }])
   })
 

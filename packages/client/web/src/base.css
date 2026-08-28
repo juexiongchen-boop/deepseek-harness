@@ -7,6 +7,7 @@
 @import '@deepseek-ai/dsh-client-ui-theme/styles/scrollbar.css';
 @import '@deepseek-ai/dsh-client-ui-theme/styles/gradient-shadow-text.css';
 @import '@deepseek-ai/dsh-client-ui-theme/styles/shiki.css';
+@import '@deepseek-ai/dsh-client-ui-theme/styles/neumorphism.css';
 
 html,
 body,

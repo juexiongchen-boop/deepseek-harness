@@ -32,6 +32,8 @@ export type {
   TerminalSendRead,
   TerminalSendRequest,
   TerminalSendResult,
+  TerminalSandboxFacts,
+  TerminalSandboxMode,
   TerminalSessionSnapshot,
   TerminalSessionStatus,
   TerminalSignal,
@@ -173,6 +175,7 @@ export class TerminalSessionService extends Service {
         type: request.type,
         ...request.name !== undefined ? { name: request.name } : {},
         ...request.cwd !== undefined ? { cwd: request.cwd } : {},
+        ...request.sandboxMode !== undefined ? { sandboxMode: request.sandboxMode } : {},
         signal: backendSignal,
       })
       signal?.throwIfAborted()
@@ -400,6 +403,7 @@ export class TerminalSessionService extends Service {
       type: record.type,
       ...record.session.pid !== undefined ? { pid: record.session.pid } : {},
       status: record.session.status(),
+      ...record.session.sandbox !== undefined ? { sandbox: record.session.sandbox } : {},
       ...motd !== undefined ? { motd } : {},
     }
   }

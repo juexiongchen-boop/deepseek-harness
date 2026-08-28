@@ -82,8 +82,8 @@
 }
 
 .showFolder:hover {
-  color: var(--dsw-alias-label-secondary);
-  text-decoration: underline;
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 /* Exact browser-native probes for every candidate shown count. They share the

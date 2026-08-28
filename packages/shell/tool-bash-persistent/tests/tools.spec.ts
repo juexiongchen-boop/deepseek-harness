@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import { CallId } from '@deepseek-ai/dsh-llm'
 import { Session, SessionId } from '@deepseek-ai/dsh-session'
 import AgentRegistry, { Inbox } from '@deepseek-ai/dsh-agent'
@@ -8,13 +8,18 @@ import TerminalSessionService from '@deepseek-ai/dsh-terminal'
 import type {
   TerminalBackend,
   TerminalBackendSession,
+  TerminalBackendSpawnSpec,
   TerminalReadRequest,
+  TerminalSandboxFacts,
   TerminalSendOperation,
   TerminalSendRequest,
   TerminalSessionStatus,
   TerminalSignal,
   TerminalWaitReason,
 } from '@deepseek-ai/dsh-terminal'
+import SandboxProvider from '@deepseek-ai/dsh-sandbox'
+import type { ConfinedArgv, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
+import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as ToolBashPersistent from '@deepseek-ai/dsh-tool-bash-persistent'
@@ -63,18 +68,20 @@ function call(
   owner: Agent | undefined,
   command: string,
   signal = new AbortController().signal,
+  extra: Record<string, unknown> = {},
 ) {
   return ctx.tools.execute({
     signal,
     callId: CallId(`persistent-bash-${++callNumber}`),
     name: 'bash',
-    arguments: { command },
+    arguments: { command, ...extra },
     ...owner === undefined ? {} : { agent: owner },
   })
 }
 
 type StubMode =
   | 'normal'
+  | 'sandbox-denial'
   | 'prompt-only'
   | 'prompt-crlf'
   | 'empty-read'
@@ -99,9 +106,28 @@ type StubMode =
   | 'empty-page-after-latest'
   | 'paged-scrollback'
 
+class StubSandbox extends SandboxProvider {
+  calls: { argv: readonly string[]; policy: SandboxPolicy }[] = []
+  confine(argv: readonly string[], policy: SandboxPolicy): ConfinedArgv {
+    this.calls.push({ argv, policy })
+    return {
+      argv: ['/sandbox', '--', ...argv],
+      enforcement: 'full',
+      denialSignatures: ['access is denied'],
+      runnerFailureRules: [],
+    }
+  }
+}
+
+class AllowApproval extends Service {
+  constructor(ctx: Context) { super(ctx, 'approval') }
+  request(): Promise<'allowed-once'> { return Promise.resolve('allowed-once') }
+}
+
 class StubPtySession implements TerminalBackendSession {
   readonly motd = '__DSH_PERSISTENT_BASH_PROMPT__ '
   readonly pid = 123
+  sandbox?: TerminalSandboxFacts
   statusValue: TerminalSessionStatus = { kind: 'running' }
   scrollback = this.motd
   closed: string[] = []
@@ -189,7 +215,7 @@ class StubPtySession implements TerminalBackendSession {
     }
     const commandOutput = this.mode === 'large'
       ? 'x'.repeat(100)
-      : this.mode === 'nonzero' ? '' : 'hello from stub'
+      : this.mode === 'nonzero' ? '' : this.mode === 'sandbox-denial' ? 'touch: cannot touch file: access is denied' : 'hello from stub'
     const exitCode = this.mode === 'nonzero' ? 7 : 0
     const output = `${start ?? ''}\n${commandOutput}\n${end ?? ''}${exitCode}\n${this.motd}`
     this.scrollback += output
@@ -269,9 +295,16 @@ function stubBackend(initialMode: StubMode = 'normal') {
   const sessions: StubPtySession[] = []
   const backend: TerminalBackend = {
     type: 'stub',
-    async spawn() {
+    async spawn(spec?: TerminalBackendSpawnSpec) {
       if (initialMode === 'spawn-error') throw new Error('stub spawn failed')
       const session = new StubPtySession(initialMode)
+      if (spec?.sandboxMode !== undefined && spec.sandboxMode !== 'danger-full-access') {
+        session.sandbox = {
+          mode: spec.sandboxMode,
+          enforcement: 'full',
+          denialSignatures: ['access is denied'],
+        }
+      }
       sessions.push(session)
       return session
     },
@@ -282,6 +315,7 @@ function stubBackend(initialMode: StubMode = 'normal') {
 async function setup(
   config: ToolBashPersistent.Config = { backendType: 'stub' },
   initialMode: StubMode = 'normal',
+  sandboxed = false,
 ) {
   const ctx = new Context()
   contexts.push(ctx)
@@ -291,6 +325,11 @@ async function setup(
   await ctx.plugin(TerminalSessionService)
   const stub = stubBackend(initialMode)
   ctx.terminals.registerBackend(stub.backend)
+  if (sandboxed) {
+    await ctx.plugin(StubSandbox)
+    await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: '/workspace' })
+    await ctx.plugin(AllowApproval)
+  }
   const fiber = await ctx.plugin(ToolBashPersistent, config)
   return { ctx, stub, fiber, owner: agent(ctx, '/workspace') }
 }
@@ -323,6 +362,38 @@ describe('tool-bash-persistent', () => {
     await fiber.dispose()
     expect(ctx.tools.schemas()).toEqual([])
     expect(ctx.tools.get('bash')).toBeUndefined()
+  })
+
+  it('presents settled calls as terminal cards with the exit-status pill', async () => {
+    const { ctx, owner, stub } = await setup()
+    const tool = ctx.tools.get('bash')
+
+    const ok = await call(ctx, owner, 'echo ok')
+    expect(tool?.presentResult?.({ command: 'echo ok' }, ok)).toEqual({
+      card: 'terminal',
+      output: 'hello from stub',
+      exitCode: 0,
+    })
+
+    // A failing command with no output renders a bare marker; it still
+    // lifts into the exit pill instead of the output body.
+    stub.sessions[0]!.mode = 'nonzero'
+    const failed = await call(ctx, owner, 'false')
+    expect(tool?.presentResult?.({ command: 'false' }, failed)).toEqual({
+      card: 'terminal',
+      output: '',
+      exitCode: 7,
+    })
+
+    // Execution failures present as generic fenced cards, not terminals.
+    stub.sessions[0]!.mode = 'send-error'
+    const errored = await call(ctx, owner, 'fails')
+    expect(errored.isError).toBe(true)
+    const view = tool?.presentResult?.({ command: 'fails' }, errored)
+    if (view?.card !== 'generic') expect.unreachable('expected a generic card')
+    const block = view.content?.[0]
+    expect(block?.type).toBe('text')
+    expect(block?.type === 'text' ? block.text : undefined).toContain('```console')
   })
 
   it('handles inferred idle, prompt fallback, shell exit, clipping, and cleanup', async () => {
@@ -568,5 +639,47 @@ describe('tool-bash-persistent', () => {
     expect(() => {
       ToolBashPersistent.apply(new Context(), { description: ' ' })
     }).toThrow('description must be non-empty')
+  })
+})
+
+
+describe('tool-bash-persistent sandbox parity', () => {
+  it('advertises escalation fields, marks denials, and respawns the shell after approval', async () => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub' }, 'normal', true)
+    const schema = ctx.tools.schemas()[0]
+    expect(schema?.parameters).toMatchObject({
+      required: ['command'],
+      properties: {
+        command: { type: 'string' },
+        sandbox_permissions: { type: 'string', enum: ['workspace-write', 'danger-full-access'] },
+        justification: { type: 'string' },
+      },
+    })
+
+    expect(text(await call(ctx, owner, 'echo warmup'))).toBe('hello from stub')
+    expect(stub.sessions).toHaveLength(1)
+    expect(stub.sessions[0]?.sandbox?.mode).toBe('workspace-write')
+
+    stub.sessions[0]!.mode = 'sandbox-denial'
+    const denied = text(await call(ctx, owner, 'touch /forbidden'))
+    expect(denied).toContain('access is denied')
+    expect(denied).toContain('[sandbox: file access denied under workspace-write mode]')
+    expect(denied).toContain('[sandbox: escalation available')
+
+    expect(text(await call(ctx, owner, 'echo escalated', new AbortController().signal, {
+      sandbox_permissions: 'danger-full-access',
+      justification: 'the command needs wider access',
+    }))).toBe('hello from stub')
+    expect(stub.sessions).toHaveLength(2)
+    expect(stub.sessions[1]?.sandbox).toBeUndefined()
+    expect(stub.sessions[0]?.closed).toContain('persistent bash sandbox mode changed')
+  })
+
+  it('rejects malformed escalation pairs before spawning a shell', async () => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub' }, 'normal', true)
+    expect((await call(ctx, owner, 'pwd', new AbortController().signal, {
+      sandbox_permissions: 'danger-full-access',
+    })).isError).toBe(true)
+    expect(stub.sessions).toHaveLength(0)
   })
 })

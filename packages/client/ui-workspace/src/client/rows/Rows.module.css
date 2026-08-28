@@ -101,7 +101,7 @@
 }
 
 .projectRow .rowActions {
-  height: 20px;
+  height: 24px;
 }
 
 /* Session cell (figma): pad 8, a 16px status slot, then a 4px title gap. */
@@ -217,7 +217,7 @@
 }
 
 /* Trailing action buttons surface on hover only (figma 27:4668 / 27:4656):
-   bare 16px glyphs, gap 12, tertiary grey. */
+   bare 24px glyphs, gap 12, tertiary grey. */
 .rowActions {
   flex: none;
   display: none;
@@ -327,8 +327,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   border: none;
   border-radius: 4px;
   padding: 0;
@@ -338,7 +338,8 @@
 }
 
 .iconButton:hover {
-  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 /* Chevrons ride the caption grey (#ADB2B8); the folder glyph stays one step

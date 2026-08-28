@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { IDisposable, IPty } from 'node-pty'
 import { LocalTerminalHandle } from '@deepseek-ai/dsh-subprocess-local/src/terminal.ts'
-import type {
-  ProcessIdentity,
-  ProcessInspector,
+import {
+  createProcessInspector,
+  type ProcessIdentity,
+  type ProcessInspector,
+  type ProcessInspectorInternals,
 } from '@deepseek-ai/dsh-subprocess-local/src/process-inspector.ts'
 import type { SubprocessTerminalSignal } from '@deepseek-ai/dsh-subprocess'
 
@@ -77,6 +79,18 @@ class FakeInspector implements ProcessInspector {
     if (!this.isAlive(identity)) return
     this.processes.push([identity.pid, signal])
     if (this.removeOnSignal) this.alive.delete(identity.pid)
+  }
+}
+
+function windowsInspectorInternals(): ProcessInspectorInternals {
+  return {
+    readFile: () => { throw new Error('unused') },
+    readDir: () => { throw new Error('unused') },
+    open: () => { throw new Error('unused') },
+    read: () => 0,
+    close: () => {},
+    exec: () => '123|1|1',
+    kill: () => {},
   }
 }
 
@@ -408,5 +422,24 @@ describe('LocalTerminalHandle', () => {
     inspector.throwProcess = true
     const handle = new LocalTerminalHandle(pty.asPty(), inspector, 1)
     await expect(handle.terminate()).rejects.toThrow('surviving pids: 124')
+  })
+})
+
+describe('LocalTerminalHandle with Windows inspector', () => {
+  it('delivers Ctrl-C as terminal input and skips per-poll process scans', async () => {
+    const pty = new FakePty()
+    const internals = windowsInspectorInternals()
+    let scans = 0
+    internals.exec = () => { scans += 1; return '123|1|1' }
+    const inspector = createProcessInspector('win32', 'x64', internals)
+    const handle = new LocalTerminalHandle(pty.asPty(), inspector, 10)
+
+    expect(await handle.inspectForeground()).toEqual({ processGroupId: 123, inputWaiting: false })
+    expect(scans).toBe(1)
+
+    expect(await handle.signalForeground('SIGINT')).toBe(123)
+    expect(pty.writes).toEqual(['\x03'])
+    expect(await handle.signalForeground('SIGTERM')).toBe(123)
+    expect(pty.kills).toEqual(['SIGHUP'])
   })
 })

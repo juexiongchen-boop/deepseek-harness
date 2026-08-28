@@ -9,6 +9,9 @@
     { "path": "../../../vendor/cordis" },
     { "path": "../../core/agent" },
     { "path": "../../core/tools" },
+    { "path": "../../sandbox/sandbox" },
+    { "path": "../../sandbox/sandbox-policy" },
+    { "path": "../../shell/shell" },
     { "path": "../../terminal/terminal" },
     { "path": "../../runtime-diagnostics/invariants" },
     { "path": "../../util/timeout" }

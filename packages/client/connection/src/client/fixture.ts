@@ -20,7 +20,7 @@ import type {
   ToolResultMessage,
   UserMessage,
 } from '@deepseek-ai/dsh-llm'
-import type { AttachmentIdType, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { AttachmentIdType, ImageAttachmentRef, MediaAttachmentRef, VideoAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type {
   SessionEvent,
   SessionId,
@@ -1522,7 +1522,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
     session.sessionId,
     { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
   ]))
-  const attachments = new Map<string, { attachment: ImageAttachmentRef; data: string }>([[
+  const attachments = new Map<string, { attachment: MediaAttachmentRef; data: string }>([[
     String(FIXTURE_IMAGE_REF.attachmentId),
     { attachment: FIXTURE_IMAGE_REF, data: FIXTURE_IMAGE_DATA },
   ]])
@@ -2375,6 +2375,42 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         if (doomed) throw new Error('fixture: simulated history transport failure')
         return ok(request, { ...page, ...projections === undefined ? {} : { projections } })
       },
+      artifacts: (request) => {
+        const log = logs.get(request.payload.sessionId) ?? []
+        const files: { path: string; op: string; time: number }[] = []
+        let lastAssistantText: string | undefined
+        let lastProductiveAt = 0
+        for (const event of log) {
+          if (event.type === 'tool/call') {
+            const data = event.data as { name?: unknown; arguments?: unknown }
+            if (data.name !== 'write' && data.name !== 'edit' && data.name !== 'multi_edit') continue
+            if (typeof data.arguments !== 'string') continue
+            let args: { file_path?: unknown }
+            try {
+              args = JSON.parse(data.arguments) as { file_path?: unknown }
+            } catch {
+              continue
+            }
+            if (typeof args.file_path !== 'string' || args.file_path.length === 0) continue
+            files.push({ path: args.file_path, op: data.name, time: event.time })
+          } else if (event.type === 'assistant/message') {
+            const data = event.data as { message?: { content?: readonly { type: string; text?: string }[] } }
+            const text = (data.message?.content ?? [])
+              .map(part => part.type === 'text' ? part.text ?? '' : '')
+              .join('')
+              .trim()
+            if (text.length === 0) continue
+            lastAssistantText = text
+            lastProductiveAt = event.time
+          }
+        }
+        for (const file of files) lastProductiveAt = Math.max(lastProductiveAt, file.time)
+        return ok(request, {
+          files,
+          ...lastAssistantText === undefined ? {} : { lastAssistantText },
+          ...lastProductiveAt === 0 ? {} : { lastProductiveAt },
+        })
+      },
       models: request => ok(request, {
         current: modelSelections.get(request.payload.sessionId)
           ?? { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
@@ -2412,19 +2448,31 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         // First accepted prompt appends events: the summary stops being blank.
         summary.blank = false
         const userText = content.map(b => (b.type === 'text' ? b.text : '')).join('')
-        const durable: ContentBlock[] = content.map((block) => {
+        const durable: ContentBlock[] = content.map((block): ContentBlock => {
           if (block.type === 'text') return block
+          const bytes = Math.max(
+            1,
+            Math.floor(block.data.length * 3 / 4)
+            - (block.data.endsWith('==') ? 2 : block.data.endsWith('=') ? 1 : 0),
+          )
+          const name = block.name === undefined ? {} : { name: block.name }
+          if (block.type === 'video') {
+            const attachment: VideoAttachmentRef = {
+              attachmentId: `fixture:${randomUuid()}` as AttachmentIdType,
+              mediaType: block.mediaType,
+              bytes,
+              ...name,
+            }
+            attachments.set(String(attachment.attachmentId), { attachment, data: block.data })
+            return { type: 'video', attachment }
+          }
           const attachment: ImageAttachmentRef = {
             attachmentId: `fixture:${randomUuid()}` as AttachmentIdType,
             mediaType: block.mediaType,
-            bytes: Math.max(
-              1,
-              Math.floor(block.data.length * 3 / 4)
-              - (block.data.endsWith('==') ? 2 : block.data.endsWith('=') ? 1 : 0),
-            ),
+            bytes,
             width: 160,
             height: 90,
-            ...block.name === undefined ? {} : { name: block.name },
+            ...name,
           }
           attachments.set(String(attachment.attachmentId), { attachment, data: block.data })
           return { type: 'image', attachment }
@@ -3081,6 +3129,7 @@ export class FixtureApiClient extends AbstractApiClient {
       case 'session.search': return this.api.sessions.search(request, signal)
       case 'session.create': return this.api.sessions.create(request)
       case 'session.history': return this.api.sessions.history(request)
+      case 'session.artifacts': return this.api.sessions.artifacts(request)
       case 'session.models': return this.api.sessions.models(request)
       case 'session.selectModel': return this.api.sessions.selectModel(request)
       case 'session.rename': return this.api.sessions.rename(request)

@@ -35,7 +35,8 @@
 }
 
 .iconButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 /* Section header: title, an inline search control, and the two trailing
@@ -187,11 +188,13 @@
 }
 
 .searchButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .searchExpanded .searchButton:hover {
-  background: transparent;
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .searchInput {
@@ -235,7 +238,8 @@
 }
 
 .clearButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 /* Rail variant (own .rail class from the wide owner prop — the region never
@@ -259,6 +263,11 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* The rail ink must not outrank the hover flip back to white. */
+.rail .iconButton:hover {
+  color: var(--dsw-alias-button-hover-fg);
+}
+
 .rail .search {
   width: 36px;
   height: 36px;
@@ -276,7 +285,8 @@
 }
 
 .rail .searchButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 /* List seat: always mounted so the shell foot never moves. */
@@ -444,8 +454,8 @@
 }
 
 .sessionOverflowButton:hover {
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
 }
 
 .empty {
