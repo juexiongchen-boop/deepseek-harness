@@ -50,6 +50,12 @@
     },
     {
       "path": "../../typert/protocol"
+    },
+    {
+      "path": "../../usage/usage-monitor"
+    },
+    {
+      "path": "../../usage/git-history"
     }
   ]
 }

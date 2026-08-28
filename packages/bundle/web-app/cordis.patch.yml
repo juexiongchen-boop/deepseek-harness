@@ -66,6 +66,17 @@
       config:
         maxNoteBytes: 8192
 
+    # DeepSeek account balance query backing the usage-monitor overlay
+    # (`usageMonitor.balance` Typert Remote; resolves DEEPSEEK_API_KEY and
+    # calls GET /user/balance on the host so the key never reaches the browser).
+    - id: usage-monitor
+      name: '@deepseek-ai/dsh-usage-monitor'
+
+    # Read-only Git repository queries (log/branches/status) backing the
+    # git-history overlay (`gitHistory.*` Typert Remote).
+    - id: git-history
+      name: '@deepseek-ai/dsh-git-history'
+
     # Browser Session export: `/export` command plus the shared download dialog.
     - id: session-log-download
       name: '@deepseek-ai/dsh-session-log-export'
@@ -219,6 +230,11 @@
     - id: ui-workspace
       name: '@deepseek-ai/dsh-client-ui-workspace'
 
+    # 成果日历: sidebar footer entry, floating heat-map calendar card, and
+    # the per-day results popover over session.list + session.artifacts.
+    - id: ui-calendar
+      name: '@deepseek-ai/dsh-client-ui-calendar'
+
     # Input triggers: the '/' | '@' pipeline (ui-input-trigger), the command surface over
     # it (ui-commands), and the two reference sources (ui-skill / ui-subagent).
     - id: ui-input-trigger
@@ -269,6 +285,18 @@
 
     - id: ui-user-questions
       name: '@deepseek-ai/dsh-client-ui-user-questions'
+
+    # Token/cost usage monitor: a floating, collapsible card registered into
+    # `shell.overlay` that reads the tokenUsage projection for the current
+    # session, prices it, and queries the host balance Remote.
+    - id: ui-usage-monitor
+      name: '@deepseek-ai/dsh-client-ui-usage-monitor'
+
+    # Git version history: a floating, collapsible, draggable card in
+    # `shell.overlay` showing the current workspace's commits, branches, and
+    # worktree status.
+    - id: ui-git-history
+      name: '@deepseek-ai/dsh-client-ui-git-history'
 
     - id: ui-trajectory
       name: '@deepseek-ai/dsh-client-ui-trajectory'
