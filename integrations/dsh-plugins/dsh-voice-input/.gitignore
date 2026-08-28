@@ -1,0 +1,13 @@
+node_modules/
+*.tar.bz2
+models/
+voice-log.jsonl
+host-plugin.log
+*.tmp
+.DS_Store
+
+# 恢复被 dsh 根 .gitignore 全局 `lib/` 规则忽略的 lib/。
+# 本插件的 package.json main/exports 指向 lib/*.js，原仓库将其纳入版本；
+# 这里重新包含，保证合并后开箱即用。
+!lib/
+!lib/**
