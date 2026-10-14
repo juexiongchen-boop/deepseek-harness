@@ -947,11 +947,14 @@ describe('useCalendarDay boundary refresh', () => {
 })
 
 describe('small branch tails', () => {
-  it('AssistantMarkdown single-line reasoning summary skips the newline cut', () => {
+  it('AssistantMarkdown single-line reasoning stays preview-free behind the status line', () => {
     const view = render(
       <AssistantMarkdown t={t} blocks={[{ kind: 'reasoning', text: 'one-liner' }]} streaming={false} />,
     )
-    expect(view.getByText('one-liner')).toBeTruthy()
+    // Collapsed shows title + 完成 tag; the one-liner itself only appears expanded.
+    expect(view.getByText('思考')).toBeTruthy()
+    expect(view.getByText('完成')).toBeTruthy()
+    expect(view.queryByText('one-liner')).toBeNull()
   })
 
   it('StatsLine omits the cache-hit segment when no input accounting exists at all', () => {

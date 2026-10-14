@@ -33,13 +33,15 @@ export interface AssistantMarkdownProps {
   mentions?: MarkdownFileMentions | undefined
   /** ```ui action dispatch: sends the action prompt into this session. */
   onUiAction?: ((prompt: string) => void) | undefined
+  /** RichBlocks process area: a closed, collapsed turn hides its reasoning rows. */
+  hideReasoning?: boolean | undefined
   /** The owning view's locale seat, passed down as a plain prop. */
   t: ChatViewSlotProps['t']
 }
 
 /** Reasoning block as the Think variant summary row (figma 39:28304). */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
-  blocks, streaming, interrupted, loadImage, loadVideo, mentions, onUiAction, t,
+  blocks, streaming, interrupted, loadImage, loadVideo, mentions, onUiAction, hideReasoning = false, t,
 }: AssistantMarkdownProps) {
   const imageLoader = loadImage ?? (() => Promise.reject(new Error(t('image.serviceUnavailable'))))
   const videoLoader = loadVideo ?? (() => Promise.reject(new Error(t('video.serviceUnavailable'))))
@@ -52,7 +54,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
   // between tool groups — skip the shell unless something visible remains.
   const hasVisible = streaming
     || interrupted === true
-    || blocks.some(block => block.kind !== 'tool-call')
+    || blocks.some(block => block.kind !== 'tool-call' && !(hideReasoning && block.kind === 'reasoning'))
   if (!hasVisible) return null
   const rendered: ReactNode[] = []
   for (let i = 0; i < blocks.length; i++) {
@@ -72,6 +74,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
         )
         break
       case 'reasoning':
+        if (hideReasoning) break
         rendered.push(<ReasoningRow key={i} text={block.text} running={streaming && i === last} t={t} />)
         break
       case 'image': {

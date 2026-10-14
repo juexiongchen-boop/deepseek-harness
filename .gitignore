@@ -39,3 +39,5 @@ worktrees/
 .agents/worktrees/
 .typert-*/
 build-lib-video.log
+
+sandbox-instance.log

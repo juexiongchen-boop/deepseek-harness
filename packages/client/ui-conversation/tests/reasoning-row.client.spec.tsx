@@ -1,88 +1,49 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { AssistantMarkdown } from '../src/client/chat/AssistantMarkdown.tsx'
 import { zh } from '../src/client/locales.ts'
 
-let nextAnimationFrameId = 1
-let animationFrames = new Map<number, FrameRequestCallback>()
-
-function flushAnimationFrames(count: number): void {
-  for (let index = 0; index < count; index += 1) {
-    const callbacks = [...animationFrames.values()]
-    animationFrames.clear()
-    for (const callback of callbacks) callback(index)
-  }
-}
-
-beforeEach(() => {
-  nextAnimationFrameId = 1
-  animationFrames = new Map()
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-    const id = nextAnimationFrameId
-    nextAnimationFrameId += 1
-    animationFrames.set(id, callback)
-    return id
-  })
-  vi.stubGlobal('cancelAnimationFrame', (id: number) => {
-    animationFrames.delete(id)
-  })
-})
-
-afterEach(() => {
-  cleanup()
-  vi.unstubAllGlobals()
-})
+afterEach(cleanup)
 
 const t = makeTranslate(zh, commonZh)
 
+// RichBlocks process-area contract (user-approved demo): the collapsed
+// reasoning row is a pure status line — icon + title + state tag — with NO
+// inline text preview; the body only appears after an explicit click.
 describe('ReasoningRow', () => {
-  it('follows the latest streaming line, scrolls to its end, then restores the settled first line', () => {
+  it('collapsed settled row shows title + 完成 tag and no reasoning preview', () => {
     const view = render(
       <AssistantMarkdown
         t={t}
-        blocks={[{ kind: 'reasoning', text: 'Inspect the session\nNewest reasoning tokens' }]}
-        streaming
-      />,
-    )
-    expect(view.getByText('运行中')).toBeTruthy()
-    const summary = view.getByText('Newest reasoning tokens')
-    Object.defineProperties(summary, {
-      scrollWidth: { configurable: true, value: 300 },
-      clientWidth: { configurable: true, value: 100 },
-    })
-
-    view.rerender(
-      <AssistantMarkdown
-        t={t}
-        blocks={[{ kind: 'reasoning', text: 'Inspect the session\nNewest reasoning tokens keep arriving' }]}
-        streaming
-      />,
-    )
-    expect(summary.scrollLeft).toBe(0)
-    flushAnimationFrames(2)
-    expect(summary.scrollLeft).toBe(0)
-    flushAnimationFrames(1)
-    expect(summary.scrollLeft).toBe(200)
-    expect(summary.getAttribute('data-follow-end')).toBe('true')
-
-    view.rerender(
-      <AssistantMarkdown
-        t={t}
-        blocks={[{ kind: 'reasoning', text: 'Inspect the session\nNewest reasoning tokens keep arriving\n' }]}
+        blocks={[{ kind: 'reasoning', text: 'Inspect the session\nCheck persistence' }]}
         streaming={false}
       />,
     )
-    flushAnimationFrames(3)
-    expect(view.getByText('Inspect the session')).toBeTruthy()
+    expect(view.getByText('思考')).toBeTruthy()
+    expect(view.getByText('完成')).toBeTruthy()
     expect(view.queryByText('运行中')).toBeNull()
-    expect(summary.scrollLeft).toBe(0)
-    expect(summary.hasAttribute('data-follow-end')).toBe(false)
+    expect(view.queryByText('Inspect the session')).toBeNull()
+    expect(view.queryByText('Check persistence')).toBeNull()
   })
 
-  it('expands from either Think or the reasoning summary', () => {
+  it('collapsed streaming row shows the 运行中 tag and still no preview', () => {
+    const view = render(
+      <AssistantMarkdown
+        t={t}
+        blocks={[{ kind: 'reasoning', text: 'Newest reasoning tokens' }]}
+        streaming
+      />,
+    )
+    // The a11y visually-hidden status and the visible tag both carry the text.
+    expect(view.getAllByText('运行中').length).toBeGreaterThan(0)
+    expect(view.queryByText('完成')).toBeNull()
+    expect(view.queryByText('Newest reasoning tokens')).toBeNull()
+  })
+
+  it('expands on row click to reveal the body, then collapses again', () => {
     const view = render(
       <AssistantMarkdown
         t={t}
@@ -91,16 +52,20 @@ describe('ReasoningRow', () => {
       />,
     )
     const row = view.getByRole('button')
-
-    fireEvent.click(view.getByText('Inspect the session'))
-    expect(row.getAttribute('aria-expanded')).toBe('true')
-    expect(view.getByText(/Check persistence/)).toBeTruthy()
-
-    fireEvent.click(view.getByText('Think'))
     expect(row.getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(row)
+    expect(row.getAttribute('aria-expanded')).toBe('true')
+    expect(view.getByText(/Inspect the session/)).toBeTruthy()
+    expect(view.getByText(/Check persistence/)).toBeTruthy()
+    expect(view.container.querySelector('[class*="thinkBody"]')).not.toBeNull()
+
+    fireEvent.click(row)
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByText('Inspect the session')).toBeNull()
   })
 
-  it('expanded Think drops the inline summary and renders plain prose, no IN card', () => {
+  it('expanded row renders plain prose, no IN card', () => {
     const view = render(
       <AssistantMarkdown
         t={t}
@@ -108,10 +73,21 @@ describe('ReasoningRow', () => {
         streaming={false}
       />,
     )
-    fireEvent.click(view.getByText('Think'))
-    expect(view.getAllByText(/Inspect the session/)).toHaveLength(1)
+    fireEvent.click(view.getByRole('button'))
     expect(view.queryByText('IN')).toBeNull()
     expect(view.container.querySelector('[class*="ioCard"]')).toBeNull()
-    expect(view.container.querySelector('[class*="thinkBody"]')).not.toBeNull()
+  })
+
+  it('hideReasoning drops the whole row (closed collapsed turn)', () => {
+    const view = render(
+      <AssistantMarkdown
+        t={t}
+        hideReasoning
+        blocks={[{ kind: 'reasoning', text: 'hidden thinking' }, { kind: 'text', text: 'visible answer' }]}
+        streaming={false}
+      />,
+    )
+    expect(view.queryByText('思考')).toBeNull()
+    expect(view.getByText('visible answer')).toBeTruthy()
   })
 })

@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react'
 import type { ChatNodeViewProps, TurnTailOwnerProps } from '../contract/slots.ts'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
+import { useProcessView } from './process-view-context.ts'
 
 /** Streaming, settled, and interrupted Assistant states share one keyed renderer instance. */
 export const AssistantNodeView = memo(function AssistantNodeView({
@@ -10,6 +11,10 @@ export const AssistantNodeView = memo(function AssistantNodeView({
   const turn = node.location.kind === 'turn' || node.location.kind === 'step'
     ? node.location.turn
     : undefined
+  const processView = useProcessView()
+  // RichBlocks process area: a closed, collapsed turn hides its reasoning
+  // rows too — the summary bar is the single door into the whole process.
+  const hideReasoning = turn?.status === 'closed' && processView.isTurnCollapsed(turn.turn)
   const tail = useTurnData('turn-tail')
   const owner = useMemo<TurnTailOwnerProps | undefined>(() => {
     if (turn?.status !== 'closed' || data.finalNode === undefined) return undefined
@@ -29,6 +34,7 @@ export const AssistantNodeView = memo(function AssistantNodeView({
       loadVideo={loadVideo}
       mentions={mentions}
       onUiAction={sendPrompt}
+      hideReasoning={hideReasoning}
       t={t}
     />
   )

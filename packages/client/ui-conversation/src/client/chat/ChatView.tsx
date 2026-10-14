@@ -19,6 +19,10 @@ import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { PendingSteeringBubble } from './MessageItem.tsx'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { formatRunDuration } from './message-chrome.ts'
+import { planProcessDisplay } from './process-display.ts'
+import { EarlierStepsDivider, ProcessSummaryRow } from './ProcessSummaryRow.tsx'
+import { ProcessViewContext } from './process-view-context.ts'
+import type { ProcessViewState } from './process-view-context.ts'
 import css from './ChatView.module.css'
 
 const FOLLOW_THRESHOLD = 24
@@ -165,6 +169,25 @@ export function ChatView({
     [inbox],
   )
   const runningTurnStart = useMemo(() => runningTurnStartTime(timeline), [timeline])
+
+  // RichBlocks process area: closed turns collapse their tool rows behind one
+  // summary bar (expandedTurns re-opens them); open turns fold older tool
+  // rows behind a trailing divider (earlierOpen re-opens the fold).
+  const [expandedTurns, setExpandedTurns] = useState<ReadonlySet<number>>(() => new Set())
+  const [earlierOpen, setEarlierOpen] = useState<ReadonlySet<number>>(() => new Set())
+  const toggleIn = (set: ReadonlySet<number>, turn: number): ReadonlySet<number> => {
+    const next = new Set(set)
+    if (next.has(turn)) next.delete(turn)
+    else next.add(turn)
+    return next
+  }
+  const displayItems = useMemo(
+    () => planProcessDisplay(order, nodeStore as never, expandedTurns, earlierOpen),
+    [order, nodeStore, expandedTurns, earlierOpen],
+  )
+  const processView = useMemo<ProcessViewState>(() => ({
+    isTurnCollapsed: turn => !expandedTurns.has(turn),
+  }), [expandedTurns])
 
   const listRef = useRef<HTMLDivElement | null>(null)
   const columnRef = useRef<HTMLDivElement | null>(null)
@@ -363,67 +386,95 @@ export function ChatView({
   }
 
   return (
-    <div className={css.root}>
-      <div ref={listRef} className={css.scroll}>
-        <div ref={columnRef} className={css.column} data-chat-flow="">
-          {openState === 'loading' && <div className={css.hint}>{t('chat.loadingHistory')}</div>}
-          {openState === 'error' && openError !== null && (
-            <div className={css.openError}>
-              {t('chat.loadError', { message: openError.message, code: openError.code })}
-            </div>
-          )}
-          {hasMore && (
-            <div className={css.older}>
-              <button type="button" disabled={loadingOlder} onClick={loadOlderAnchored}>
-                {loadingOlder ? t('loading') : t('chat.loadOlder')}
+    <ProcessViewContext.Provider value={processView}>
+      <div className={css.root}>
+        <div ref={listRef} className={css.scroll}>
+          <div ref={columnRef} className={css.column} data-chat-flow="">
+            {openState === 'loading' && <div className={css.hint}>{t('chat.loadingHistory')}</div>}
+            {openState === 'error' && openError !== null && (
+              <div className={css.openError}>
+                {t('chat.loadError', { message: openError.message, code: openError.code })}
+              </div>
+            )}
+            {hasMore && (
+              <div className={css.older}>
+                <button type="button" disabled={loadingOlder} onClick={loadOlderAnchored}>
+                  {loadingOlder ? t('loading') : t('chat.loadOlder')}
+                </button>
+              </div>
+            )}
+            {displayItems.map((item) => {
+              if (item.type === 'summary') {
+                return (
+                  <ProcessSummaryRow
+                    key={`process-summary-${item.turn}`}
+                    turn={item.turn}
+                    stats={item.stats}
+                    expanded={expandedTurns.has(item.turn)}
+                    onToggle={(turn) => { setExpandedTurns(current => toggleIn(current, turn)) }}
+                    t={t}
+                  />
+                )
+              }
+              if (item.type === 'earlier-divider') {
+                return (
+                  <EarlierStepsDivider
+                    key={`process-earlier-${item.turn}`}
+                    turn={item.turn}
+                    hidden={item.hidden}
+                    open={earlierOpen.has(item.turn)}
+                    onToggle={(turn) => { setEarlierOpen(current => toggleIn(current, turn)) }}
+                    t={t}
+                  />
+                )
+              }
+              return (
+                <ChatNodeSeat
+                  key={item.key}
+                  nodeKey={item.key}
+                  useSession={useSession}
+                  selectedCallId={selectedCallId}
+                  cwd={cwd}
+                  openFile={openFile}
+                  inspectCall={inspectCall}
+                  forkAt={forkAt}
+                  loadImage={loadImage}
+                  loadVideo={loadVideo}
+                  fileMentions={fileMentions}
+                  sendPrompt={sendPrompt}
+                  renderSlot={renderSlot}
+                  t={t}
+                />
+              )
+            })}
+            {/* No pending placeholders: questions (ui-user-questions) and approvals
+              (ApprovalPanel) both take over the composer, so a flow card would
+              double-render the same wait. */}
+            {/* Turn-level loading signal: rides the whole running turn (first-token
+              wait, tool execution, streaming) so it never flickers per step. */}
+            {running && <TurnStatus startTime={runningTurnStart} t={t} />}
+            {pendingSteering.map(item => (
+              <PendingSteeringBubble key={item.id} content={item.content} loadImage={loadImage} loadVideo={loadVideo} t={t} />
+            ))}
+          </div>
+          {!atBottom && (
+            <div className={css.toBottomSlot}>
+              <button
+                type="button"
+                className={css.toBottom}
+                aria-label={t('chat.toBottom')}
+                onClick={() => {
+                  const local = listRef.current
+                  /* v8 ignore next -- ref-null guard: the button only renders alongside the mounted list. */
+                  if (local !== null) toBottom(scrollerOf(local))
+                }}
+              >
+                <IconChevronDownOutline14 />
               </button>
             </div>
           )}
-          {order.map(nodeKey => (
-            <ChatNodeSeat
-              key={nodeKey}
-              nodeKey={nodeKey}
-              useSession={useSession}
-              selectedCallId={selectedCallId}
-              cwd={cwd}
-              openFile={openFile}
-              inspectCall={inspectCall}
-              forkAt={forkAt}
-              loadImage={loadImage}
-              loadVideo={loadVideo}
-              fileMentions={fileMentions}
-              sendPrompt={sendPrompt}
-              renderSlot={renderSlot}
-              t={t}
-            />
-          ))}
-          {/* No pending placeholders: questions (ui-user-questions) and approvals
-              (ApprovalPanel) both take over the composer, so a flow card would
-              double-render the same wait. */}
-          {/* Turn-level loading signal: rides the whole running turn (first-token
-              wait, tool execution, streaming) so it never flickers per step. */}
-          {running && <TurnStatus startTime={runningTurnStart} t={t} />}
-          {pendingSteering.map(item => (
-            <PendingSteeringBubble key={item.id} content={item.content} loadImage={loadImage} loadVideo={loadVideo} t={t} />
-          ))}
         </div>
-        {!atBottom && (
-          <div className={css.toBottomSlot}>
-            <button
-              type="button"
-              className={css.toBottom}
-              aria-label={t('chat.toBottom')}
-              onClick={() => {
-                const local = listRef.current
-                /* v8 ignore next -- ref-null guard: the button only renders alongside the mounted list. */
-                if (local !== null) toBottom(scrollerOf(local))
-              }}
-            >
-              <IconChevronDownOutline14 />
-            </button>
-          </div>
-        )}
       </div>
-    </div>
+    </ProcessViewContext.Provider>
   )
 }

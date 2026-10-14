@@ -33,8 +33,12 @@ describe('tails', () => {
         streaming
       />,
     )
-    expect(view.getByText('Think')).toBeTruthy()
-    expect(view.getByText('thinking hard')).toBeTruthy()
+    expect(view.getByText('思考')).toBeTruthy()
+    // The collapsed row is a pure status line (title + state tag): no reasoning
+    // preview (RichBlocks process-area contract). A trailing tool-call block
+    // makes the reasoning non-tail, so the tag is 完成.
+    expect(view.getByText('完成')).toBeTruthy()
+    expect(view.queryByText('thinking hard')).toBeNull()
     expect(view.getByText(/未知内容块/)).toBeTruthy()
     const stopped = render(
       <AssistantMarkdown t={t} blocks={[{ kind: 'text', text: 'partial words' }]} streaming={false} interrupted />,
