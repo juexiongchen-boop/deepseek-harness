@@ -38,7 +38,7 @@ export function ProcessSummaryRow({ turn, stats, expanded, onToggle, t }: {
 }): ReactNode {
   return (
     <button type="button" className={css.summary} onClick={() => onToggle(turn)} aria-expanded={expanded}>
-      <span className={css.summaryCheck}><Icon path={CHECK_PATH} className={css.checkIcon} /></span>
+      <span className={css.summaryCheck}><Icon path={CHECK_PATH} className={`${css.icon} ${css.checkIcon}`} /></span>
       <span className={css.summaryText}>
         <span className={css.summaryTitle}>{t('process.title')} · {t('process.allDone')}</span>
         <span className={css.summaryStats}>{statsLine(stats, t)}</span>
