@@ -34,11 +34,15 @@ export function ReasoningRow({ text, running, t }: { text: string; running: bool
         expandOnRowClick
         onToggle={() => { setExpanded(value => !value) }}
         collapsedContent={(
-          <span className={`${css.stateTag} ${running ? css.stateRunning : css.stateDone}`}>
-            {running
-              ? <><span className={css.statePulse} aria-hidden />{t('row.running')}</>
-              : t('row.done')}
-          </span>
+          running
+            ? (
+              <span className={`${css.stateTag} ${css.stateRunning}`}>
+                <span className={css.statePulse} aria-hidden />{t('row.running')}
+              </span>
+            )
+            // A settled row carries no state tag: completion is the default,
+            // not a status worth a badge (user 拍板 2026-10-15).
+            : undefined
         )}
       >
         <div className={css.thinkBody}>{text}</div>

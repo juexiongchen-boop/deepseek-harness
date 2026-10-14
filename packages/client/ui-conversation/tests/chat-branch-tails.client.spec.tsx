@@ -951,9 +951,8 @@ describe('small branch tails', () => {
     const view = render(
       <AssistantMarkdown t={t} blocks={[{ kind: 'reasoning', text: 'one-liner' }]} streaming={false} />,
     )
-    // Collapsed shows title + 完成 tag; the one-liner itself only appears expanded.
+    // Collapsed shows the title only (no 完成 badge); the one-liner itself only appears expanded.
     expect(view.getByText('思考')).toBeTruthy()
-    expect(view.getByText('完成')).toBeTruthy()
     expect(view.queryByText('one-liner')).toBeNull()
   })
 

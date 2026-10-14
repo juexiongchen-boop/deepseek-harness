@@ -14,7 +14,7 @@ const t = makeTranslate(zh, commonZh)
 // reasoning row is a pure status line — icon + title + state tag — with NO
 // inline text preview; the body only appears after an explicit click.
 describe('ReasoningRow', () => {
-  it('collapsed settled row shows title + 完成 tag and no reasoning preview', () => {
+  it('collapsed settled row shows the title with NO state tag and no reasoning preview', () => {
     const view = render(
       <AssistantMarkdown
         t={t}
@@ -23,7 +23,8 @@ describe('ReasoningRow', () => {
       />,
     )
     expect(view.getByText('思考')).toBeTruthy()
-    expect(view.getByText('完成')).toBeTruthy()
+    // Completion is the default, not a status worth a badge (user 拍板).
+    expect(view.queryByText('完成')).toBeNull()
     expect(view.queryByText('运行中')).toBeNull()
     expect(view.queryByText('Inspect the session')).toBeNull()
     expect(view.queryByText('Check persistence')).toBeNull()

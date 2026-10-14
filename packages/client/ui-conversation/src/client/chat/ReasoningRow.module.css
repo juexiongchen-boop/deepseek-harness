@@ -54,11 +54,6 @@
   white-space: nowrap;
 }
 
-.stateDone {
-  color: var(--dsw-alias-state-success-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
-}
-
 .stateRunning {
   color: var(--dsw-alias-state-warn-label);
   background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent);

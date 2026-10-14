@@ -34,10 +34,8 @@ describe('tails', () => {
       />,
     )
     expect(view.getByText('思考')).toBeTruthy()
-    // The collapsed row is a pure status line (title + state tag): no reasoning
-    // preview (RichBlocks process-area contract). A trailing tool-call block
-    // makes the reasoning non-tail, so the tag is 完成.
-    expect(view.getByText('完成')).toBeTruthy()
+    // The collapsed row is a pure status line: no reasoning preview and no
+    // state tag when settled (RichBlocks process-area contract).
     expect(view.queryByText('thinking hard')).toBeNull()
     expect(view.getByText(/未知内容块/)).toBeTruthy()
     const stopped = render(
