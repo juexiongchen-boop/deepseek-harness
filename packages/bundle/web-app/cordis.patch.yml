@@ -45,6 +45,17 @@
 # `dsh.client` rows are the browser roster the modules node half scans into
 # window.__DSH_BOOT__; the modules row is simultaneously a host row.
 - insert:
+    # Host-plane background review: distills persisted sessions on a
+    # wall-clock schedule (startup catch-up + every intervalMinutes) so review
+    # keeps running without any open conversation. `DSH_REVIEW_ONCE=1` in the
+    # environment turns the next boot into a one-shot pass that exits
+    # afterwards — the seam used by an external trigger (Windows Task
+    # Scheduler) for 24/7 unattended review.
+    - id: review-host
+      name: '@deepseek-ai/dsh-review-host'
+      config:
+        once: !!js process.env.DSH_REVIEW_ONCE === '1'
+
     - id: code-runtime
       name: '@deepseek-ai/dsh-code-runtime-worker-thread'
 
@@ -76,6 +87,18 @@
     # git-history overlay (`gitHistory.*` Typert Remote).
     - id: git-history
       name: '@deepseek-ai/dsh-git-history'
+
+    # 待办事项: per-workspace todo board persisted in a workspace-level SQLite
+    # file, backing the sidebar todo section (`todoBoard.*` Typert Remote).
+    - id: todo-board
+      name: '@deepseek-ai/dsh-todo-board'
+
+    # 想法孵化器: host-plane wall-clock timer that picks one accumulated todo
+    # idea per pass and drives a background agent session to draft a proposal
+    # (proposal only — it never implements). Pure background: nothing is
+    # posted into any user conversation.
+    - id: idea-incubator
+      name: '@deepseek-ai/dsh-idea-incubator'
 
     # Browser Session export: `/export` command plus the shared download dialog.
     - id: session-log-download
@@ -230,10 +253,10 @@
     - id: ui-workspace
       name: '@deepseek-ai/dsh-client-ui-workspace'
 
-    # 成果日历: sidebar footer entry, floating heat-map calendar card, and
-    # the per-day results popover over session.list + session.artifacts.
-    - id: ui-calendar
-      name: '@deepseek-ai/dsh-client-ui-calendar'
+    # 待办事项: the fixed-height sidebar section between the workbench and the
+    # workspace browser (sidebar.todo), backed by the todoBoard Remote.
+    - id: ui-todo
+      name: '@deepseek-ai/dsh-client-ui-todo'
 
     # Input triggers: the '/' | '@' pipeline (ui-input-trigger), the command surface over
     # it (ui-commands), and the two reference sources (ui-skill / ui-subagent).

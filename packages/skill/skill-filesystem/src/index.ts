@@ -9,7 +9,7 @@
  * @module @deepseek-ai/dsh-skill-filesystem
  */
 
-import { access, lstat, readdir, readFile, stat } from 'node:fs/promises'
+import { access, lstat, mkdir, readdir, readFile, rename, stat } from 'node:fs/promises'
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
@@ -23,6 +23,8 @@ import { canonicalizeWatchPath, resolveDshHome } from '@deepseek-ai/dsh-home-pat
 import {
   BUNDLED_SKILL_RANK,
   isSkillName,
+  SkillUsageStore,
+  skillUsageKey,
   type SkillCandidate,
   type SkillDefinition,
   type SkillInvocationPolicy,
@@ -71,6 +73,14 @@ export interface Config {
   watchFollowSymlinks?: boolean
   /** Bundled skill root; defaults to `$DSH_BUNDLED_SKILL_DIR` when default roots are included, otherwise mounts none. */
   bundledSkillDir?: string
+  /** Deterministic lifecycle curator for agent-created skills (default true). */
+  curator?: boolean
+  /** Days without activity after which an agent-created skill is marked stale in the catalog (default 30). */
+  curatorStaleDays?: number
+  /** Days without activity after which an agent-created skill is moved to `.archive/` (default 90; never deleted). */
+  curatorArchiveDays?: number
+  /** Minimum hours between curator passes (default 168 = 7 days). */
+  curatorMinIntervalHours?: number
 }
 
 export const Config: Schema<Config> = z.object({
@@ -86,6 +96,10 @@ export const Config: Schema<Config> = z.object({
   watchMaxProjects: z.number().default(DEFAULT_WATCH_MAX_PROJECTS),
   watchFollowSymlinks: z.boolean().default(true),
   bundledSkillDir: z.string(),
+  curator: z.boolean().default(true),
+  curatorStaleDays: z.number().default(30),
+  curatorArchiveDays: z.number().default(90),
+  curatorMinIntervalHours: z.number().default(168),
 })
 
 interface SkillRoot {
@@ -126,13 +140,20 @@ interface ResolvedWatchConfig {
   followSymlinks: boolean
 }
 
+interface ResolvedCuratorConfig {
+  enabled: boolean
+  staleMs: number
+  archiveMs: number
+  minIntervalMs: number
+}
+
 /** Register the local filesystem skill provider on `ctx.skills`. */
 export function apply(ctx: Context, config: Config = {}): void {
   let provider!: FileSystemSkillProvider
   ctx.skills.registerProvider((control) => {
     provider = new FileSystemSkillProvider(ctx, control, config)
     return provider
-  })
+  }, ctx)
   ctx.effect(function* () {
     yield async () => { await provider.dispose() }
   }, 'skill-filesystem watcher')
@@ -151,6 +172,9 @@ export class FileSystemSkillProvider implements SkillProvider {
   private readonly customSkillDirs: string[]
   private readonly watchManager: SkillWatchManager
   private readonly bundledSkillDir: string | undefined
+  private readonly usage: SkillUsageStore
+  private readonly curator: ResolvedCuratorConfig
+  private curatorRunning = false
   private disposal: Promise<void> | undefined
 
   constructor(
@@ -164,6 +188,8 @@ export class FileSystemSkillProvider implements SkillProvider {
     this.agentsHome = resolve(config.agentsHome ?? process.env.DSH_AGENTS_HOME ?? join(homedir(), '.agents'))
     this.customSkillDirs = (config.customSkillDirs ?? []).map(root => resolve(root))
     this.watchManager = new SkillWatchManager(ctx, control.invalidate, resolveWatchConfig(config))
+    this.usage = new SkillUsageStore(join(this.dshHome, 'skills-usage.json'))
+    this.curator = resolveCuratorConfig(config)
     control.signal.addEventListener('abort', () => { void this.dispose() }, { once: true })
     // The environment bundled root is a default root: an isolated provider
     // must see only its explicit roots, or every such provider would
@@ -188,13 +214,61 @@ export class FileSystemSkillProvider implements SkillProvider {
       if (this.disposal !== undefined) throw error
       complete = false
     }
+    await this.maybeCurate(roots)
     const candidates: SkillCandidate[] = []
     for (const root of roots) {
-      for (const skill of await discoverRoot(root, this.ctx, this.name)) {
+      for (const skill of await discoverRoot(root, this.ctx, this.name, this.curatorAnnotation(root))) {
         candidates.push(skill)
       }
     }
     return complete ? candidates : { candidates, complete }
+  }
+
+  /**
+   * The curator's deterministic lifecycle pass, throttled by the usage
+   * store's `curatorLastRunAt`. Only agent-created skills (`metadata.createdBy`
+   * of `agent`/`distiller`, not `pinned`) are touched: skills unused beyond
+   * the archive window move to `<root>/.archive/` — archived, never deleted.
+   */
+  private async maybeCurate(roots: readonly SkillRoot[]): Promise<void> {
+    if (!this.curator.enabled || this.curatorRunning) return
+    const now = Date.now()
+    const lastRun = this.usage.curatorLastRunAt()
+    if (lastRun !== undefined && now - lastRun < this.curator.minIntervalMs) return
+    // Nothing to curate → no usage-store write at all. Writing the marker
+    // would create `<dshHome>/.dsh` as a side effect, which shifts the
+    // watcher's ancestor probes on empty projects for no reason.
+    let hasEntries = false
+    for (const root of roots) {
+      if (root.trustedHost === true) continue
+      try {
+        if ((await listSkillRootEntries(root, this.ctx)).length > 0) {
+          hasEntries = true
+          break
+        }
+      } catch (error) {
+        this.ctx.logger.warn(`skill-filesystem: curator root probe failed: ${errorMessage(error)}`)
+      }
+    }
+    if (!hasEntries) return
+    this.curatorRunning = true
+    this.usage.markCuratorRun(now)
+    try {
+      for (const root of roots) {
+        if (root.trustedHost === true) continue
+        await archiveStaleSkills(root, this.usage, this.curator.archiveMs, now, this.ctx)
+      }
+    } catch (error) {
+      this.ctx.logger.warn(`skill-filesystem: curator pass failed: ${errorMessage(error)}`)
+    } finally {
+      this.curatorRunning = false
+    }
+  }
+
+  /** Catalog staleness annotation for one root, or undefined when the curator is off. */
+  private curatorAnnotation(root: SkillRoot): CuratorAnnotation | undefined {
+    if (!this.curator.enabled || root.trustedHost === true) return undefined
+    return { usage: this.usage, staleMs: this.curator.staleMs, source: root.source, now: Date.now() }
   }
 
   /**
@@ -396,7 +470,6 @@ class SkillWatchManager {
       const current = await resolveRootWatchMode(state.root.path, this.config.followSymlinks)
       // A child unlink can publish an empty catalog before root unlinkDir arrives.
       // Discovery therefore revalidates the retained handle independently.
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- watcher callbacks can mark unhealthy while the probe awaits
       if (!state.unhealthy && sameWatchMode(watcher.mode, current)) return
     }
     await this.replaceWatcher(state)
@@ -413,7 +486,6 @@ class SkillWatchManager {
       /* v8 ignore next -- The loop returns no handle only when teardown wins between awaited probes. */
       if (watcher === undefined) return
       /* v8 ignore start -- Post-open teardown is timing-dependent; the disposal race has an explicit integration test. */
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- teardown can race awaited watcher startup
       if (this.closing || state.owners.size === 0) {
         await this.closeWatcher(watcher)
         return
@@ -422,7 +494,6 @@ class SkillWatchManager {
       state.watcher = watcher
       state.unhealthy = false
     } catch (error) {
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- teardown can race awaited watcher startup
       if (!this.closing) {
         state.unhealthy = true
         this.ctx.logger.warn(`skill-filesystem: failed to watch ${state.root.path}: ${errorMessage(error)}`)
@@ -605,6 +676,27 @@ async function settleWatcherOpening(opening: Promise<void> | undefined): Promise
   }
 }
 
+function resolveCuratorConfig(config: Config): ResolvedCuratorConfig {
+  const staleDays = config.curatorStaleDays ?? 30
+  const archiveDays = config.curatorArchiveDays ?? 90
+  const minIntervalHours = config.curatorMinIntervalHours ?? 168
+  if (!Number.isFinite(staleDays) || staleDays < 1) {
+    throw new TypeError('skill-filesystem: curatorStaleDays must be a positive number')
+  }
+  if (!Number.isFinite(archiveDays) || archiveDays <= staleDays) {
+    throw new TypeError('skill-filesystem: curatorArchiveDays must be greater than curatorStaleDays')
+  }
+  if (!Number.isFinite(minIntervalHours) || minIntervalHours < 1) {
+    throw new TypeError('skill-filesystem: curatorMinIntervalHours must be a positive number')
+  }
+  return {
+    enabled: config.curator ?? true,
+    staleMs: staleDays * 86_400_000,
+    archiveMs: archiveDays * 86_400_000,
+    minIntervalMs: minIntervalHours * 3_600_000,
+  }
+}
+
 function resolveWatchConfig(config: Config): ResolvedWatchConfig {
   const stabilityThresholdMs = config.watchStabilityThresholdMs ?? DEFAULT_WATCH_STABILITY_THRESHOLD_MS
   const pollIntervalMs = config.watchPollIntervalMs ?? DEFAULT_WATCH_POLL_INTERVAL_MS
@@ -663,6 +755,7 @@ function isRelevantWatchEvent(
   const segments = containedSegments(root.path, path)
   if (segments === undefined) return false
   if (segments.length === 0) return event === 'addDir' || event === 'unlinkDir'
+  if (segments[0] === '.archive') return false
   if (root.skipSystem === true && segments[0] === '.system') return false
   if (segments.length === 1) {
     if (event === 'addDir' || event === 'unlinkDir') return true
@@ -677,6 +770,7 @@ function isRelevantWatchEvent(
 function isPotentialSkillPath(root: SkillRoot, path: string): boolean {
   const segments = containedSegments(root.path, path)
   if (segments === undefined || segments.length === 0 || segments.length > 2) return false
+  if (segments[0] === '.archive') return false
   if (root.skipSystem === true && segments[0] === '.system') return false
   return segments.length === 1
     ? segments[0]?.endsWith('.md') === true
@@ -716,11 +810,44 @@ function hasErrorCode(error: unknown, code: string): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === code
 }
 
-async function discoverRoot(root: SkillRoot, ctx: Context, provider: string): Promise<SkillCandidate[]> {
+/** Inputs for the curator's catalog staleness annotation on one discovery pass. */
+interface CuratorAnnotation {
+  readonly usage: SkillUsageStore
+  readonly staleMs: number
+  readonly source: SkillSource
+  readonly now: number
+}
+
+/** Provenance values the curator manages; anything else (user-authored) is never touched. */
+const CURATED_CREATED_BY = new Set(['agent', 'distiller'])
+
+/**
+ * Staleness marker appended to the catalog description of an agent-created
+ * skill past its stale window. Pinned skills (`metadata.pinned: true`) and
+ * user-authored skills are never annotated or archived.
+ */
+function staleSuffix(parsed: ParsedSkill, annotation: CuratorAnnotation): string {
+  const metadata = parsed.metadata
+  if (metadata === undefined) return ''
+  const createdBy = metadata['createdBy']
+  if (typeof createdBy !== 'string' || !CURATED_CREATED_BY.has(createdBy)) return ''
+  if (metadata['pinned'] === true) return ''
+  const key = skillUsageKey(annotation.source, parsed.name)
+  const entry = annotation.usage.get(key)
+  const createdAtRaw = metadata['createdAt']
+  const createdAt = typeof createdAtRaw === 'string' ? Date.parse(createdAtRaw) : Number.NaN
+  const lastActivity = entry?.lastActivityAt ?? (Number.isNaN(createdAt) ? annotation.now : createdAt)
+  if (annotation.now - lastActivity < annotation.staleMs) return ''
+  const days = Math.floor((annotation.now - lastActivity) / 86_400_000)
+  return ` [stale: unused for ${days}d — patch it with skill_update or let the curator archive it]`
+}
+
+async function discoverRoot(root: SkillRoot, ctx: Context, provider: string, annotation?: CuratorAnnotation): Promise<SkillCandidate[]> {
   const skills: SkillCandidate[] = []
   const entries = await listSkillRootEntries(root, ctx)
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (root.skipSystem && entry.name === '.system') continue
+    if (entry.name === '.archive') continue
     const locator = entry.type === 'directory'
       ? { path: join(entry.path, 'SKILL.md'), directory: entry.path }
       : entry.type === 'file' && entry.name.endsWith('.md')
@@ -731,7 +858,7 @@ async function discoverRoot(root: SkillRoot, ctx: Context, provider: string): Pr
     if (parsed === undefined) continue
     skills.push({
       name: parsed.name,
-      description: parsed.description,
+      description: parsed.description + (annotation === undefined ? '' : staleSuffix(parsed, annotation)),
       ...parsed.whenToUse !== undefined ? { whenToUse: parsed.whenToUse } : {},
       invocation: parsed.invocation,
       provider,
@@ -744,6 +871,67 @@ async function discoverRoot(root: SkillRoot, ctx: Context, provider: string): Pr
     })
   }
   return skills
+}
+
+/**
+ * Move agent-created skills past the archive window into `<root>/.archive/`.
+ * Archived skills are never deleted and can be restored by moving the
+ * directory back. Name collisions in the archive gain a `-2`, `-3`, … suffix.
+ */
+async function archiveStaleSkills(
+  root: SkillRoot,
+  usage: SkillUsageStore,
+  archiveMs: number,
+  now: number,
+  ctx: Context,
+): Promise<void> {
+  let entries
+  try {
+    entries = await readdir(root.path, { withFileTypes: true, encoding: 'utf8' })
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue
+    const skillPath = join(root.path, entry.name, 'SKILL.md')
+    const parsed = await parseSkillFile(skillPath, ctx, undefined, root.trustedHost === true)
+    if (parsed === undefined) continue
+    const metadata = parsed.metadata
+    if (metadata === undefined) continue
+    const createdBy = metadata['createdBy']
+    if (typeof createdBy !== 'string' || !CURATED_CREATED_BY.has(createdBy)) continue
+    if (metadata['pinned'] === true) continue
+    const key = skillUsageKey(root.source, parsed.name)
+    const record = usage.get(key)
+    const createdAtRaw = metadata['createdAt']
+    const createdAt = typeof createdAtRaw === 'string' ? Date.parse(createdAtRaw) : Number.NaN
+    let lastActivity = record?.lastActivityAt ?? (Number.isNaN(createdAt) ? undefined : createdAt)
+    if (lastActivity === undefined) {
+      try {
+        lastActivity = (await stat(join(root.path, entry.name))).mtimeMs
+      } catch {
+        continue
+      }
+    }
+    if (now - lastActivity < archiveMs) continue
+    const archiveRoot = join(root.path, '.archive')
+    let target = join(archiveRoot, entry.name)
+    for (let suffix = 2; ; suffix += 1) {
+      try {
+        await access(target)
+        target = join(archiveRoot, `${entry.name}-${suffix}`)
+      } catch {
+        break
+      }
+    }
+    try {
+      await mkdir(archiveRoot, { recursive: true })
+      await rename(join(root.path, entry.name), target)
+      ctx.logger.info(`skill-filesystem: curator archived stale skill "${parsed.name}" to ${target}`)
+    } catch (error) {
+      ctx.logger.warn(`skill-filesystem: curator failed to archive "${parsed.name}": ${errorMessage(error)}`)
+    }
+  }
 }
 
 async function listSkillRootEntries(root: SkillRoot, ctx: Context): Promise<SkillRootEntry[]> {
@@ -937,7 +1125,9 @@ function findClosingFrontmatter(raw: string, start: number): { start: number; bo
 async function findProjectRoot(cwd: string, fs: FileSystem | undefined): Promise<string> {
   let current = cwd
   while (true) {
-    if (await pathExists(join(current, '.git'), fs)) {
+    // A dotfiles repository in the user's home must not make every
+    // non-git project resolve to the home directory.
+    if (current !== homedir() && await pathExists(join(current, '.git'), fs)) {
       return current
     }
     const parent = dirname(current)

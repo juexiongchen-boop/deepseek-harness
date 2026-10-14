@@ -107,6 +107,29 @@ describe('ThemeRuntime', () => {
     expect(theme.getTheme().preference).toBe('dark')
   })
 
+  it('resolves a durable default skin to the registered fallback skin', () => {
+    const { theme } = make()
+    // Fallback unregistered: the stock look still applies.
+    expect(theme.getTheme().skin).toBe('default')
+    theme.registerSkin({ id: 'pixterm', label: { zh: '像素终端', en: 'Pixel Terminal' } })
+    expect(theme.getTheme().skin).toBe('pixterm')
+    // A concrete persisted skin is untouched by the fallback.
+    theme.registerSkin({ id: 'sepia', label: { zh: '棕褐', en: 'Sepia' } })
+    theme.setSkin('sepia')
+    expect(theme.getTheme().skin).toBe('sepia')
+    // Resetting to default re-adopts the fallback skin.
+    theme.setSkin('default')
+    expect(theme.getTheme().skin).toBe('pixterm')
+  })
+
+  it('adopts an unregistered persisted skin as the fallback skin', () => {
+    const { theme, host } = make()
+    theme.registerSkin({ id: 'pixterm', label: { zh: '像素终端', en: 'Pixel Terminal' } })
+    host.publish({ status: 'ready', value: { preference: 'system', skin: 'gone' }, revision: 1, writable: true })
+    expect(theme.getTheme().skin).toBe('pixterm')
+    expect(host.set).not.toHaveBeenCalled()
+  })
+
   it('throws on unknown setTheme ids, duplicate registration, and the system id', () => {
     const { theme } = make()
     expect(() => { theme.setTheme('sepia') }).toThrow('not registered')

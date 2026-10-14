@@ -770,7 +770,6 @@ describe('SkillRegistry registry', () => {
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
     const disposeThrowing = ctx.on('skills/change', () => { throw new Error('observer threw') })
-    // oxlint-disable-next-line typescript/no-misused-promises -- deliberate rejection proves notification containment
     const disposeRejecting = ctx.on('skills/change', () => Promise.reject(new Error('observer rejected')))
     let observed = 0
     const disposeObserver = ctx.on('skills/change', () => { observed += 1 })
@@ -936,7 +935,6 @@ describe('SkillRegistry registry', () => {
       name: 'hostile-failure',
       list() {
         // Deliberately violate the provider contract to prove containment is total.
-        // oxlint-disable-next-line typescript/prefer-promise-reject-errors
         return Promise.reject(hostileFailure)
       },
       async get() {
@@ -1128,7 +1126,7 @@ describe('SkillRegistry scoped layers', () => {
         return { ...candidate, content: (candidate.locator as { content: string }).content }
       },
     }
-    scopedSkills(preset.ctx).registerProvider(() => presetProvider)
+    scopedSkills(preset.ctx).registerProvider(() => presetProvider, preset.ctx)
 
     expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['global-skill'])
     const scoped = await ctx.skills.list({ scope: scopeOf(preset.ctx) })
@@ -1159,7 +1157,7 @@ describe('SkillRegistry scoped layers', () => {
       async get(candidate: SkillCandidate) {
         return { ...candidate, content: (candidate.locator as { content: string }).content }
       },
-    }))
+    }), preset.ctx)
 
     const scoped = await ctx.skills.list({ scope: scopeOf(preset.ctx) })
     expect(scoped).toHaveLength(1)
@@ -1180,7 +1178,7 @@ describe('SkillRegistry scoped layers', () => {
         description: `Skill ${label}`,
         source: 'preset',
         content: `Body ${label}.`,
-      })
+      }, scope.ctx)
     }
     const agentKey = {}
     const binding = bindScopeParent(agentKey, scopeOf(presetA.ctx) as object)
@@ -1199,9 +1197,9 @@ describe('SkillRegistry scoped layers', () => {
     registerProvider(ctx, new MemoryProvider([]))
     const presetA = createScope(ctx, { preset: 'a' })
     const presetB = createScope(ctx, { preset: 'b' })
-    scopedSkills(presetA.ctx).registerProvider(() => new MemoryProvider([memorySkill('a-only', 'A', 100)]))
-    scopedSkills(presetB.ctx).registerProvider(() => new MemoryProvider([memorySkill('b-only', 'B', 100)]))
-    expect(() => scopedSkills(presetA.ctx).registerProvider(() => new MemoryProvider([])))
+    scopedSkills(presetA.ctx).registerProvider(() => new MemoryProvider([memorySkill('a-only', 'A', 100)]), presetA.ctx)
+    scopedSkills(presetB.ctx).registerProvider(() => new MemoryProvider([memorySkill('b-only', 'B', 100)]), presetB.ctx)
+    expect(() => scopedSkills(presetA.ctx).registerProvider(() => new MemoryProvider([]), presetA.ctx))
       .toThrow('a skill provider named "memory" is already registered in this scope')
     expect((await ctx.skills.list({ scope: scopeOf(presetA.ctx) })).map(skill => skill.name)).toEqual(['a-only'])
     expect((await ctx.skills.list({ scope: scopeOf(presetB.ctx) })).map(skill => skill.name)).toEqual(['b-only'])
@@ -1221,9 +1219,9 @@ describe('SkillRegistry scoped layers', () => {
       description: 'Preset runtime',
       source: 'preset',
       content: 'Preset body.',
-    })
+    }, preset.ctx)
     expect(warn).not.toHaveBeenCalled()
-    scopedSkills(preset.ctx).register({ name: 'told-twice', description: 'Ignored', source: 'preset', content: 'Ignored.' })
+    scopedSkills(preset.ctx).register({ name: 'told-twice', description: 'Ignored', source: 'preset', content: 'Ignored.' }, preset.ctx)
     expect(warn).toHaveBeenCalledWith('runtime skill "told-twice" ignored because it is already registered')
     expect((await ctx.skills.get('told-twice', { scope: scopeOf(preset.ctx) }))?.content).toBe('Preset body.')
     expect((await ctx.skills.get('told-twice'))?.content).toBe('Global body.')
@@ -1239,7 +1237,7 @@ describe('SkillRegistry scoped layers', () => {
     ctx.on('skills/change', changes)
     const preset = createScope(ctx, { preset: 'hmr' })
     const provider = new MemoryProvider([memorySkill('scoped-skill', 'Scoped', 100)])
-    scopedSkills(preset.ctx).registerProvider(() => provider)
+    scopedSkills(preset.ctx).registerProvider(() => provider, preset.ctx)
     expect((await ctx.skills.list({ scope: scopeOf(preset.ctx) })).map(skill => skill.name)).toEqual(['scoped-skill'])
     const notified = changes.mock.calls.length
     await preset.dispose()
@@ -1256,7 +1254,7 @@ describe('SkillRegistry scoped layers', () => {
     const dispose = scopedSkills(preset.ctx).registerProvider((given) => {
       control = given
       return provider
-    })
+    }, preset.ctx)
     const scope = scopeOf(preset.ctx)
     expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['watched'])
     provider.replace([memorySkill('replaced', 'Replaced', 100)])

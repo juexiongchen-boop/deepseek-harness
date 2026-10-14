@@ -393,6 +393,12 @@
         thresholds: [3, 5, 8]
         argumentsPreviewChars: 500
 
+    # Point-of-action reminders for pitfalls already distilled into the global
+    # error whiteboard's lessons table (~/.dsh/errors.db). Advisory only: never
+    # vetoes, never rewrites, warns at most once per rule per conversation.
+    - id: error-lessons-guard
+      name: '@deepseek-ai/dsh-error-lessons-guard'
+
     # Every mode enables the stable model-facing web_search tool. DeepSeek search
     # resolves the same DEEPSEEK_API_KEY credential the Models page manages for
     # chat, at each search; its Messages endpoint is separate from the

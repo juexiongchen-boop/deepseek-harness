@@ -195,6 +195,7 @@
       "@deepseek-ai/dsh-client-test-runtime/invariant": ["./packages/test-support/client-runtime/src/invariant.ts"],
       "@deepseek-ai/dsh-client-ui-layout": ["./packages/client/ui-layout/src"],
       "@deepseek-ai/dsh-client-ui-sidebar": ["./packages/client/ui-sidebar/src"],
+      "@deepseek-ai/dsh-client-ui-todo": ["./packages/client/ui-todo/src"],
       "@deepseek-ai/dsh-client-ui-conversation": ["./packages/client/ui-conversation/src"],
       "@deepseek-ai/dsh-client-ui-tool": ["./packages/client/ui-tool/src"],
       "@deepseek-ai/dsh-client-ui-deliverables": ["./packages/client/ui-deliverables/src"],
@@ -212,6 +213,8 @@
       "@deepseek-ai/dsh-client-ui-jobs": ["./packages/client/ui-jobs/src"],
       "@deepseek-ai/dsh-client-ui-plan": ["./packages/client/ui-plan/src"],
       "@deepseek-ai/dsh-client-ui-user-questions": ["./packages/client/ui-user-questions/src"],
+      "@deepseek-ai/dsh-client-ui-usage-monitor": ["./packages/client/ui-usage-monitor/src"],
+      "@deepseek-ai/dsh-client-ui-git-history": ["./packages/client/ui-git-history/src"],
       "@deepseek-ai/dsh-client-ui-trajectory": ["./packages/client/ui-trajectory/src"],
       "@deepseek-ai/dsh-client-ui-workspace": ["./packages/client/ui-workspace/src"],
       "@deepseek-ai/dsh-client-ui-theme": ["./packages/client/ui-theme/src"],
@@ -221,6 +224,18 @@
       "@deepseek-ai/dsh-client-ui-settings-plugin-inventory": ["./packages/client/ui-settings-plugin-inventory/src"],
       "@deepseek-ai/dsh-client-locale": ["./packages/client/locale/src"],
       "@deepseek-ai/dsh-client-web": ["./packages/client/web/src"],
+      // Scope, skill, and memory packages need explicit src mappings: their
+      // registries exchange scope identities with callers, so a lib copy next
+      // to a src copy would mint two kScope symbols and silently break
+      // scoped-layer registration.
+      "@deepseek-ai/dsh-scope": ["./packages/core/scope/src"],
+      "@deepseek-ai/dsh-skill": ["./packages/skill/skill/src"],
+      "@deepseek-ai/dsh-tool-skill": ["./packages/skill/tool-skill/src"],
+      "@deepseek-ai/dsh-skill-filesystem": ["./packages/skill/skill-filesystem/src"],
+      "@deepseek-ai/dsh-skill-badge": ["./packages/skill/skill-badge/src"],
+      "@deepseek-ai/dsh-shared-context": ["./packages/context/shared-context/src"],
+      "@deepseek-ai/dsh-review-host": ["./packages/context/review-host/src"],
+      "@deepseek-ai/dsh-session-query": ["./packages/session-query/session-query/src"],
       // sdk/ folders are role-named without their npm-side sdk/jsonrpc prefixes,
       // so the generic wildcard cannot map these three package names.
       "@deepseek-ai/dsh-sdk-client": ["./packages/sdk/client/src"],
@@ -240,6 +255,7 @@
         "./packages/skill/*/src",
         "./packages/compaction/*/src",
         "./packages/context/*/src",
+        "./packages/media/*/src",
         "./packages/goal/*/src",
         "./packages/feedback/*/src",
         "./packages/schedule/*/src",

@@ -26,6 +26,8 @@ Remote 消费端投影同时包含 `.d.ts`、`.d.ts.map` 和 `.js`。`.d.ts` 只
 
 ## 组件和 Cordis 服务
 
+namespace contribution 的卸载使用模块内的 Symbol，使业务 endpoint `remove` 保持可调用。使用字符串键的卸载辅助方法会占用普通 CRUD 方法名，并使一个选中的 contribution 导致整个 API Remotes assembly 加载失败。直接删除冲突检查则会允许业务调用覆盖卸载操作。其他 namespace Service 成员冲突仍显式报错；这不意味着任意字符串都可以作为 Remote 名称。
+
 | 组件 | Cordis 服务 | 职责 |
 |---|---|---|
 | `@deepseek-ai/dsh-typert-protocol` | 只声明 `ctx.typert` 的最小协议 | `TypertRemoteService`、decorator、binding 回退、descriptor、lookup/Context 和 Remote map；不依赖 compiler、Zod、Connection 或 Browser |

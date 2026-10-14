@@ -16,13 +16,6 @@
   color: var(--dsw-alias-label-primary);
 }
 
-/* Sub-section title for the skin cube row, separated from the theme cubes. */
-.skinTitle {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--dsw-alias-border-l2);
-}
-
 .cubeRow {
   display: flex;
   align-items: stretch;

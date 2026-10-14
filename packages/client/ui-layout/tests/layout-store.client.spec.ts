@@ -10,6 +10,7 @@ import { createLayoutStore } from '@deepseek-ai/dsh-client-ui-layout/src/client/
 import {
   DETAILS_DEFAULT, DETAILS_MAX, DETAILS_MIN,
   SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN,
+  SIDEPANEL_DEFAULT, SIDEPANEL_MAX, SIDEPANEL_MIN,
 } from '@deepseek-ai/dsh-client-ui-layout/src/client/columns.ts'
 
 const PERSIST_KEY = 'dsh.layout.panels'
@@ -19,7 +20,7 @@ beforeEach(() => { localStorage.clear() })
 describe('createLayoutStore', () => {
   it('initializes the sidebar at its default width, details closed, wide viewport assumed', () => {
     const { store } = createLayoutStore().create()
-    expect(store.getSnapshot()).toEqual({ sidebar: SIDEBAR_DEFAULT, details: 0, narrow: false, narrowExpanded: false })
+    expect(store.getSnapshot()).toEqual({ sidebar: SIDEBAR_DEFAULT, details: 0, sidepanel: 0, narrow: false, narrowExpanded: false })
   })
 
   it('each create() is an independent instance (factory is not a singleton)', () => {
@@ -55,7 +56,7 @@ describe('createLayoutStore', () => {
     actions.setSidebar(400)
     actions.setNarrow(true)
     actions.toggleSidebar()
-    expect(store.getSnapshot()).toEqual({ sidebar: 400, details: 0, narrow: true, narrowExpanded: true })
+    expect(store.getSnapshot()).toEqual({ sidebar: 400, details: 0, sidepanel: 0, narrow: true, narrowExpanded: true })
     actions.toggleSidebar()
     expect(store.getSnapshot().narrowExpanded).toBe(false)
     expect(store.getSnapshot().sidebar).toBe(400)
@@ -85,6 +86,24 @@ describe('createLayoutStore', () => {
     expect(store.getSnapshot().details).toBe(0)
   })
 
+  it('sidepanel mirrors the details contract: default open, clamped drag, toggle and close', () => {
+    const { store, actions } = createLayoutStore().create()
+    actions.openSidepanel()
+    expect(store.getSnapshot().sidepanel).toBe(SIDEPANEL_DEFAULT)
+    actions.setSidepanel(1)
+    expect(store.getSnapshot().sidepanel).toBe(SIDEPANEL_MIN)
+    actions.setSidepanel(99999)
+    expect(store.getSnapshot().sidepanel).toBe(SIDEPANEL_MAX)
+    actions.openSidepanel() // preserves an open width
+    expect(store.getSnapshot().sidepanel).toBe(SIDEPANEL_MAX)
+    actions.toggleSidepanel()
+    expect(store.getSnapshot().sidepanel).toBe(0)
+    actions.toggleSidepanel()
+    expect(store.getSnapshot().sidepanel).toBe(SIDEPANEL_DEFAULT)
+    actions.closeSidepanel()
+    expect(store.getSnapshot().sidepanel).toBe(0)
+  })
+
   it('does not persist panel geometry', () => {
     const first = createLayoutStore().create()
     first.actions.setSidebar(400)
@@ -96,6 +115,7 @@ describe('createLayoutStore', () => {
     expect(second.store.getSnapshot()).toEqual({
       sidebar: SIDEBAR_DEFAULT,
       details: 0,
+      sidepanel: 0,
       narrow: false,
       narrowExpanded: false,
     })

@@ -1,14 +1,16 @@
 // Web e2e scenarios: the settings surface — the modal shell (trigger, nav,
-// section switching, both close paths), the Appearance preference row (the
-// real theme gesture — click 深色 and the whole cascade runs: ThemeRuntime preference -> Host settings
-// -> theme/change -> ui-layout's presenter -> body attribute -> alias token +
-// browser theme-color metadata)
-// the Language row and busy-state Enter preference (both Host-backed), plus
-// Permission as the persisted default for subsequently created sessions.
+// section switching, both close paths), the Style skin row (one cube per
+// registered skin; the Appearance light/dark cubes and the stock-look cube
+// are retired), the persisted dark preference's boot-time application
+// (Host settings -> boot script -> body attribute, seeded directly into the
+// settings document), the Language row and busy-state Enter preference (both
+// Host-backed), plus Permission as the persisted default for subsequently
+// created sessions.
 // Zero model calls: everything is pure client + persistence state on a blank
 // frame, so there is no fixture and a stray stream would fail loud on the
 // open llm seam.
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
@@ -58,11 +60,14 @@ describe('web e2e: settings modal and General preferences', () => {
     const dialog = page.getByRole('dialog', { name: '设置' })
     await dialog.waitFor({ timeout: 10_000 })
     expect(await trigger.getAttribute('aria-expanded')).toBe('true')
-    // General is active by default; Permission, Language and Appearance are functional.
+    // General is active by default; Permission, Language and the Style row are functional.
     expect(await dialog.getByRole('button', { name: '通用设置' }).getAttribute('aria-current')).toBe('true')
     await dialog.getByRole('button', { name: 'Workspace Write' }).waitFor({ timeout: 10_000 })
     await expect.poll(() => dialog.getByText('语言', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
-    await expect.poll(() => dialog.getByText('外观', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
+    await expect.poll(() => dialog.getByText('风格', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
+    // The retired surfaces stay gone: no Appearance row, no stock-look cube.
+    expect(await dialog.getByText('外观', { exact: true }).count()).toBe(0)
+    expect(await dialog.getByRole('button', { name: '默认', exact: true }).count()).toBe(0)
     const openDocument = dialog.getByRole('button', { name: '打开配置文件' })
     await openDocument.waitFor({ timeout: 10_000 })
     let openRequests = 0
@@ -180,66 +185,61 @@ describe('web e2e: settings modal and General preferences', () => {
 
   it('uses the persisted dark preference while plugins are still loading', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-boot-theme'))
-    await page.emulateMedia({ colorScheme: 'light' })
-    await page.getByRole('button', { name: '设置', exact: true }).click()
-    const initialDialog = page.getByRole('dialog', { name: '设置' })
-    const darkCube = initialDialog.getByRole('button', { name: '深色' })
-    await darkCube.click()
-    await expect.poll(() => darkCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
-    await expect.poll(async () => readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8'), { timeout: 5_000 })
-      .toMatch(/ui-theme:\n\s+preference: dark/)
-    await page.keyboard.press('Escape')
-
-    // Hold real plugin bundles so the shell-owned loading page remains observable.
-    const pluginPattern = '**/plugins/**'
-    let releaseBundles = (): void => {}
-    const bundlesReleased = new Promise<void>((resolve) => { releaseBundles = resolve })
-    await page.route(pluginPattern, async (route) => {
-      await bundlesReleased
-      await route.continue()
-    })
-
-    const warningStart = tripwire.warnings.length
-    let reload: ReturnType<Page['reload']> | undefined
+    // The preference cubes are retired, so the durable document is seeded
+    // directly — the same shape the Host wrote when the row existed.
+    const seededHome = await mkdtemp(join(tmpdir(), 'dsh-web-e2e-theme-home-'))
+    await writeFile(join(seededHome, 'settings.yaml'), 'ui-theme:\n  preference: dark\n')
+    const seeded = await launchWebScaffold({ harnessHome: seededHome })
+    const seededPage = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+    const seededTripwire = watchConsole(seededPage)
     try {
-      reload = page.reload({ waitUntil: 'domcontentloaded' })
-      const loading = page.getByText('Loading plugins…', { exact: true })
-      await loading.waitFor({ timeout: 10_000 })
-      const state = await loading.evaluate((element) => {
-        const boot = element.parentElement?.parentElement
-        if (boot === undefined || boot === null) throw new Error('loading hint is detached from the boot page')
-        return {
-          attr: document.body.hasAttribute('data-ds-dark-theme'),
-          background: getComputedStyle(boot).backgroundColor,
-          colorScheme: document.documentElement.style.colorScheme,
-        }
+      // An explicit dark preference beats even a light OS scheme.
+      await seededPage.emulateMedia({ colorScheme: 'light' })
+      // Hold real plugin bundles so the shell-owned loading page remains observable.
+      const pluginPattern = '**/plugins/**'
+      let releaseBundles = (): void => {}
+      const bundlesReleased = new Promise<void>((resolve) => { releaseBundles = resolve })
+      await seededPage.route(pluginPattern, async (route) => {
+        await bundlesReleased
+        await route.continue()
       })
-      expect(state).toEqual({
-        attr: true,
-        background: 'rgb(21, 21, 23)',
-        colorScheme: 'dark',
-      })
+      let loaded: ReturnType<Page['goto']> | undefined
+      try {
+        loaded = seededPage.goto(seeded.baseUrl, { waitUntil: 'domcontentloaded' })
+        const loading = seededPage.getByText('Loading plugins…', { exact: true })
+        await loading.waitFor({ timeout: 10_000 })
+        const state = await loading.evaluate((element) => {
+          const boot = element.parentElement?.parentElement
+          if (boot === undefined || boot === null) throw new Error('loading hint is detached from the boot page')
+          return {
+            attr: document.body.hasAttribute('data-ds-dark-theme'),
+            background: getComputedStyle(boot).backgroundColor,
+            colorScheme: document.documentElement.style.colorScheme,
+          }
+        })
+        expect(state).toEqual({
+          attr: true,
+          background: 'rgb(21, 21, 23)',
+          colorScheme: 'dark',
+        })
+      } finally {
+        releaseBundles()
+        await loaded
+        await seededPage.unroute(pluginPattern)
+      }
+      // The presenter keeps the seeded dark preference once the client tree activates.
+      await seededPage.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+      await expect.poll(() => seededPage.evaluate(() => document.body.hasAttribute('data-ds-dark-theme')), {
+        timeout: 5_000,
+      }).toBe(true)
+      expect(seededTripwire.pageErrors).toEqual([])
     } finally {
-      releaseBundles()
-      await reload
-      await page.unroute(pluginPattern)
+      await seededPage.close()
+      await seeded.close()
     }
-
-    await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
-    acknowledgeReloadConnectionLoss(tripwire, warningStart)
-    await page.getByRole('button', { name: '设置', exact: true }).click()
-    const restoredDialog = page.getByRole('dialog', { name: '设置' })
-    const systemCube = restoredDialog.getByRole('button', { name: '跟随系统' })
-    await systemCube.click()
-    await expect.poll(() => systemCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
-    await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme')), {
-      timeout: 5_000,
-    }).toBe(false)
-    await page.keyboard.press('Escape')
-    expect(tripwire.pageErrors).toEqual([])
   }, 90_000)
 
-  it('flips the theme through the Appearance cubes and persists across reload and a distinct port', async () => {
+  it('follows the OS scheme under the default system preference and keeps a seeded dark preference across reload and a distinct port', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-appearance'))
     interface ThemeState {
       attr: boolean
@@ -268,80 +268,72 @@ describe('web e2e: settings modal and General preferences', () => {
       expect(state.themeColor).toBe(state.background)
     }
     // Pin the OS scheme to light so the default `system` preference resolves
-    // light and the dark flip below is unambiguously the gesture's doing.
+    // light, then flip the OS scheme: the presenter cascade (media query ->
+    // theme/change -> body attribute -> alias token + browser theme-color
+    // metadata) follows without any settings-row gesture.
     await page.emulateMedia({ colorScheme: 'light' })
     const light = await readState()
     expect(light.attr).toBe(false)
     expectThemeColorSynchronized(light)
-
-    await page.getByRole('button', { name: '设置', exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: '设置' })
-    await dialog.waitFor({ timeout: 10_000 })
-    const darkCube = dialog.getByRole('button', { name: '深色' })
-    expect(await darkCube.getAttribute('aria-pressed')).toBe('false')
-    await darkCube.click()
-    // The full cascade: pressed state, Host-backed preference, body attribute,
-    // alias token flip — all from one real user gesture.
-    await expect.poll(() => darkCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect.poll(async () => (await readState()).attr, { timeout: 5_000 }).toBe(true)
     const dark = await readState()
-    expect(dark.attr).toBe(true)
     expect(dark.legacy).toBeNull()
     expect(dark.token).not.toBe(light.token)
     expectThemeColorSynchronized(dark)
-    await expect.poll(async () => readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8'), { timeout: 5_000 })
-      .toMatch(/ui-theme:\n\s+preference: dark/)
-    await page.keyboard.press('Escape')
-
-    // Reload: the preference survives the background Host read + presenter update.
-    const warningStart = tripwire.warnings.length
-    await page.reload({ waitUntil: 'load' })
-    await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
-    acknowledgeReloadConnectionLoss(tripwire, warningStart)
     await page.emulateMedia({ colorScheme: 'light' })
-    await expect.poll(async () => (await readState()).attr, { timeout: 5_000 }).toBe(true)
-    const reloaded = await readState()
-    expect(reloaded.legacy).toBeNull()
-    expectThemeColorSynchronized(reloaded)
+    await expect.poll(async () => (await readState()).attr, { timeout: 5_000 }).toBe(false)
 
-    // A second live Host binds another ephemeral port but shares the same
-    // user-settings home. Its fresh origin has no theme localStorage and still
-    // converges to dark before the settings dialog opens.
-    const second = await launchWebScaffold({ harnessHome: scaffold.harnessHome })
-    const secondPage = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
-    const secondTripwire = watchConsole(secondPage)
+    // A seeded dark preference applies on load, survives a reload, and
+    // converges on a second live Host sharing the same user-settings home.
+    const seededHome = await mkdtemp(join(tmpdir(), 'dsh-web-e2e-theme-home-'))
+    await writeFile(join(seededHome, 'settings.yaml'), 'ui-theme:\n  preference: dark\n')
+    const seeded = await launchWebScaffold({ harnessHome: seededHome })
+    const seededPage = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+    const seededTripwire = watchConsole(seededPage)
     try {
-      expect(second.baseUrl).not.toBe(scaffold.baseUrl)
-      await secondPage.emulateMedia({ colorScheme: 'light' })
-      await secondPage.goto(second.baseUrl, { waitUntil: 'load' })
-      await secondPage.waitForSelector('[class*="frame"]', { timeout: 30_000 })
-      await expect.poll(async () => (await readState(secondPage)).attr, { timeout: 5_000 }).toBe(true)
-      const secondState = await readState(secondPage)
-      expect(secondState.legacy).toBeNull()
-      expectThemeColorSynchronized(secondState)
-      expect(secondTripwire.pageErrors).toEqual([])
-      expect(secondTripwire.warnings).toEqual([])
-    } finally {
-      await secondPage.close()
-      await second.close()
-    }
+      await seededPage.emulateMedia({ colorScheme: 'light' })
+      await seededPage.goto(seeded.baseUrl, { waitUntil: 'load' })
+      await seededPage.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+      await expect.poll(async () => (await readState(seededPage)).attr, { timeout: 5_000 }).toBe(true)
+      expectThemeColorSynchronized(await readState(seededPage))
 
-    // `system` follows the emulated OS scheme (dark stays dark, light clears).
-    await page.getByRole('button', { name: '设置', exact: true }).click()
-    const systemCube = page.getByRole('dialog', { name: '设置' }).getByRole('button', { name: '跟随系统' })
-    await systemCube.click()
-    await expect.poll(() => systemCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
-    await expect.poll(async () => (await readState()).attr, { timeout: 5_000 }).toBe(false)
-    expectThemeColorSynchronized(await readState())
-    await page.emulateMedia({ colorScheme: 'dark' })
-    await expect.poll(async () => (await readState()).attr, { timeout: 5_000 }).toBe(true)
-    expectThemeColorSynchronized(await readState())
-    // Restore for the specs that follow: light preference beats the emulated
-    // dark OS scheme, leaving the shared page in the light default.
-    await page.getByRole('dialog', { name: '设置' }).getByRole('button', { name: '浅色' }).click()
-    await expect.poll(async () => (await readState()).attr, { timeout: 5_000 }).toBe(false)
-    expectThemeColorSynchronized(await readState())
-    await page.keyboard.press('Escape')
-    expect(tripwire.pageErrors).toEqual([])
+      const warningStart = seededTripwire.warnings.length
+      await seededPage.reload({ waitUntil: 'load' })
+      await seededPage.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+      acknowledgeReloadConnectionLoss(seededTripwire, warningStart)
+      await seededPage.emulateMedia({ colorScheme: 'light' })
+      await expect.poll(async () => (await readState(seededPage)).attr, { timeout: 5_000 }).toBe(true)
+      const reloaded = await readState(seededPage)
+      expect(reloaded.legacy).toBeNull()
+      expectThemeColorSynchronized(reloaded)
+
+      // A second live Host binds another ephemeral port but shares the same
+      // user-settings home. Its fresh origin has no theme localStorage and
+      // still converges to dark.
+      const second = await launchWebScaffold({ harnessHome: seededHome })
+      const secondPage = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+      const secondTripwire = watchConsole(secondPage)
+      try {
+        expect(second.baseUrl).not.toBe(seeded.baseUrl)
+        await secondPage.emulateMedia({ colorScheme: 'light' })
+        await secondPage.goto(second.baseUrl, { waitUntil: 'load' })
+        await secondPage.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+        await expect.poll(async () => (await readState(secondPage)).attr, { timeout: 5_000 }).toBe(true)
+        const secondState = await readState(secondPage)
+        expect(secondState.legacy).toBeNull()
+        expectThemeColorSynchronized(secondState)
+        expect(secondTripwire.pageErrors).toEqual([])
+        expect(secondTripwire.warnings).toEqual([])
+      } finally {
+        await secondPage.close()
+        await second.close()
+      }
+      expect(seededTripwire.pageErrors).toEqual([])
+    } finally {
+      await seededPage.close()
+      await seeded.close()
+    }
   }, 90_000)
 
   it('persists the busy-state Enter behavior across reload and a distinct port', async () => {
@@ -404,12 +396,12 @@ describe('web e2e: settings modal and General preferences', () => {
     await selector.click()
     await page.getByRole('menuitem', { name: 'English' }).click()
     // The settings-owned copy re-registers localized: dialog title, nav,
-    // Appearance labels. (Only the settings namespaces are localized —
+    // the Style row label. (Only the settings namespaces are localized —
     // the rest of the app's copy is intentionally out of this row's scope.)
     const enDialog = page.getByRole('dialog', { name: 'Settings' })
     await enDialog.waitFor({ timeout: 10_000 })
     expect(await enDialog.getByRole('button', { name: 'General' }).getAttribute('aria-current')).toBe('true')
-    await expect.poll(() => enDialog.getByText('Appearance', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
+    await expect.poll(() => enDialog.getByText('Style', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
     expect(await page.evaluate(() => localStorage.getItem('dsh.locale'))).toBeNull()
     await expect.poll(async () => readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8'), { timeout: 5_000 })
       .toMatch(/locale:\n\s+preference: en/)

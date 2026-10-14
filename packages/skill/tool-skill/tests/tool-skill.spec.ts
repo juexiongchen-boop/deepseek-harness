@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
@@ -32,7 +32,11 @@ async function setup(home: string, config: toolSkill.Config = {}): Promise<Conte
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SkillRegistry)
   await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
-  await ctx.plugin(toolSkill, config)
+  // Keep the usage store hermetic: without an explicit dshHome the plugin
+  // would resolve the real harness home and tests would write telemetry there.
+  const pluginConfig: Record<string, unknown> = { dshHome: join(home, '.dsh') }
+  Object.assign(pluginConfig, config)
+  await ctx.plugin(toolSkill, pluginConfig as toolSkill.Config)
   return ctx
 }
 
@@ -168,7 +172,7 @@ describe('dsh-tool-skill', () => {
     ctx.skills.register({ name: 'lifecycle-skill', description: 'Lifecycle', source: 'runtime', content: 'body' })
 
     const fiber = await ctx.plugin(toolSkill)
-    expect(ctx.tools.schemas().map(tool => tool.name)).toEqual(['skill'])
+    expect(ctx.tools.schemas().map(tool => tool.name)).toEqual(['skill', 'skill_create', 'skill_update'])
     expect(await composePrefix(ctx, '/workspace')).toHaveLength(1)
     expect(ctx.tools.get('skill')?.presentCall?.({ name: 'project-skill' })).toEqual({
       card: 'generic',
@@ -181,7 +185,7 @@ describe('dsh-tool-skill', () => {
     expect(await composePrefix(ctx, '/workspace')).toEqual([])
 
     toolSkill.apply(ctx)
-    expect(ctx.tools.schemas().map(tool => tool.name)).toEqual(['skill'])
+    expect(ctx.tools.schemas().map(tool => tool.name)).toEqual(['skill', 'skill_create', 'skill_update'])
   })
 
   it('forwards the step abort signal to skill discovery', async () => {
@@ -286,7 +290,7 @@ describe('dsh-tool-skill', () => {
             '- `z-skill`: Long description Long description Long descript...',
             '</available_skills>',
             '',
-            "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
+            "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. When in doubt, load: loading a skill is cheap, missing an applicable one is expensive — prefer loading any skill whose description plausibly relates to the task. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
             'A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.',
             '</system-reminder>',
           ].join('\n'),
@@ -651,7 +655,7 @@ describe('dsh-tool-skill', () => {
       description: 'Visible to the scoped agent alone',
       source: 'preset',
       content: 'Preset-only body.',
-    })
+    }, scope.ctx)
 
     expect(JSON.stringify(await composePrefixForAgent(ctx, agent))).toContain('preset-only-skill')
     expect(JSON.stringify(await composePrefix(ctx, '/workspace/other'))).not.toContain('preset-only-skill')
@@ -1081,5 +1085,123 @@ describe('user-explicit invocation injection', () => {
       .filter(message => (message.source as { kind?: string }).kind === 'skill-invocation')
       .map(message => (message.source as { name: string }).name)
     expect(invoked).toEqual(['shared-skill'])
+  })
+
+  it('creates a project-scope skill bundle and refuses duplicates', async () => {
+    const home = await tempDir('tool-skill-create')
+    const project = join(home, 'project')
+    await mkdir(join(project, '.git'), { recursive: true })
+    const ctx = await setup(home, { dshHome: join(home, '.dsh') })
+    const agent = agentForCwd(project)
+
+    const created = await ctx.tools.execute({
+      signal: testToolSignal,
+      callId: CallId('create-1'),
+      name: 'skill_create',
+      arguments: {
+        name: 'wiki-ingest',
+        description: 'Ingest a raw source into the wiki',
+        content: 'Read the source, update the source page, then update related concept pages.',
+      },
+      agent,
+    })
+    expect(created.isError).toBe(false)
+    const createdValue = created.value as { path: string; scope: string }
+    expect(createdValue.scope).toBe('project')
+    expect(createdValue.path).toBe(join(project, '.dsh', 'skills', 'wiki-ingest', 'SKILL.md'))
+    const written = await readFile(createdValue.path, 'utf8')
+    expect(written).toContain('name: wiki-ingest')
+    expect(written).toContain('createdBy: agent')
+
+    const duplicate = await ctx.tools.execute({
+      signal: testToolSignal,
+      callId: CallId('create-2'),
+      name: 'skill_create',
+      arguments: { name: 'wiki-ingest', description: 'dup', content: 'x'.repeat(60) },
+      agent,
+    })
+    expect(duplicate.isError).toBe(true)
+
+    const invalid = await ctx.tools.execute({
+      signal: testToolSignal,
+      callId: CallId('create-3'),
+      name: 'skill_create',
+      arguments: { name: 'Bad_Name', description: 'bad', content: 'x'.repeat(60) },
+      agent,
+    })
+    expect(invalid.isError).toBe(true)
+  })
+
+  it('creates a user-scope skill under the configured harness home', async () => {
+    const home = await tempDir('tool-skill-create-user')
+    const ctx = await setup(home, { dshHome: join(home, '.dsh') })
+    const created = await ctx.tools.execute({
+      signal: testToolSignal,
+      callId: CallId('create-user'),
+      name: 'skill_create',
+      arguments: {
+        name: 'global-habit',
+        description: 'A user-scope skill',
+        content: 'A reusable procedure that applies to every workspace of this user.',
+        scope: 'user',
+      },
+      agent: agentForCwd(join(home, 'anywhere')),
+    })
+    expect(created.isError).toBe(false)
+    const value = created.value as { path: string; scope: string }
+    expect(value.scope).toBe('user')
+    expect(value.path).toBe(join(home, '.dsh', 'skills', 'global-habit', 'SKILL.md'))
+  })
+
+  it('updates the loaded skill file in place and preserves provenance metadata', async () => {
+    const home = await tempDir('tool-skill-update')
+    const root = join(home, '.dsh/skills')
+    await writeSkill(root, 'patch-me', 'Old description', 'Old body that is long enough to be a skill body.')
+    const ctx = await setup(home, { dshHome: join(home, '.dsh') })
+    const agent = agentForCwd(home)
+
+    const updated = await ctx.tools.execute({
+      signal: testToolSignal,
+      callId: CallId('update-1'),
+      name: 'skill_update',
+      arguments: { name: 'patch-me', content: 'New body with the corrected procedure steps.' },
+      agent,
+    })
+    expect(updated.isError).toBe(false)
+    const written = await readFile(join(root, 'patch-me', 'SKILL.md'), 'utf8')
+    expect(written).toContain('New body with the corrected procedure steps.')
+    expect(written).toContain('Old description')
+    expect(written).toContain('updatedAt')
+
+    const missing = await ctx.tools.execute({
+      signal: testToolSignal,
+      callId: CallId('update-2'),
+      name: 'skill_update',
+      arguments: { name: 'not-there', content: 'x'.repeat(60) },
+      agent,
+    })
+    expect(missing.isError).toBe(true)
+  })
+
+  it('records skill loads into the usage store', async () => {
+    const home = await tempDir('tool-skill-usage')
+    const root = join(home, '.dsh/skills')
+    await writeSkill(root, 'usage-skill', 'Usage tracked skill', 'Body of the usage tracked skill.')
+    const ctx = await setup(home, { dshHome: join(home, '.dsh') })
+    // An agent cwd outside the home tree keeps the skill on the user-dsh root.
+    const agent = agentForCwd(join(home, 'elsewhere'))
+
+    const loaded = await ctx.tools.execute({
+      signal: testToolSignal,
+      callId: CallId('load-usage'),
+      name: 'skill',
+      arguments: { name: 'usage-skill' },
+      agent,
+    })
+    expect(loaded.isError).toBe(false)
+    const usage = JSON.parse(await readFile(join(home, '.dsh', 'skills-usage.json'), 'utf8')) as {
+      entries: Record<string, { loads: number; lastActivityAt: number }>
+    }
+    expect(usage.entries['user-dsh:usage-skill']?.loads).toBe(1)
   })
 })

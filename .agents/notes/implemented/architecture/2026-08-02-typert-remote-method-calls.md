@@ -26,6 +26,8 @@ The Remote consumer projection contains `.d.ts`, `.d.ts.map`, and `.js` files. T
 
 ## Components and Cordis services
 
+Namespace contribution teardown uses a module-local Symbol so the business endpoint `remove` remains callable. A string-keyed teardown helper would reserve an ordinary CRUD method name and make a selected contribution fail the entire API Remotes assembly. Removing the collision check would instead allow business calls to overwrite teardown. Other namespace Service member collisions still fail explicitly; this does not make every string a valid Remote name.
+
 | Component | Cordis service | Responsibility |
 |---|---|---|
 | `@deepseek-ai/dsh-typert-protocol` | Declares only the minimal `ctx.typert` protocol | `TypertRemoteService`, decorators, binding fallback, descriptors, lookup/Context, and the Remote map; no dependency on the compiler, Zod, Connection, or Browser |

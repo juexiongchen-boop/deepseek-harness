@@ -1,0 +1,52 @@
+/* Transparent diagram wrapper: no card background, so the diagram's colored
+   nodes sit directly on the chat surface. Node fills carry their own light
+   background + dark text contrast, so readability is preserved. */
+.wrap {
+  background: transparent;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 8px 0;
+  overflow-x: auto;
+  line-height: 0;
+}
+
+.wrap svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.loading {
+  height: 64px;
+  border-radius: 10px;
+  margin: 8px 0;
+  background: linear-gradient(100deg, rgba(255,255,255,0.06) 40%, rgba(255,255,255,0.14) 50%, rgba(255,255,255,0.06) 60%);
+  background-size: 200% 100%;
+  animation: mermaidShimmer 1.4s linear infinite;
+}
+
+@keyframes mermaidShimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -80% 0; }
+}
+
+.fallback {
+  border: 1px solid rgba(224, 108, 117, 0.5);
+  border-radius: 10px;
+  margin: 8px 0;
+  overflow: hidden;
+}
+
+.fallbackBadge {
+  font-size: 12px;
+  padding: 4px 12px;
+  color: #e06c75;
+  background: rgba(224, 108, 117, 0.12);
+}
+
+.fallbackCode {
+  margin: 0;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  color: inherit;
+}

@@ -71,6 +71,20 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      */
     'details': { kind: 'single'; scope: 'session'; owner: DetailsOwnerProps }
     /**
+     * The right sidepanel column, at the frame's far right edge, shown when
+     * the layout opens it. UNOWNED by any shipped feature: this is the seat
+     * for plugins that need a persistent side surface beside the
+     * conversation (knowledge graph, preview panes, inspectors) rather than
+     * a floating overlay. Single occupant — registering here replaces the
+     * current sidepanel outright. Absent an occupant the column renders
+     * nothing and stays closed.
+     *
+     * The occupant receives the frame's live column width (0 while closed:
+     * the subtree stays mounted at zero width, so the component must render
+     * inert at narrow widths), and `ctx.layout` owns open/close transitions.
+     */
+    'shell.sidepanel': { kind: 'single'; scope: 'root'; owner: SidepanelOwnerProps }
+    /**
      * Frame-wide floating layer, above every column and outside their scroll
      * containers. Deliberately generic and unowned by any feature: a badge, a
      * toast stack or a status pill all belong here, and entries order among
@@ -104,6 +118,12 @@ export interface ConvOwnerProps {}
 /** Details owner share: empty — sessionId arrives as a framework-standard prop. */
 export interface DetailsOwnerProps {}
 
+/** Sidepanel owner share: live column width from the frame's concession solve. */
+export interface SidepanelOwnerProps {
+  /** Rendered column width in px (0 while closed; the subtree stays mounted). */
+  width: number
+}
+
 /** Required services (cordis fiber inject — the loader passes all module exports as an object plugin). */
 export const inject = ['slots', 'theme']
 
@@ -123,6 +143,7 @@ export function apply(ctx: ClientContext): void {
         'sidebar': { kind: 'single', scope: 'root' },
         'conversation': { kind: 'single', scope: 'session-maybe' },
         'details': { kind: 'single', scope: 'session' },
+        'shell.sidepanel': { kind: 'single', scope: 'root' },
         'shell.overlay': { kind: 'list', scope: 'root' },
       },
       // Exclusive store: the factory itself — the framework instantiates per

@@ -14,8 +14,16 @@ export type { ScopeLayer } from './store.ts'
 /** An opaque, identity-compared scope key. */
 export type ScopeKey = object
 
-/** Context tag written by {@link createScope}. */
-const kScope = Symbol('dsh.scope')
+/**
+ * Context tag written by {@link createScope}.
+ *
+ * A global-registry symbol rather than a module-local one: the same package
+ * can be loaded more than once in one process (nested node_modules links,
+ * bundler splits), and a module-local `Symbol()` would mint one tag per copy —
+ * the registry copy could then never read a scope minted by the caller copy,
+ * silently collapsing every scoped registration into the global layer.
+ */
+const kScope = Symbol.for('dsh.scope')
 
 declare const ScopedBrand: unique symbol
 

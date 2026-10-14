@@ -1,0 +1,912 @@
+/* 待办事项 sidebar section (sidebar.todo occupant): header row + fixed-height
+   box (5 rows visible) whose list scrolls internally. Theme-aware through the
+   dsw alias tokens; the box never stretches, so the workspace browser below
+   keeps its geometry no matter how many items exist. */
+
+.root {
+  /* Skin accent ("主体色"): every theme defines the new-colorprimary alias;
+     skins that don't (pixterm/pixterm-dark) fall back to their brand primary. */
+  --todo-accent: var(--dsw-alias-brand-primary-new-colorprimary-new-color, var(--dsw-alias-brand-primary, #417ee6));
+  /* v2 three-color convergence: every status color below funnels into these
+     three aliases — amber = awaiting decision, red = rejected, blue = active
+     (incubating + confirmed + interactive accents). */
+  --st-pending: var(--dsw-static-amber-500, #f59e0b);
+  --st-rejected: var(--dsw-alias-state-error-primary);
+  --st-active: var(--todo-accent);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+
+.header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 6px;
+  user-select: none;
+}
+
+.title {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* Open-count badge: v2 icon + number, no fill, no frame; hidden at zero (the
+   header stays quiet when there is nothing to do). */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--st-active);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.clearDone {
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 5px;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--dsw-alias-label-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.clearDone:hover:not(:disabled) {
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+}
+
+.clearDone:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* The fixed-height box: 5 rows (5×32) + input row (38) + paddings = 216px. */
+.box {
+  height: 216px;
+  display: flex;
+  flex-direction: column;
+  margin: 0 2px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 6px 2px;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--dsw-alias-label-primary);
+  animation: item-in 180ms var(--ds-ease-in-out, ease);
+}
+
+@keyframes item-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.item:hover {
+  background: var(--dsw-alias-button-hover-fill);
+}
+
+/* The completion checkbox tracks the skin's accent: the ring is the accent
+   while open; completing fills the box with the accent and drops in the real
+   check icon (ui-primitives SVG, not a text glyph). */
+.check {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--todo-accent);
+  border-radius: 4.5px;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  color: transparent;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.check:hover {
+  background: color-mix(in srgb, var(--todo-accent) 12%, transparent);
+}
+
+.item.done .check {
+  background: var(--todo-accent);
+  border-color: var(--todo-accent);
+  color: #ffffff;
+}
+
+.item.done .check:hover {
+  background: var(--todo-accent);
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item.done .label {
+  color: var(--dsw-alias-label-tertiary);
+  text-decoration: line-through;
+}
+
+/* The row delete affordance only appears under the pointer. */
+.delete {
+  opacity: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+
+.item:hover .delete,
+.delete:focus-visible {
+  opacity: 1;
+}
+
+.delete:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-overlay);
+}
+
+/* Inline edit mode (double-click a row): the input takes the label's space;
+   the confirm button on its right commits, as do Enter and clicking away. */
+.editInput {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1.5px solid var(--todo-accent);
+  border-radius: 6px;
+  outline: none;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12.5px;
+}
+
+.editConfirm {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  padding: 0;
+  cursor: pointer;
+  background: var(--todo-accent);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.editConfirm:hover {
+  filter: brightness(1.08);
+}
+
+.empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  user-select: none;
+}
+
+.emptyGlyph {
+  font-size: 20px;
+  opacity: 0.6;
+}
+
+.inputRow {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-top: 1px dashed var(--dsw-alias-border-l2);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12.5px;
+}
+
+.input::placeholder {
+  color: var(--dsw-alias-label-caption);
+}
+
+.addButton {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.addButton:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+.addButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---------------------------------------------------------------------------
+ * Skin counter-rules. The skins below enforce their own global language with
+ * !important (neumorphism strips every text-only button's border/background;
+ * pixterm forces underline-only inputs and flattens button borders). Those
+ * rules are correct for THEIR components but erase this section's checkbox
+ * ring, accent edit frame, and primary add button. Restore just our own
+ * geometry, scoped per skin, leaving every other surface untouched.
+ * Specificity note: body[attr] + class beats the skins' body[attr] + element
+ * strips even through their !important, so these must also carry !important.
+ * ------------------------------------------------------------------------ */
+
+/* --- neumorphism: keep the accent ring on soft clay ------------------------
+ * The doubled (or tripled) class names are load-bearing, NOT typos: nm strips
+ * icon-only buttons via `button:has(> svg:only-child):not(...)` at (0,5,3)
+ * !important, so the done checkbox / confirm button counters must exceed
+ * class-level 5; the repetition is the cheapest readable way to get there. */
+:global(body[data-ds-skin='neumorphism']) .root .check.check {
+  border: 1.5px solid var(--todo-accent) !important;
+  background: transparent !important;
+}
+
+:global(body[data-ds-skin='neumorphism']) .root .check.check:hover {
+  background: color-mix(in srgb, var(--todo-accent) 12%, transparent) !important;
+}
+
+:global(body[data-ds-skin='neumorphism']) .root .item.done .check.check,
+:global(body[data-ds-skin='neumorphism']) .root .item.done .check.check:hover {
+  background: var(--todo-accent) !important;
+  border-color: var(--todo-accent) !important;
+  color: #ffffff !important;
+}
+
+:global(body[data-ds-skin='neumorphism']) .root .editInput.editInput,
+:global(body[data-ds-skin='neumorphism']) .root .editInput.editInput:focus {
+  border: 1.5px solid var(--todo-accent) !important;
+  background: var(--dsw-alias-bg-layer-1) !important;
+  box-shadow: none !important;
+}
+
+:global(body[data-ds-skin='neumorphism']) .root .addButton.addButton,
+:global(body[data-ds-skin='neumorphism']) .root .addButton.addButton:hover:not(:disabled),
+:global(body[data-ds-skin='neumorphism']) .root .item .editConfirm.editConfirm.editConfirm,
+:global(body[data-ds-skin='neumorphism']) .root .item .editConfirm.editConfirm.editConfirm:hover {
+  background: var(--todo-accent) !important;
+  color: #ffffff !important;
+}
+
+/* --- pixterm / pixterm-dark: square pixel frames, no underline inputs ----- */
+:global(body[data-ds-skin='pixterm']) .check,
+:global(body[data-ds-skin='pixterm-dark']) .check {
+  border: 2px solid var(--todo-accent) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+:global(body[data-ds-skin='pixterm']) .item.done .check,
+:global(body[data-ds-skin='pixterm']) .item.done .check:hover,
+:global(body[data-ds-skin='pixterm-dark']) .item.done .check,
+:global(body[data-ds-skin='pixterm-dark']) .item.done .check:hover {
+  background: var(--todo-accent) !important;
+  border-color: var(--todo-accent) !important;
+  color: #ffffff !important;
+}
+
+:global(body[data-ds-skin='pixterm']) .editInput,
+:global(body[data-ds-skin='pixterm']) .editInput:focus,
+:global(body[data-ds-skin='pixterm-dark']) .editInput,
+:global(body[data-ds-skin='pixterm-dark']) .editInput:focus {
+  border: 2px solid var(--todo-accent) !important;
+  border-radius: 0 !important;
+  background: var(--dsw-alias-bg-layer-1) !important;
+  box-shadow: none !important;
+}
+
+:global(body[data-ds-skin='pixterm']) .editConfirm,
+:global(body[data-ds-skin='pixterm-dark']) .editConfirm {
+  border-radius: 0 !important;
+}
+
+/* --- pixterm / pixterm-dark: hover fills the row with theme blue, so the
+ * row contents must invert to white or they disappear against the fill.
+ * Label color is inherited (no competing direct rule), but !important keeps
+ * these safe against future skin rules. Doubled classes are load-bearing
+ * specificity, not typos. */
+:global(body[data-ds-skin='pixterm']) .root .item.item:hover .label.label,
+:global(body[data-ds-skin='pixterm-dark']) .root .item.item:hover .label.label,
+:global(body[data-ds-skin='pixterm']) .root .item.item:hover .delete.delete,
+:global(body[data-ds-skin='pixterm-dark']) .root .item.item:hover .delete.delete {
+  color: #ffffff !important;
+}
+
+:global(body[data-ds-skin='pixterm']) .root .item.item:hover .check.check,
+:global(body[data-ds-skin='pixterm-dark']) .root .item.item:hover .check.check {
+  border-color: #ffffff !important;
+  background: transparent !important;
+}
+
+:global(body[data-ds-skin='pixterm']) .root .item.item.done:hover .check.check,
+:global(body[data-ds-skin='pixterm-dark']) .root .item.item.done:hover .check.check {
+  background: #ffffff !important;
+  border-color: #ffffff !important;
+  color: var(--todo-accent) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 想法孵化器 face: proposed-row pinning, thought accumulation, and the
+ * proposal card overlay. Every color flows from dsw alias/static tokens so
+ * the panel follows the active skin.
+ * ------------------------------------------------------------------------ */
+
+/* Rows are clickable (expand thoughts / open the proposal card). */
+.rowWrap .item {
+  cursor: pointer;
+}
+
+/* A todo whose proposal awaits the operator's decision pins to the top with
+   the 📦 icon and the amber hint line; v2 drops the amber wash + frame. */
+.rowWrapPending {
+  border-radius: 9px;
+  margin-bottom: 2px;
+}
+
+.boxIcon {
+  flex: none;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.pendingHint {
+  padding: 0 8px 5px 27px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--st-pending);
+  user-select: none;
+}
+
+/* v2 badges: line-icon + number, no fill, no frame. The header's open count
+   is the active blue; the awaiting-decision count is amber. */
+.badgePending {
+  color: var(--st-pending);
+}
+
+/* Accumulated-thought badge on a row: bulb line-icon + count, active blue. */
+.ideaBadge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--st-active);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* Shared line-icon geometry (spec: 10~11px, stroke 1.5, round caps). */
+.icon {
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+
+.pillPending,
+.pillIncubating,
+.pillConfirmed,
+.pillRejected {
+  flex: none;
+  padding: 1px 7px;
+  border: none;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  user-select: none;
+}
+
+/* v2: borderless pills — a 12~14% tint of the semantic color plus its text. */
+.pillPending {
+  color: var(--st-pending);
+  background: color-mix(in srgb, var(--st-pending) 14%, transparent);
+}
+
+.pillIncubating {
+  color: var(--st-active);
+  background: color-mix(in srgb, var(--st-active) 13%, transparent);
+}
+
+/* Confirmed shares the active blue with incubating; the label text
+   distinguishes them. */
+.pillConfirmed {
+  color: var(--st-active);
+  background: color-mix(in srgb, var(--st-active) 13%, transparent);
+}
+
+.pillRejected {
+  color: var(--st-rejected);
+  background: color-mix(in srgb, var(--st-rejected) 12%, transparent);
+}
+
+.pillBig {
+  font-size: 11px;
+  padding: 2px 9px;
+}
+
+/* Expanded thought-accumulation area under a row. */
+.expand {
+  margin: 0 6px 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--dsw-alias-border-l2);
+}
+
+.thoughtList {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.thought {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--dsw-alias-label-secondary);
+  word-break: break-word;
+}
+
+/* v2: the 💡/↩ emoji markers are line icons — bulb (active blue) for the
+   operator's own thoughts, back-arrow (rejected red) for folded rejections. */
+.thought .icon {
+  margin-top: 3px;
+  color: var(--st-active);
+}
+
+.thoughtRejection {
+  color: var(--st-rejected);
+}
+
+.thoughtRejection .icon {
+  color: var(--st-rejected);
+}
+
+.thoughtRow {
+  display: flex;
+  gap: 6px;
+}
+
+.thoughtInput {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  outline: none;
+  color: var(--dsw-alias-label-primary);
+  font-size: 11.5px;
+  font-family: inherit;
+}
+
+.thoughtInput:focus {
+  border-color: var(--todo-accent);
+}
+
+.thoughtInput::placeholder {
+  color: var(--dsw-alias-label-caption);
+}
+
+.thoughtAdd {
+  flex: none;
+  border: none;
+  border-radius: 6px;
+  padding: 0 10px;
+  cursor: pointer;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.thoughtAdd:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+.thoughtAdd:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.expandActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.incubateButton {
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  padding: 2px 9px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 10.5px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.incubateButton:hover {
+  color: var(--todo-accent);
+  border-color: var(--todo-accent);
+}
+
+/* Proposal card overlay (rendered from the section, centered viewport-fixed). */
+.mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(7, 10, 18, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.card {
+  width: min(560px, 92vw);
+  max-height: 86vh;
+  overflow-y: auto;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 14px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+}
+
+.cardHead {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 15px;
+  background: var(--dsw-alias-bg-base);
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+
+.cardIcon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  background: color-mix(in srgb, var(--todo-accent) 16%, transparent);
+}
+
+.cardTitleWrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cardTitle {
+  font-size: 13.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cardMeta {
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* The thought-count bulb in the meta line follows the v2 icon discipline:
+   active blue, 10px to sit inside 10.5px text. */
+.cardMeta .icon {
+  width: 10px;
+  height: 10px;
+  margin-right: 2px;
+  color: var(--st-active);
+  vertical-align: -1.5px;
+}
+
+.cardClose {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cardClose:hover {
+  background: var(--dsw-alias-button-hover-fill);
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 15px;
+}
+
+.thoughts {
+  border: 1px dashed color-mix(in srgb, var(--todo-accent) 35%, transparent);
+  border-radius: 9px;
+  padding: 8px 11px;
+  background: color-mix(in srgb, var(--todo-accent) 6%, transparent);
+}
+
+.thoughts summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--todo-accent);
+  user-select: none;
+}
+
+.thoughts .thought {
+  margin-top: 5px;
+}
+
+.section {
+  /* v2: all three card sections share the active-blue edge bar. */
+  border-left: 3px solid var(--st-active);
+  padding-left: 10px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--dsw-alias-label-secondary);
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.section b {
+  display: block;
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.cardFoot {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 15px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
+
+.approveButton {
+  border: none;
+  border-radius: 8px;
+  padding: 6px 18px;
+  background: var(--st-active);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.rejectButton {
+  border: 1.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, transparent);
+  border-radius: 8px;
+  padding: 5px 16px;
+  background: transparent;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.approveButton:disabled,
+.rejectButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cardNote {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-caption);
+}
+
+.rejectBox {
+  padding: 11px 15px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, transparent);
+}
+
+.rejectBox label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.rejectRow {
+  display: flex;
+  gap: 8px;
+}
+
+.rejectInput {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);
+  border-radius: 8px;
+  outline: none;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.rejectInput:focus {
+  border-color: var(--dsw-alias-state-error-primary);
+}
+
+.rejectConfirm {
+  flex: none;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 14px;
+  background: var(--dsw-alias-state-error-primary);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.rejectConfirm:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.resultOk,
+.resultNo {
+  padding: 11px 15px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.resultOk {
+  background: color-mix(in srgb, var(--st-active) 10%, transparent);
+  color: var(--st-active);
+}
+
+.resultNo {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* --- neumorphism: restore the incubator buttons' fills on soft clay ------- */
+:global(body[data-ds-skin='neumorphism']) .root .thoughtAdd.thoughtAdd,
+:global(body[data-ds-skin='neumorphism']) .root .thoughtAdd.thoughtAdd:hover:not(:disabled) {
+  background: var(--todo-accent) !important;
+  color: #ffffff !important;
+}
+
+:global(body[data-ds-skin='neumorphism']) .root .approveButton.approveButton {
+  background: var(--todo-accent) !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+:global(body[data-ds-skin='neumorphism']) .root .rejectConfirm.rejectConfirm {
+  background: var(--dsw-alias-state-error-primary) !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+:global(body[data-ds-skin='neumorphism']) .root .rejectButton.rejectButton {
+  background: transparent !important;
+  color: var(--dsw-alias-state-error-primary) !important;
+  border: 1.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, transparent) !important;
+}
+
+:global(body[data-ds-skin='neumorphism']) .root .thoughtInput.thoughtInput,
+:global(body[data-ds-skin='neumorphism']) .root .rejectInput.rejectInput {
+  border: 1px solid var(--dsw-alias-border-l2) !important;
+  background: var(--dsw-alias-bg-layer-1) !important;
+  box-shadow: none !important;
+}
+
+/* --- pixterm / pixterm-dark: square pixel frames, no underline inputs ----- */
+:global(body[data-ds-skin='pixterm']) .thoughtInput,
+:global(body[data-ds-skin='pixterm-dark']) .thoughtInput,
+:global(body[data-ds-skin='pixterm']) .rejectInput,
+:global(body[data-ds-skin='pixterm-dark']) .rejectInput {
+  border: 1px solid var(--dsw-alias-border-l2) !important;
+  background: var(--dsw-alias-bg-layer-1) !important;
+  box-shadow: none !important;
+}
+
+:global(body[data-ds-skin='pixterm']) .thoughtAdd,
+:global(body[data-ds-skin='pixterm-dark']) .thoughtAdd {
+  border-radius: 0 !important;
+}

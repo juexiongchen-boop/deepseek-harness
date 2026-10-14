@@ -778,6 +778,148 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
     expect(all.length).toBeGreaterThan(0)
     expect(all.every(p => p.startsWith(root))).toBe(true)
   })
+
+  it('refuses a stale-cursor append after another writer advanced the log (no overlap corruption)', async () => {
+    // The incident shape: writer A holds a live cursor; writer B (another
+    // process, or a leaked HMR generation) adopts the same log and advances it
+    // — e.g. cold-repair closers plus a resume end-seed. A's next append must
+    // fail loudly instead of overlapping already-committed seqs.
+    const ctxB = new Context()
+    await ctxB.plugin(SessionStore)
+    const fiberB = await ctxB.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    try {
+      const m = meta('stale-cursor')
+      await ctx.sessionPersistence.create(m)
+      await ctx.sessionPersistence.append(m.id, oneTurnLog()) // A: seqs 0..5, cursor 6
+
+      // B adopts the stored log and advances it (repair closers + resume boundary).
+      await ctxB.sessionPersistence.append(m.id, [
+        { type: 'turn/start', seq: 6, time: 7, data: { turn: 2 } },
+        { type: 'turn/end', seq: 7, time: 8, data: { turn: 2, reason: { kind: 'interrupted' } } },
+      ] as SessionEvent[])
+
+      // A's cursor is stale at 6: its append passes its own contiguity check
+      // but must refuse at the durable seam rather than duplicate seqs 6..7.
+      await expect(ctx.sessionPersistence.append(m.id, [
+        { type: 'turn/start', seq: 6, time: 9, data: { turn: 2 } },
+        { type: 'turn/end', seq: 7, time: 10, data: { turn: 2, reason: { kind: 'completed' } } },
+      ] as SessionEvent[])).rejects.toThrow(/stale cursor/)
+
+      // The durable log is exactly B's version: contiguous, unharmed.
+      const loaded = await ctxB.sessionPersistence.load(m.id)
+      expect(loaded.events.map(e => e.seq)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+      expect(loaded.events.at(-1)).toMatchObject({ type: 'turn/end', data: { turn: 2, reason: { kind: 'interrupted' } } })
+    } finally {
+      await fiberB.dispose()
+    }
+  })
+
+  it('refuses a stale-cursor append under zstd compression as well', async () => {
+    const dir = await freshRoot()
+    const ctxA = new Context()
+    await ctxA.plugin(SessionStore)
+    const fiberA = await ctxA.plugin(JsonlSessionPersistence, { root: dir, compression: 'zstd' })
+    const ctxB = new Context()
+    await ctxB.plugin(SessionStore)
+    const fiberB = await ctxB.plugin(JsonlSessionPersistence, { root: dir, compression: 'zstd' })
+    try {
+      const m = meta('stale-cursor-zstd')
+      await ctxA.sessionPersistence.create(m)
+      await ctxA.sessionPersistence.append(m.id, oneTurnLog())
+      await ctxB.sessionPersistence.append(m.id, [
+        { type: 'turn/start', seq: 6, time: 7, data: { turn: 2 } },
+        { type: 'turn/end', seq: 7, time: 8, data: { turn: 2, reason: { kind: 'interrupted' } } },
+      ] as SessionEvent[])
+      await expect(ctxA.sessionPersistence.append(m.id, [
+        { type: 'turn/start', seq: 6, time: 9, data: { turn: 2 } },
+        { type: 'turn/end', seq: 7, time: 10, data: { turn: 2, reason: { kind: 'completed' } } },
+      ] as SessionEvent[])).rejects.toThrow(/stale cursor/)
+      const loaded = await ctxB.sessionPersistence.load(m.id)
+      expect(loaded.events.map(e => e.seq)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+    } finally {
+      await fiberA.dispose()
+      await fiberB.dispose()
+    }
+  })
+
+  it('a backend that re-reads the log observes the external advance and may continue', async () => {
+    // Baselines are refreshed by stable reads: after A reloads (the adopt path
+    // re-reads the durable log), its cursor matches the file and appends flow.
+    const ctxB = new Context()
+    await ctxB.plugin(SessionStore)
+    const fiberB = await ctxB.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    try {
+      const m = meta('stale-cursor-reload')
+      await ctx.sessionPersistence.create(m)
+      await ctx.sessionPersistence.append(m.id, oneTurnLog())
+      await ctxB.sessionPersistence.append(m.id, [
+        { type: 'turn/start', seq: 6, time: 7, data: { turn: 2 } },
+        { type: 'turn/end', seq: 7, time: 8, data: { turn: 2, reason: { kind: 'interrupted' } } },
+      ] as SessionEvent[])
+      // A reloads (adopt re-read), learns the true cursor, and appends at 8.
+      await ctx.sessionPersistence.load(m.id)
+      await ctx.sessionPersistence.append(m.id, [
+        { type: 'turn/start', seq: 8, time: 9, data: { turn: 3 } },
+        { type: 'turn/end', seq: 9, time: 10, data: { turn: 3, reason: { kind: 'completed' } } },
+      ] as SessionEvent[])
+      const loaded = await ctx.sessionPersistence.load(m.id)
+      expect(loaded.events.map(e => e.seq)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+    } finally {
+      await fiberB.dispose()
+    }
+  })
+})
+
+describe('JsonlSessionPersistence: cross-process writer lock', () => {
+  it('refuses a foreign-held lock loudly, then reclaims it once the holder dies', async () => {
+    // 真实事故形状：两个 dsh 实例共享 sessions 根并持有同一会话。先到者持
+    // .writer.lock；后到者的首次 durable 写必须响亮拒绝（点名持有者 pid），
+    // 而不是靠 stale-cursor 在文件已动之后才拦截。
+    const dir = await freshRoot()
+    const ctxA = new Context()
+    await ctxA.plugin(SessionStore)
+    const fiberA = await ctxA.plugin(JsonlSessionPersistence, { root: dir, compression: 'none' })
+    // 存活的外部进程模拟另一个 dsh 实例（spawn 一个挂起的 node 子进程）
+    const { spawn } = await import('node:child_process')
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' })
+    try {
+      const m = meta('writer-lock-foreign')
+      await ctxA.sessionPersistence.create(m)   // 惰性物化：此时目录/文件可能尚未落盘
+      // 外部实例抢先持有该会话目录的写锁（目录先建好，模拟对方已打开会话）
+      const sdir = sessionDir(dir, m.cwd, m.id)
+      await mkdir(sdir, { recursive: true })
+      await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: child.pid, acquiredAt: Date.now() }))
+      // 本实例的首次 append：发现锁被存活外部进程持有 → 响亮拒绝，且日志零落盘
+      await expect(ctxA.sessionPersistence.append(m.id, oneTurnLog())).rejects.toThrow(/write-locked by another live dsh instance/)
+      await expect(stat(join(sdir, 'session.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' })
+      // 持有者进程死亡 → 锁被回收，本实例接管并正常写入
+      child.kill('SIGKILL')
+      await new Promise(resolve => setTimeout(resolve, 200))
+      await ctxA.sessionPersistence.append(m.id, oneTurnLog())
+      const after = await ctxA.sessionPersistence.load(m.id)
+      expect(after.events.map(e => e.seq)).toEqual([0, 1, 2, 3, 4, 5])
+    } finally {
+      child.kill('SIGKILL')
+      await fiberA.dispose()
+    }
+  })
+
+  it('release removes only the lock this process published', async () => {
+    const { acquireWriterLock, releaseWriterLock } = await import('../src/writer-lock.ts')
+    const dir = await freshRoot()
+    const sdir = join(dir, 'session-lock-unit')
+    await mkdir(sdir, { recursive: true })
+    // 本进程获取 → held；再获取（同 pid 残锁）→ 回收后仍 held
+    expect((await acquireWriterLock(sdir)).kind).toBe('held')
+    expect((await acquireWriterLock(sdir)).kind).toBe('held')
+    // 释放只认本进程发布的锁：释放后目录无锁文件
+    await releaseWriterLock(sdir)
+    await expect(stat(join(sdir, '.writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
+    // 外部死进程的残锁 → 获取时回收
+    await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: 4294967294, acquiredAt: Date.now() }))
+    expect((await acquireWriterLock(sdir)).kind).toBe('held')
+    await releaseWriterLock(sdir)
+  })
 })
 
 describe('JsonlSessionPersistence: write path (session/event → flush)', () => {

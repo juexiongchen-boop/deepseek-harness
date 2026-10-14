@@ -30,6 +30,33 @@
 
 工具执行不会添加合成上下文消息。新加载的结果已作为工具结果记录，并在下一个模型步骤可用，无需重复正文。只有目录投影会添加替换摘要。
 
+## 工具：`skill_create` 与 `skill_update`
+
+让 agent 把可复用流程沉淀为 skill 的写回路。
+
+`skill_create` 写入目录包 skill `<root>/<name>/SKILL.md`，frontmatter 带 provenance（`metadata.createdBy: agent`、`createdAt`）。project 作用域（默认）从调用会话的 cwd 解析 git 项目根并写入 `.dsh/skills`；user 作用域写入 `<dshHome>/skills`，跨工作区可见——是否给 user 作用域加写入门（例如 `tools/pre-execute` 权限层）由部署方决定。skill 已存在时拒绝写入；修补走 `skill_update`。
+
+| 参数 | 类型 | 说明 |
+|---|---|---|
+| `name` | string（必填） | kebab-case；不含 PR 号、错误串、codename。 |
+| `description` | string（必填） | 目录中展示的一行路由描述。 |
+| `content` | string（必填） | Markdown 正文，至少 40 字符——更短的是笔记，不是流程。 |
+| `whenToUse` | string | 可选的补充路由指引。 |
+| `scope` | `project` \| `user` | 默认 `project`。 |
+
+`skill_update` 经调用 agent 的活跃目录解析（`ctx.skills.get`）后原地重写文件：给定 `description`/`whenToUse` 时替换对应 frontmatter 字段（其余 frontmatter 含 provenance 保留，并写入 `metadata.updatedAt`），给定 `content` 时替换正文。没有文件路径的 skill（非文件系统提供方）不可更新。
+
+| 参数 | 类型 | 说明 |
+|---|---|---|
+| `name` | string（必填） | 目录中的精确 skill 名。 |
+| `content` | string | 替换后的 Markdown 正文。 |
+| `description` | string | 替换后的路由描述。 |
+| `whenToUse` | string | 替换后的路由指引；空值删除该字段。 |
+
+`content`、`description`、`whenToUse` 至少给一个。新建与更新的 bundle 文件会被文件系统提供方的 watcher 发现，无需重启即进入后续目录。
+
+两个写工具以及每次成功的 `skill` 加载，都会把活动记录进共享用量存储（`<dshHome>/skills-usage.json`，键为 `<source>:<name>`），供 skill-filesystem 的 curator 做 stale/archive 生命周期管理。`usageTracking: false` 关闭记录；`dshHome` 覆盖用量存储与 user 作用域写入所用的 harness home。
+
 ## 模型体验
 
 ### 会话目录
@@ -48,7 +75,7 @@ A skill is a reusable set of task-specific instructions. The following skills ar
 - `<name>`: <normalized-and-capped-description>
 </available_skills>
 
-If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.
+If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. When in doubt, load: loading a skill is cheap, missing an applicable one is expensive — prefer loading any skill whose description plausibly relates to the task. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.
 A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.
 </system-reminder>
 ```

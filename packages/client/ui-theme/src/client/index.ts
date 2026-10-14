@@ -4,8 +4,9 @@
  * `prefers-color-scheme`, and publishes immutable snapshots; it never touches
  * the DOM — ui-layout's presenter consumes the resolved snapshot. The Host
  * settings scope loads and stores the preference in the user-settings
- * document. The plugin also registers the Appearance preference row into the
- * settings General section — the theme feature owns its own settings surface.
+ * document. The plugin also registers the Style (skin) preference row into
+ * the settings General section — the theme feature owns its own settings
+ * surface.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { BoundActions } from '@deepseek-ai/dsh-client-ui-slots'
@@ -20,8 +21,8 @@ import { AppearanceRow } from './AppearanceRow.tsx'
 import { createAppearanceRowStore } from './settings-store.ts'
 import { en, zh, type ThemeKey } from './locales.ts'
 import {
-  DEFAULT_PREFERENCE, DEFAULT_SKIN, isThemePreference, SKIN_FIELD, THEME_PREFERENCE_FIELD, THEME_SETTINGS_NAMESPACE,
-  type ThemePreference, type ThemeSettings,
+  DEFAULT_PREFERENCE, DEFAULT_SKIN, FALLBACK_SKIN_ID, isThemePreference, SKIN_FIELD, THEME_PREFERENCE_FIELD,
+  THEME_SETTINGS_NAMESPACE, type ThemePreference, type ThemeSettings,
 } from '../theme-settings.ts'
 
 export type { AppearanceRowComponentProps, AppearanceRowInjected } from './AppearanceRow.tsx'
@@ -94,9 +95,10 @@ export interface ThemeSnapshot {
   /** The persisted preference (may be `system`). */
   preference: ThemePreference
   /**
-   * The persisted visual skin id (`default` means the stock look). The
-   * presenter projects it as `body[data-ds-skin='<id>']` for a skin
-   * stylesheet to key on.
+   * The resolved visual skin id: the persisted preference, with `default`
+   * (the stock look) adopting the registered fallback skin
+   * ({@link FALLBACK_SKIN_ID}). The presenter projects it as
+   * `body[data-ds-skin='<id>']` for a skin stylesheet to key on.
    */
   skin: string
   /** Registered skins in registration order (never includes `default`). */
@@ -314,6 +316,16 @@ export class ThemeRuntime {
   }
 
   /**
+   * Project the raw skin preference into the snapshot: a durable `default`
+   * adopts the registered fallback skin (the settings row no longer offers
+   * the stock look), while an absent fallback leaves the stock look in place.
+   */
+  private resolveSkin(): string {
+    if (this.skin !== DEFAULT_SKIN) return this.skin
+    return this.isSkinRegistered(FALLBACK_SKIN_ID) ? FALLBACK_SKIN_ID : DEFAULT_SKIN
+  }
+
+  /**
    * Register a theme. Duplicate id throws (single occupant per id; the
    * built-in pair counts; `system` is a preference, not a registrable id).
    * @param definition - theme id, colorScheme, and alias-token overrides.
@@ -376,7 +388,7 @@ export class ThemeRuntime {
     if (active === undefined) throw new Error(`theme registry lost "${resolvedId}"`)
     return Object.freeze({
       preference: this.preference,
-      skin: this.skin,
+      skin: this.resolveSkin(),
       skins: Object.freeze([...this.skins]),
       active: this.composeActive(active),
       themes: Object.freeze([...this.themes]),
@@ -479,7 +491,6 @@ export function apply(ctx: ClientContext): void {
   let bound: BoundActions<typeof store> | undefined
   const sync = (snapshot: ThemeSnapshot): void => {
     bound?.sync(
-      snapshot.preference,
       snapshot.skin,
       snapshot.skins.map(skin => ({ id: skin.id, zh: skin.label.zh, en: skin.label.en })),
       snapshot.revision,
@@ -497,7 +508,6 @@ export function apply(ctx: ClientContext): void {
     sync(theme.getTheme())
     syncLocale()
     return {
-      setTheme: (id) => { theme.setTheme(id) },
       setSkin: (id) => { theme.setSkin(id) },
     }
   }

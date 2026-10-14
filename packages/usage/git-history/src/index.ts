@@ -128,7 +128,16 @@ export class GitHistoryService extends TypertRemoteService {
       '-n',
       String(typeof limit === 'number' && limit > 0 ? limit : DEFAULT_LIMIT),
     ])
-    if (run.exitCode !== 0) return this.failure(run)
+    if (run.exitCode !== 0) {
+      // A freshly initialized repository (`git init` with no commits yet) has no
+      // history; surface it as an empty log instead of a fatal git error. git
+      // reports it as `fatal: your current branch '<name>' does not have any
+      // commits yet` (exit 128), which is a valid state, not a failure.
+      if (/does not have any commits yet/i.test(run.stderr)) {
+        return { ok: true, value: { commits: [], isShallow: false } }
+      }
+      return this.failure(run)
+    }
 
     const commits: GitCommit[] = []
     for (const line of run.stdout.split('\n')) {
@@ -237,13 +246,20 @@ function parseBranchHeader(header: string): { branch?: string; ahead: number; be
   let ahead = 0
   let behind = 0
 
-  const ellipsis = header.indexOf('...')
-  if (ellipsis >= 0) {
-    const name = header.slice(0, ellipsis)
-    branch = name === '' ? undefined : name
+  // Unborn branch (repo initialized but no commits): `## No commits yet on <branch>`.
+  const unborn = /^No commits yet on (.+)$/.exec(header)
+  if (unborn !== null) {
+    const name = unborn[1]
+    branch = name === undefined || name === '' ? undefined : name
   } else {
-    const name = header.split(' ')[0] ?? ''
-    branch = name === '' || name === 'HEAD' ? undefined : name
+    const ellipsis = header.indexOf('...')
+    if (ellipsis >= 0) {
+      const name = header.slice(0, ellipsis)
+      branch = name === '' ? undefined : name
+    } else {
+      const name = header.split(' ')[0] ?? ''
+      branch = name === '' || name === 'HEAD' ? undefined : name
+    }
   }
 
   const a = /ahead (\d+)/.exec(header)
@@ -252,3 +268,5 @@ function parseBranchHeader(header: string): { branch?: string; ahead: number; be
   if (b !== null) behind = Number(b[1])
   return { ...(branch === undefined ? {} : { branch }), ahead, behind }
 }
+
+export default GitHistoryService

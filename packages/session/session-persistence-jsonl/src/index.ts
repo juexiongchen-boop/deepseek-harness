@@ -31,6 +31,7 @@ import {
   compressZstdFrame, createZstdFrameDecoder, decompressZstdFrame, decompressZstdPrefix, scanZstdFrames,
 } from './zstd.ts'
 import { ensureDurableDirectoryWin32, publishNewFileWin32 } from './win32.ts'
+import { acquireWriterLock, releaseWriterLock } from './writer-lock.ts'
 
 export type { JsonlCompression } from './format.ts'
 
@@ -144,6 +145,25 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
   private compression: JsonlCompression
   private coordinator: PersistenceCoordinator<JsonlTornMarker>
   private rootEncodingCheck: Promise<void> | undefined
+  /**
+   * Per-log revision this instance last observed durably (its own writes and
+   * its stable reads). appendLines refuses to write when the file moved past
+   * this baseline: another writer (a second process, or a leaked HMR
+   * generation whose coordinator still holds the old in-memory cursor)
+   * advanced the log, and appending from this instance's stale cursor would
+   * OVERLAP already-committed events with duplicate seqs — the exact
+   * committed-region corruption every later cold read rejects.
+   */
+  private appendBaselines = new Map<string, PersistenceRevision>()
+  /**
+   * Session directories whose writer lock this process currently holds. The
+   * lock (`.writer.lock`, see writer-lock.ts) is acquired lazily at the first
+   * durable write: several dsh instances share the sessions root, and the
+   * first writer to publish the lock owns the log; a later instance's write
+   * is refused loudly naming the live holder pid instead of racing appends.
+   * Detached readers never touch the lock — only writers do.
+   */
+  private writeLocks = new Set<string>()
 
   constructor(ctx: Context, public config: Config) {
     super(ctx)
@@ -161,6 +181,34 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
       preparedSessionCacheSize,
       writeBatchMaxDelayMs,
     })
+    // Best-effort lock release on plugin unload; a crashed process leaves a
+    // remnant that the next acquirer reclaims via the pid liveness probe.
+    this.ctx.effect(() => () => {
+      for (const dir of this.writeLocks) void releaseWriterLock(dir).catch(() => {})
+      this.writeLocks.clear()
+    }, 'session-persistence-jsonl: release session writer locks')
+  }
+
+  /**
+   * Assert this process owns the session's writer lock before any durable
+   * write. First write acquires the lock; a live foreign holder turns the
+   * write into a loud refusal naming the owner (reload there, or close the
+   * session in the owning instance).
+   */
+  private async assertWriteOwnership(meta: SessionHeader): Promise<void> {
+    const dir = sessionDir(this.root, meta.cwd, meta.id)
+    if (this.writeLocks.has(dir)) return
+    const outcome = await acquireWriterLock(dir)
+    if (outcome.kind === 'held') {
+      this.writeLocks.add(dir)
+      return
+    }
+    throw new Error(
+      `session "${meta.id}" log is write-locked by another live dsh instance `
+      + `(pid ${outcome.holder.pid} holding "${dir}" since ${new Date(outcome.holder.acquiredAt).toISOString()}): `
+      + 'refusing to write from this instance, which would race committed events; '
+      + 'use the session in the owning instance or close it there first',
+    )
   }
 
   // Each backend keeps the typed service API beside its storage hooks;
@@ -313,6 +361,9 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     signal?: AbortSignal,
   ): Promise<StoredPrefix<JsonlTornMarker>> {
     const { buffer, revision } = await this.readStableFile(path, signal)
+    // A stable read is this instance's freshest durable observation: it
+    // re-baselines the append guard after external advances (repair, reload).
+    this.appendBaselines.set(path, revision)
     let prefix: Omit<StoredPrefix<JsonlTornMarker>, 'revision'>
     try {
       if (this.compression === 'zstd') {
@@ -421,6 +472,13 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
   /** Durably append a batch, lazily materializing the file when not yet present. */
   async appendBatch(meta: SessionHeader, events: readonly SessionEvent[], isMaterialized: boolean): Promise<void> {
     await this.ensureRootEncoding()
+    if (!isMaterialized) {
+      // 惰性物化下会话目录可能尚不存在；写锁需要目录在，mkdir 幂等
+      await mkdir(sessionDir(this.root, meta.cwd, meta.id), { recursive: true })
+    }
+    // 首次 durable 写统一在此确权（物化与追加同口径），repair/appendLines
+    // 内部的断言兜底 commitRepair 等不经 appendBatch 的直调路径
+    await this.assertWriteOwnership(meta)
     if (isMaterialized) {
       await this.appendLines(meta, events)
     } else {
@@ -523,6 +581,8 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     } else {
       await this.materializePosix(project, dir, finalPath, meta.id, content)
     }
+    // Own publication committed: baseline the append guard for later batches.
+    this.appendBaselines.set(finalPath, fileRevision(await stat(finalPath, { bigint: true })))
   }
 
   /* v8 ignore start -- Windows uses the Win32 durable-publish path; POSIX coverage exercises this peer. */
@@ -649,8 +709,28 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
    * batch; leaving partial bytes would create duplicate sequence numbers.
    */
   private async appendLines(meta: SessionHeader, events: readonly SessionEvent[]): Promise<void> {
+    await this.assertWriteOwnership(meta)
     const content = await this.encodeEventBatch(events)
     const path = logPath(this.root, meta.cwd, meta.id, this.compression)
+    // Stale-cursor guard: refuse when the durable log moved since this
+    // instance's last observation. Overlapping committed seqs is unrecoverable
+    // corruption; a loud refusal lets the owner reload and continue cleanly.
+    const baseline = this.appendBaselines.get(path)
+    if (baseline !== undefined) {
+      let current: PersistenceRevision | undefined
+      try {
+        current = fileRevision(await stat(path, { bigint: true }))
+      } catch (error: unknown) {
+        if (!isENOENT(error)) throw error
+      }
+      if (current !== baseline) {
+        throw new Error(
+          `session "${meta.id}" log was modified by another writer since this backend last observed it: `
+          + `refusing to append ${events.length} event(s) from seq ${events[0]?.seq} with a stale cursor, `
+          + 'which would overlap committed events; reload the session from the durable log before appending again',
+        )
+      }
+    }
     const handle = await open(path, 'a')
     let closed = false
     const closeAppendHandle = async (): Promise<void> => {
@@ -676,6 +756,8 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     } finally {
       await closeAppendHandle()
     }
+    // Own write committed: the new tail revision is this instance's baseline.
+    this.appendBaselines.set(path, fileRevision(await stat(path, { bigint: true })))
   }
 
   private async rollbackAppend(path: string, size: number): Promise<void> {
@@ -686,10 +768,14 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     } finally {
       await handle.close()
     }
+    // The rollback truncate rewrote the file itself: re-baseline so the
+    // retried batch does not trip the stale-cursor guard on our own mtime change.
+    this.appendBaselines.set(path, fileRevision(await stat(path, { bigint: true })))
   }
 
   /** Truncate the log file to `offset` bytes and fsync (discard the crash tail). */
   private async repair(meta: SessionHeader, offset: number): Promise<void> {
+    await this.assertWriteOwnership(meta)
     const path = logPath(this.root, meta.cwd, meta.id, this.compression)
     await truncate(path, offset)
     const handle = await open(path, 'r+')
@@ -698,6 +784,8 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     } finally {
       await handle.close()
     }
+    // Own truncation committed: re-baseline for the closer events appended next.
+    this.appendBaselines.set(path, fileRevision(await stat(path, { bigint: true })))
   }
 
   // --- discovery helpers ---

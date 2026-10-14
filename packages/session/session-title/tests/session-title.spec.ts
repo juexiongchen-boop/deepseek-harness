@@ -33,6 +33,20 @@ describe('session title normalization', () => {
     expect(() => truncateTitleUtf8('title', 0)).toThrow(/maxBytes must be a positive integer/)
     expect(() => fallbackSessionTitle('title', 1.5, 10)).toThrow(/maxWords must be a positive integer/)
   })
+
+  it('derives the fallback from the user intent after a pasted load-error report', () => {
+    // 真实案例：用户把「历史加载失败：history unavailable …」报错粘贴为首条消息，
+    // 兜底标题曾直接取报错首句；现在剥掉报错句，从真实提问派生。
+    const pasted = '历史加载失败：history unavailable for session "session-x": Error: corrupt session log: seq gap（internal）。你帮我查一下这个是什么原因导致的？'
+    expect(fallbackSessionTitle(pasted, 5, 40)).toBe('你帮我查一下这个是什么原因')
+    // 英文 locale 的同款报错
+    expect(fallbackSessionTitle('Failed to load history: boom。\n查一下原因', 5, 80)).toBe('查一下原因')
+    // 只有报错没有后续 → 不可派生，返回空（不落报错文本，保持 cwd 显示名）
+    expect(fallbackSessionTitle('历史加载失败：history unavailable（internal）', 5, 80)).toBe('')
+    // 正常文本不受影响：报错关键词只命中提示词但无句边界 → 不剥（仅受词数上限截断）
+    expect(fallbackSessionTitle('帮我看看 history 页面为什么白屏，需要定位 history unavailable 的组件', 5, 80))
+      .toBe('帮我看看 history 页面为什么白屏，需要定位 history unavailable')
+  })
 })
 
 describe('SessionTitleService', () => {

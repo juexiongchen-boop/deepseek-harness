@@ -23,6 +23,14 @@ export const SKIN_FIELD = 'skin'
 /** The skin id meaning "no skin" — the stock deepseek look. */
 export const DEFAULT_SKIN = 'default'
 
+/**
+ * Skin id resolved in place of `default` when it is registered: the settings
+ * row no longer offers the stock look, so a durable `default` (or an id whose
+ * skin is gone) adopts the pixel-terminal skin instead. When the fallback
+ * skin is not registered the stock look still applies.
+ */
+export const FALLBACK_SKIN_ID = 'pixterm'
+
 /** Durable theme section shared by the Host schema and the browser scope. */
 export interface ThemeSettings {
   /** Selected built-in preference. */

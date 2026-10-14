@@ -52,6 +52,9 @@ interface RemoteNamespaceHandle {
   readonly dispose: TypertDisposer
 }
 
+/** Keep contribution teardown separate from the business method named `remove`. */
+const removeRemoteMethod = Symbol('removeRemoteMethod')
+
 /** Typed Remote service augmented by generated direct namespaces. */
 export type ClientRemote = TypertClientRemote
 
@@ -142,11 +145,10 @@ class ClientRemoteService extends Service implements TypertClientRemote {
         console.error(`client api: Remote event ${JSON.stringify(event)} listener threw:`, error)
       }
       try {
-        /* oxlint-disable-next-line typescript/no-confusing-void-expression --
-         * The declared return is void, so nobody awaits an async listener; the
-         * runtime value is still a promise, and reading it is the only way to
-         * keep its rejection inside this containment instead of surfacing as an
-         * unhandled one. */
+        // The declared return is void, so nobody awaits an async listener; the
+        // runtime value is still a promise, and reading it is the only way to
+        // keep its rejection inside this containment instead of surfacing as an
+        // unhandled one.
         const settled: unknown = listener(...args as never[])
         if (settled instanceof Promise) settled.catch(report)
       } catch (error) {
@@ -268,7 +270,7 @@ class ClientRemoteService extends Service implements TypertClientRemote {
       throw error
     }
     return async () => {
-      namespace.service.remove('direct', descriptor.method, token)
+      namespace.service[removeRemoteMethod]('direct', descriptor.method, token)
       await this.disposeNamespace(descriptor.namespace, namespace)
     }
   }
@@ -286,7 +288,7 @@ class ClientRemoteService extends Service implements TypertClientRemote {
       throw error
     }
     return async () => {
-      namespace.service.remove('scoped', descriptor.method, token)
+      namespace.service[removeRemoteMethod]('scoped', descriptor.method, token)
       await this.disposeNamespace(descriptor.namespace, namespace)
     }
   }
@@ -491,7 +493,7 @@ class RemoteNamespaceService extends Service {
     else record.scoped = value as ScopedMethod
   }
 
-  remove(kind: 'direct' | 'scoped', method: string, token: MountToken): void {
+  [removeRemoteMethod](kind: 'direct' | 'scoped', method: string, token: MountToken): void {
     const record = this.methods.get(method)
     const current = record?.[kind]
     /* v8 ignore next -- duplicate live variants are rejected before installation, so no newer token can replace this one. */

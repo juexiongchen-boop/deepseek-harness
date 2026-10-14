@@ -42,9 +42,20 @@
   border-left: 1px solid var(--dsw-alias-border-l2);
 }
 
-/* The details subtree stays mounted at zero width, so its border must not paint
-   a 1px seam. The collapsed sidebar instead retains a bordered compact rail. */
+.sidepanelCol {
+  min-width: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--dsw-alias-border-l2);
+}
+
+/* The details/sidepanel subtrees stay mounted at zero width, so their borders
+   must not paint a 1px seam. The collapsed sidebar instead retains a bordered
+   compact rail. */
 .frame[data-details-collapsed] .detailsCol {
+  border-left: none;
+}
+
+.frame[data-sidepanel-collapsed] .sidepanelCol {
   border-left: none;
 }
 
@@ -75,7 +86,8 @@
   }
 }
 
-.handle[data-side='details']::after {
+.handle[data-side='details']::after,
+.handle[data-side='sidepanel']::after {
   content: '';
   position: absolute;
   top: 50%;
@@ -96,13 +108,18 @@
 }
 
 .detailsCol:hover ~ .handle[data-side='details']::after,
+.sidepanelCol:hover ~ .handle[data-side='sidepanel']::after,
 .handle[data-side='details']:hover::after,
-.handle[data-side='details'][data-dragging='true']::after {
+.handle[data-side='details'][data-dragging='true']::after,
+.handle[data-side='sidepanel']:hover::after,
+.handle[data-side='sidepanel'][data-dragging='true']::after {
   opacity: 1;
 }
 
 .handle[data-side='details']:hover::after,
-.handle[data-side='details'][data-dragging='true']::after {
+.handle[data-side='details'][data-dragging='true']::after,
+.handle[data-side='sidepanel']:hover::after,
+.handle[data-side='sidepanel'][data-dragging='true']::after {
   background: var(--dsw-alias-button-floating-hover);
   border-color: var(--dsw-alias-border-l3);
 }

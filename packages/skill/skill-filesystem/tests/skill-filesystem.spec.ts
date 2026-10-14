@@ -880,3 +880,94 @@ describe('FileSystemSkillProvider', () => {
     }
   })
 })
+
+describe('skill curator lifecycle', () => {
+  async function writeAgentSkill(root: string, name: string, createdAt: Date, extra = ''): Promise<void> {
+    const dir = join(root, name)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'SKILL.md'), [
+      '---',
+      `name: ${name}`,
+      `description: ${name} skill`,
+      'metadata:',
+      '  createdBy: distiller',
+      `  createdAt: ${JSON.stringify(createdAt.toISOString())}`,
+      ...extra === '' ? [] : [extra],
+      '---',
+      '',
+      'Body of the agent-created skill.',
+      '',
+    ].join('\n'))
+  }
+
+  it('marks agent-created skills stale past the stale window and leaves user skills alone', async () => {
+    const home = await tempDir('skill-curator-stale')
+    // A git anchor keeps the project root inside the temp home even when the
+    // machine has a stray .git above the temp dir (e.g. a dotfiles repo).
+    await mkdir(join(home, '.git'), { recursive: true })
+    const root = join(home, '.dsh/skills')
+    const old = new Date(Date.now() - 45 * 86_400_000)
+    const fresh = new Date()
+    await writeAgentSkill(root, 'old-agent-skill', old)
+    await writeAgentSkill(root, 'fresh-agent-skill', fresh)
+    await writeSkill(root, 'user-skill', 'A user-authored skill')
+    const ctx = await setupLocal(home, { curatorMinIntervalHours: 1 })
+    const skills = await ctx.skills.list({ cwd: home })
+    const byName = new Map(skills.map(skill => [skill.name, skill.description]))
+    expect(byName.get('old-agent-skill')).toContain('[stale:')
+    expect(byName.get('fresh-agent-skill')).not.toContain('[stale:')
+    expect(byName.get('user-skill')).not.toContain('[stale:')
+    await ctx.fiber.dispose()
+  })
+
+  it('archives agent-created skills past the archive window into .archive, never deleting them', async () => {
+    const home = await tempDir('skill-curator-archive')
+    await mkdir(join(home, '.git'), { recursive: true })
+    const root = join(home, '.dsh/skills')
+    const ancient = new Date(Date.now() - 100 * 86_400_000)
+    await writeAgentSkill(root, 'ancient-skill', ancient)
+    await writeAgentSkill(root, 'pinned-skill', ancient, '  pinned: true')
+    await writeSkill(root, 'user-skill', 'A user-authored skill')
+    const ctx = await setupLocal(home, { curatorMinIntervalHours: 1 })
+    const skills = await ctx.skills.list({ cwd: home })
+    const names = skills.map(skill => skill.name)
+    expect(names).not.toContain('ancient-skill')
+    expect(names).toContain('pinned-skill')
+    expect(names).toContain('user-skill')
+    // Archived, never deleted: the bundle survives under .archive/.
+    const archived = await readFile(join(root, '.archive', 'ancient-skill', 'SKILL.md'), 'utf8')
+    expect(archived).toContain('name: ancient-skill')
+    await ctx.fiber.dispose()
+  })
+
+  it('never discovers skills under .archive', async () => {
+    const home = await tempDir('skill-archive-hidden')
+    await mkdir(join(home, '.git'), { recursive: true })
+    const root = join(home, '.dsh/skills')
+    await writeSkill(join(root, '.archive'), 'archived-skill', 'Archived skill')
+    await writeSkill(root, 'live-skill', 'Live skill')
+    const ctx = await setupLocal(home, { curator: false })
+    const names = (await ctx.skills.list({ cwd: home })).map(skill => skill.name)
+    expect(names).toEqual(['live-skill'])
+    await ctx.fiber.dispose()
+  })
+
+  it('throttles curator passes by the usage store marker', async () => {
+    const home = await tempDir('skill-curator-throttle')
+    await mkdir(join(home, '.git'), { recursive: true })
+    const root = join(home, '.dsh/skills')
+    const ancient = new Date(Date.now() - 100 * 86_400_000)
+    await writeAgentSkill(root, 'ancient-skill', ancient)
+    const ctx = await setupLocal(home, { curatorMinIntervalHours: 1 })
+    // First pass archives ancient-skill. A fresh subdirectory cwd bypasses the
+    // registry's per-cwd collect cache, so each list re-discovers on disk.
+    await mkdir(join(home, 'one'), { recursive: true })
+    await ctx.skills.list({ cwd: join(home, 'one') })
+    await writeAgentSkill(root, 'ancient-two', ancient)
+    // Second list within the interval must not run the archive pass again.
+    await mkdir(join(home, 'two'), { recursive: true })
+    const names = (await ctx.skills.list({ cwd: join(home, 'two') })).map(skill => skill.name)
+    expect(names).toContain('ancient-two')
+    await ctx.fiber.dispose()
+  })
+})

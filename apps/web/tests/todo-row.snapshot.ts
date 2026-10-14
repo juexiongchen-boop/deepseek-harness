@@ -41,6 +41,20 @@ function todoShape(row: Element, panel: Element): string {
 }
 
 describe('assembled todo surfaces', () => {
+  it('loads the Remote assembly without a namespace method conflict', async () => {
+    mountAssembledApp()
+    const tree = await screen.findByRole('tree', { name: 'Sessions' }, { timeout: 10_000 })
+    expect({
+      sessions: tree.getAttribute('aria-label'),
+      pluginLoadFailure: screen.queryByText('Failed to load plugins') !== null,
+    }).toMatchInlineSnapshot(`
+      {
+        "pluginLoadFailure": false,
+        "sessions": "Sessions",
+      }
+    `)
+  })
+
   it('renders the parallel plan as a row summary, a separate active count, and the dock plan strip', async () => {
     mountAssembledApp()
 

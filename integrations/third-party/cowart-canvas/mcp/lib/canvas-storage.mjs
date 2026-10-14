@@ -18,6 +18,11 @@ const mimeTypes = new Map([
   [".webp", "image/webp"],
   [".htm", "text/html"],
   [".html", "text/html"],
+  [".mp4", "video/mp4"],
+  [".m4v", "video/x-m4v"],
+  [".webm", "video/webm"],
+  [".mov", "video/quicktime"],
+  [".ogv", "video/ogg"],
 ]);
 
 export function nonEmptyString(value) {
@@ -224,6 +229,16 @@ function extensionFromMimeType(mimeType) {
       return ".webp";
     case "text/html":
       return ".html";
+    case "video/mp4":
+      return ".mp4";
+    case "video/x-m4v":
+      return ".m4v";
+    case "video/webm":
+      return ".webm";
+    case "video/quicktime":
+      return ".mov";
+    case "video/ogg":
+      return ".ogv";
     default:
       return ".bin";
   }
@@ -295,19 +310,21 @@ function stringSet(value) {
   return new Set(Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
 }
 
-function getImageShapeRefs(snapshot) {
+function getMediaShapeRefs(snapshot) {
   if (!isCanvasSnapshot(snapshot)) return [];
 
   const refs = [];
   for (const page of getPageRecords(snapshot)) {
     for (const shape of getShapeRecordsForPage(snapshot, page.id)) {
-      if (shape?.typeName !== "shape" || shape.type !== "image") continue;
+      if (shape?.typeName !== "shape") continue;
+      if (shape.type !== "image" && shape.type !== "video") continue;
 
       const assetId = typeof shape.props?.assetId === "string" ? shape.props.assetId : null;
       const asset = assetId ? snapshot.store[assetId] : null;
       refs.push({
         pageId: page.id,
         shapeId: shape.id,
+        shapeType: shape.type,
         assetId,
         assetSrc: typeof asset?.props?.src === "string" ? asset.props.src : null,
         assetName: typeof asset?.props?.name === "string" ? asset.props.name : null,
@@ -317,11 +334,11 @@ function getImageShapeRefs(snapshot) {
   return refs;
 }
 
-async function hasRecoverableImagePayload(args, imageRef) {
-  if (typeof imageRef.assetSrc !== "string") return false;
-  if (imageRef.assetSrc.startsWith("data:")) return true;
+async function hasRecoverableMediaPayload(args, mediaRef) {
+  if (typeof mediaRef.assetSrc !== "string") return false;
+  if (mediaRef.assetSrc.startsWith("data:")) return true;
 
-  const filePath = localAssetFilePathFromUrl(imageRef.assetSrc, args);
+  const filePath = localAssetFilePathFromUrl(mediaRef.assetSrc, args);
   if (!filePath) return false;
 
   try {
@@ -332,18 +349,18 @@ async function hasRecoverableImagePayload(args, imageRef) {
   }
 }
 
-async function getUnacknowledgedImageLosses(args, previousSnapshot, nextSnapshot) {
+async function getUnacknowledgedMediaLosses(args, previousSnapshot, nextSnapshot) {
   if (!args.protectImageRecords) return [];
 
   const acknowledgedDeletes = stringSet(args.acknowledgedImageShapeDeletes);
-  const nextImageShapeIds = new Set(getImageShapeRefs(nextSnapshot).map((ref) => ref.shapeId));
+  const nextMediaShapeIds = new Set(getMediaShapeRefs(nextSnapshot).map((ref) => ref.shapeId));
   const losses = [];
 
-  for (const imageRef of getImageShapeRefs(previousSnapshot)) {
-    if (nextImageShapeIds.has(imageRef.shapeId)) continue;
-    if (acknowledgedDeletes.has(imageRef.shapeId)) continue;
-    if (!(await hasRecoverableImagePayload(args, imageRef))) continue;
-    losses.push(imageRef);
+  for (const mediaRef of getMediaShapeRefs(previousSnapshot)) {
+    if (nextMediaShapeIds.has(mediaRef.shapeId)) continue;
+    if (acknowledgedDeletes.has(mediaRef.shapeId)) continue;
+    if (!(await hasRecoverableMediaPayload(args, mediaRef))) continue;
+    losses.push(mediaRef);
   }
 
   return losses;
@@ -621,8 +638,8 @@ export async function readCowartPageAsset(args = {}, options = {}) {
   if (!fileStat.isFile()) throw new Error(`Cowart asset is not a file: ${assetUrl}`);
 
   const mimeType = mimeTypes.get(extname(filePath).toLowerCase()) || "application/octet-stream";
-  if (!mimeType.startsWith("image/") && mimeType !== "text/html") {
-    throw new Error(`Cowart page assets only expose image or HTML payloads. Received ${mimeType}.`);
+  if (!mimeType.startsWith("image/") && !mimeType.startsWith("video/") && mimeType !== "text/html") {
+    throw new Error(`Cowart page assets only expose image, video, or HTML payloads. Received ${mimeType}.`);
   }
 
   const buffer = await readFile(filePath);
@@ -672,15 +689,16 @@ export async function saveCowartCanvasSnapshot(args = {}, snapshot) {
   }
 
   const previous = await loadStoredCanvasSnapshot(args);
-  const imageLosses = await getUnacknowledgedImageLosses(args, previous.snapshot, sanitized.snapshot);
-  if (imageLosses.length > 0) {
+  const mediaLosses = await getUnacknowledgedMediaLosses(args, previous.snapshot, sanitized.snapshot);
+  if (mediaLosses.length > 0) {
     return {
       ok: false,
-      storage: "blocked-destructive-image-loss",
+      storage: "blocked-destructive-media-loss",
       paths: [],
       skippedRecords: sanitized.skippedRecords,
-      blockedImageLosses: imageLosses,
-      message: `Cowart refused to save because ${imageLosses.length} existing image shape(s) disappeared without a user delete confirmation.`,
+      blockedImageLosses: mediaLosses,
+      blockedMediaLosses: mediaLosses,
+      message: `Cowart refused to save because ${mediaLosses.length} existing image/video shape(s) disappeared without a user delete confirmation.`,
     };
   }
 

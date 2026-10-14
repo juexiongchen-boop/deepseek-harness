@@ -5,18 +5,25 @@
  */
 
 import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { homedir } from 'node:os'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
+import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import {
   escapeText,
   isModelInvocable,
   isSkillName,
   isUserInvocable,
   renderSkillContent,
+  SkillUsageStore,
+  skillUsageKey,
   type SkillInvocationSource,
   type SkillSummary,
 } from '@deepseek-ai/dsh-skill'
@@ -61,11 +68,17 @@ function catalogSourceEntries(
 export interface Config {
   /** Maximum normalized description length rendered in the session catalog; minimum 3. */
   catalogDescriptionMaxLength?: number
+  /** Harness home override for user-scope skill writes and the usage store; defaults to `$DSH_HOME` or `~/.dsh`. */
+  dshHome?: string
+  /** Record skill loads/writes into the shared usage store that feeds the curator (default true). */
+  usageTracking?: boolean
 }
 
 /** Validate and default the model-facing skill catalog configuration. */
 export const Config: z<Config> = z.object({
   catalogDescriptionMaxLength: z.number().default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
+  dshHome: z.string().default(''),
+  usageTracking: z.boolean().default(true),
 })
 
 /**
@@ -77,10 +90,20 @@ export const Config: z<Config> = z.object({
 export function apply(ctx: Context, config: Config = {}): void {
   const catalogDescriptionMaxLength = config.catalogDescriptionMaxLength ?? DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH
   assertPositiveInteger('catalogDescriptionMaxLength', catalogDescriptionMaxLength, 3)
+  const usage = config.usageTracking === false
+    ? undefined
+    : new SkillUsageStore(join(
+      config.dshHome !== undefined && config.dshHome.trim() !== '' ? resolve(config.dshHome) : resolveDshHome(),
+      'skills-usage.json',
+    ))
+  const userSkillRoot = join(
+    config.dshHome !== undefined && config.dshHome.trim() !== '' ? resolve(config.dshHome) : resolveDshHome(),
+    'skills',
+  )
 
   const skillTool = defineTool({
     name: 'skill',
-    description: 'Load the full instructions for an available skill. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches that skill.',
+    description: 'Load the full instructions for an available skill. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches that skill. Prefer loading over guessing: when a task plausibly matches a skill, load it first.',
     parameters: {
       name: { type: 'string', required: true, description: 'The exact skill name from the available skills list.' },
     },
@@ -145,6 +168,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (!isModelInvocable(skill)) {
         throw new Error(`skill "${args.name}" is not available for model invocation`)
       }
+      usage?.recordActivity(skillUsageKey(skill.source, skill.name))
       return {
         name: skill.name,
         provider: skill.provider,
@@ -159,6 +183,92 @@ export function apply(ctx: Context, config: Config = {}): void {
     },
   })
   ctx.tools.register(skillTool)
+
+  // ── Skill write loop (Hermes-style self-improvement, front leg) ──────────
+  //
+  // The catalog used to be read-only: learned procedures had nowhere to land.
+  // skill_create / skill_update write directory-bundle skills the filesystem
+  // provider's watcher then republishes into later catalogs. Project scope is
+  // the default; user scope writes under the harness home and is the
+  // deployment's call to gate (e.g. a tools/pre-execute permission layer).
+
+  ctx.tools.register(defineTool({
+    name: 'skill_create',
+    description:
+      'Create a new reusable skill as a directory bundle (<root>/<name>/SKILL.md). Use when a '
+      + 'conversation taught you a class-level procedure worth keeping ("how to do this KIND of '
+      + 'task") — never one-off task checklists. Names are kebab-case without PR numbers, error '
+      + 'strings, or codenames. Project scope (default) writes <projectRoot>/.dsh/skills; user '
+      + 'scope writes the harness home and is visible across workspaces. The skill joins the '
+      + 'catalog automatically (filesystem watcher). Fails when the skill already exists — use '
+      + 'skill_update instead.',
+    parameters: {
+      name: { type: 'string', required: true, description: 'Kebab-case skill name.' },
+      description: { type: 'string', required: true, description: 'One-line routing description shown in the catalog.' },
+      content: { type: 'string', required: true, description: 'Markdown instruction body.' },
+      whenToUse: { type: 'string', description: 'Optional extra routing guidance.' },
+      scope: { type: 'string', enum: ['project', 'user'], description: 'Write scope (default project).' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string', required: true },
+          path: { type: 'string', required: true },
+          scope: { type: 'string', required: true },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `Created skill "${value.name}" at ${value.path} (${value.scope} scope). It joins the skill catalog automatically.`,
+      }],
+    },
+    execute(args, exec) {
+      const cwd = exec.agent?.session.header.cwd
+      return Promise.resolve(createSkillFile(args, cwd, usage, userSkillRoot))
+    },
+    presentCall(args) {
+      return { card: 'generic', title: `Create skill ${args.name}`, kind: 'edit', rawInput: args.name }
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'skill_update',
+    description:
+      'Update an existing skill in place. Use immediately when a loaded skill proved wrong, '
+      + 'outdated, or missing steps (patch it while the lesson is fresh), and to merge narrow '
+      + 'skills into class-level ones. Resolves the skill through the active catalog, so the '
+      + 'skill the agent actually loaded is the one patched.',
+    parameters: {
+      name: { type: 'string', required: true, description: 'Exact skill name from the catalog.' },
+      content: { type: 'string', description: 'Replacement markdown body; omitted keeps the current body.' },
+      description: { type: 'string', description: 'Replacement routing description; omitted keeps the current one.' },
+      whenToUse: { type: 'string', description: 'Replacement routing guidance; omitted keeps the current one.' },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string', required: true },
+          path: { type: 'string', required: true },
+        },
+      },
+      render: (_args, value) => [{
+        type: 'text',
+        text: `Updated skill "${value.name}" at ${value.path}.`,
+      }],
+    },
+    async execute(args, exec) {
+      const lookup = { cwd: exec.agent?.session.header.cwd, signal: exec.signal, scope: exec.agent }
+      return await updateSkillFile(ctx, args, lookup, usage)
+    },
+    presentCall(args) {
+      return { card: 'generic', title: `Update skill ${args.name}`, kind: 'edit', rawInput: args.name }
+    },
+  }))
+
 
   // User-explicit skill invocation: a claimed user message whose first line
   // starts with `/<name>` naming a user-invocable skill is a deterministic
@@ -263,7 +373,7 @@ function renderCatalogMessage(entries: SkillCatalogSource['entries']): UserMessa
         ...renderCatalogEntries(entries),
         '</available_skills>',
         '',
-        "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
+        "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. When in doubt, load: loading a skill is cheap, missing an applicable one is expensive — prefer loading any skill whose description plausibly relates to the task. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
         'A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.',
         '</system-reminder>',
       ].join('\n'),
@@ -407,6 +517,142 @@ function assertPositiveInteger(name: string, value: number, minimum = 1): void {
  * (`/usr/bin`) and fractions (`5/8`) out.
  */
 const SKILL_GESTURE = /(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)/g
+
+// ── skill file writers ───────────────────────────────────────────────────────
+
+interface SkillCreateArgs {
+  readonly name: string
+  readonly description: string
+  readonly content: string
+  readonly whenToUse?: string
+  readonly scope?: string
+}
+
+interface SkillUpdateArgs {
+  readonly name: string
+  readonly content?: string
+  readonly description?: string
+  readonly whenToUse?: string
+}
+
+/** Serialize a new skill bundle file with provenance frontmatter. */
+export function renderNewSkillFile(args: SkillCreateArgs): string {
+  const frontmatter: Record<string, unknown> = {
+    name: args.name,
+    description: args.description,
+    ...args.whenToUse !== undefined && args.whenToUse.trim() !== '' ? { whenToUse: args.whenToUse.trim() } : {},
+    metadata: {
+      createdBy: 'agent',
+      createdAt: new Date().toISOString(),
+    },
+  }
+  return `---\n${stringifyYaml(frontmatter).trimEnd()}\n---\n\n${args.content.trim()}\n`
+}
+
+/** Walk up from cwd to the git project root, falling back to cwd itself. */
+function findProjectRoot(cwd: string): string {
+  let current = resolve(cwd)
+  while (true) {
+    // A dotfiles repository in the user's home must not make every
+    // non-git project resolve to the home directory.
+    if (current !== homedir() && existsSync(join(current, '.git'))) return current
+    const parent = dirname(current)
+    if (parent === current) return resolve(cwd)
+    current = parent
+  }
+}
+
+/** Create one skill bundle file on disk; fails when the skill already exists. */
+function createSkillFile(
+  args: SkillCreateArgs,
+  cwd: string | undefined,
+  usage: SkillUsageStore | undefined,
+  userSkillRoot: string,
+): { name: string; path: string; scope: string } {
+  if (!isSkillName(args.name)) {
+    throw new Error(`invalid skill name "${args.name}" (kebab-case: lowercase letters, digits, single dashes)`)
+  }
+  if (args.description.trim() === '') throw new Error('skill_create requires a non-empty description')
+  if (args.content.trim().length < 40) {
+    throw new Error('skill_create requires a substantive body (at least 40 characters); a skill shorter than that is a note, not a procedure')
+  }
+  const scope = args.scope ?? 'project'
+  if (scope === 'project' && (cwd === undefined || cwd.trim() === '')) {
+    throw new Error('skill_create with project scope requires a session working directory')
+  }
+  const root = scope === 'user'
+    ? userSkillRoot
+    : join(findProjectRoot(cwd as string), '.dsh', 'skills')
+  const directory = join(root, args.name)
+  const path = join(directory, 'SKILL.md')
+  if (existsSync(path)) {
+    throw new Error(`skill "${args.name}" already exists at ${path}; use skill_update to patch it`)
+  }
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(path, renderNewSkillFile(args), 'utf8')
+  usage?.recordActivity(skillUsageKey(scope === 'user' ? 'user-dsh' : 'project-dsh', args.name))
+  return { name: args.name, path, scope }
+}
+
+/** Split a SKILL.md into frontmatter data and body, or undefined when malformed. */
+function splitSkillFile(raw: string): { data: Record<string, unknown>; body: string } | undefined {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(raw)
+  if (match === null) return undefined
+  const parsed: unknown = parseYaml(match[1] ?? '')
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined
+  return { data: parsed as Record<string, unknown>, body: match[2] ?? '' }
+}
+
+/** Patch the skill the agent actually loaded, resolved through the active catalog. */
+async function updateSkillFile(
+  ctx: Context,
+  args: SkillUpdateArgs,
+  lookup: { cwd: string | undefined; signal?: AbortSignal; scope?: Agent | undefined },
+  usage: SkillUsageStore | undefined,
+): Promise<{ name: string; path: string }> {
+  if (!isSkillName(args.name)) {
+    throw new Error(`invalid skill name "${args.name}"`)
+  }
+  if (args.content === undefined && args.description === undefined && args.whenToUse === undefined) {
+    throw new Error('skill_update requires at least one of content, description, or whenToUse')
+  }
+  const skill = await ctx.skills.get(args.name, lookup)
+  if (skill === undefined) {
+    throw new Error(`skill "${args.name}" is unknown or no longer available`)
+  }
+  const path = skill.path
+  if (path === undefined) {
+    throw new Error(`skill "${args.name}" has no file path (provider "${skill.provider}"); only filesystem skills can be updated`)
+  }
+  const split = splitSkillFile(readFileSync(path, 'utf8'))
+  if (split === undefined) {
+    throw new Error(`skill file ${path} has no readable YAML frontmatter; fix it manually before patching`)
+  }
+  const data = split.data
+  if (args.description !== undefined) {
+    if (args.description.trim() === '') throw new Error('description must be non-empty')
+    data['description'] = args.description.trim()
+  }
+  if (args.whenToUse !== undefined) {
+    if (args.whenToUse.trim() === '') {
+      delete data['whenToUse']
+    } else {
+      data['whenToUse'] = args.whenToUse.trim()
+    }
+  }
+  const metadata = typeof data['metadata'] === 'object' && data['metadata'] !== null
+    ? { ...(data['metadata'] as Record<string, unknown>) }
+    : {}
+  metadata['updatedAt'] = new Date().toISOString()
+  data['metadata'] = metadata
+  const body = args.content !== undefined ? args.content.trim() : split.body.trim()
+  if (body.length < 40) {
+    throw new Error('skill body must stay substantive (at least 40 characters)')
+  }
+  writeFileSync(path, `---\n${stringifyYaml(data).trimEnd()}\n---\n\n${body}\n`, 'utf8')
+  usage?.recordActivity(skillUsageKey(skill.source, skill.name))
+  return { name: skill.name, path }
+}
 
 /**
  * `/name` gesture tokens from the claimed user messages, deduplicated in

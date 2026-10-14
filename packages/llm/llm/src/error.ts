@@ -71,6 +71,21 @@ const EXCEEDS_MODEL_CONTEXT = new RegExp(
 )
 
 /**
+ * Subscription-tier wording that ties a context bound to the account's plan.
+ * Kimi Code (api.kimi.com) rejects over-context requests with 401 text like
+ * "Your current plan supports only k3 up to 256K context" — a context bound,
+ * not a credential failure: the account is simply not allowed that much
+ * context on this tier. The three-part shape (plan/tier noun, a capacity verb,
+ * then "context") keeps it from matching unrelated plan/billing text.
+ */
+const PLAN_CONTEXT_LIMIT = new RegExp(
+  String.raw`\b(?:plan|tier|subscription|account)\b.{0,80}`
+  + String.raw`\b(?:supports?|allows?|limited\s+to|up\s+to)\b.{0,60}`
+  + String.raw`\bcontext\b`,
+  'i',
+)
+
+/**
  * Recognize the context-overflow wording used by OpenAI-compatible providers
  * and library adapters. Adapters pass all available provider code, type, and
  * message text so both thrown and in-band delivery styles share one classifier.
@@ -83,6 +98,7 @@ export function isContextWindowExceededError(detail: string): boolean {
     || TOO_LARGE_FOR_CONTEXT.test(detail)
     || /\b(?:input|prompt|request)\s+(?:is\s+)?too\s+(?:long|large)\s+for\s+(?:this|the)\s+model\b/i.test(detail)
     || EXCEEDS_MODEL_CONTEXT.test(detail)
+    || PLAN_CONTEXT_LIMIT.test(detail)
 }
 
 /**

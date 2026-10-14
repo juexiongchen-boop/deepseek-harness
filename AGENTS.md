@@ -85,6 +85,8 @@ When required `gh`, `pnpm`, build, test, or generator commands fail because the 
 
 ### Run relevant checks locally
 
+- Local self-check changes and source/config changes affecting Web startup must run `pnpm run doctor` before handoff; report failures and skipped stages, never treat `--quick` as full validation. Use `pnpm run doctor:watch` for automatic serialized checks and `pnpm run dsh:checked` for preflight plus the `/doctor` plugin. Configuration, architecture and limitations live in [local self-check](integrations/dsh-plugins/dsh-self-check/README.md).
+
 Run checks before pushes via [dsh-pre-push-checks](.agents/skills/dsh-pre-push-checks/SKILL.md); report only commands run. After `gh stack sync`, validate immediately; do not merge before checks pass.
 
 - Match evidence to the surface: focused tests for behavior, snapshots for model or user output, `doc-sync` for docs, build/hygiene and built smokes for published paths, and real-API e2e for provider behavior.

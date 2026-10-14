@@ -27,6 +27,12 @@ export interface ILayout {
   openDetails(): void
   /** Close the details panel. */
   closeDetails(): void
+  /** Open the sidepanel column (no-op when already open). */
+  openSidepanel(): void
+  /** Close the sidepanel column. */
+  closeSidepanel(): void
+  /** Toggle the sidepanel column (closed ⟷ contract default width). */
+  toggleSidepanel(): void
 }
 
 /** Cross-plugin panel-action face (ctx.layout). */
@@ -57,6 +63,21 @@ export class LayoutController implements ILayout {
   /** Close the details panel. */
   closeDetails(): void {
     this.#require().closeDetails()
+  }
+
+  /** Open the sidepanel column (no-op when already open). */
+  openSidepanel(): void {
+    this.#require().openSidepanel()
+  }
+
+  /** Close the sidepanel column. */
+  closeSidepanel(): void {
+    this.#require().closeSidepanel()
+  }
+
+  /** Toggle the sidepanel column (closed ⟷ contract default width). */
+  toggleSidepanel(): void {
+    this.#require().toggleSidepanel()
   }
 
   #require(): PanelActions {

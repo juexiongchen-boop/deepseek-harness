@@ -39,6 +39,10 @@ const EXPECTED_TOOLS = [
   'edit',
   'exit_plan_mode',
   'get_goal',
+  // Host-plane idea-incubator rows: registered globally (the background
+  // sessions it drives mount no preset), so every agent catalog includes them.
+  'incubator_pick',
+  'incubator_submit_proposal',
   'interrupt_agent',
   'job_kill',
   'job_list',
@@ -81,7 +85,9 @@ it('assembles the shipped Web catalog, file-reference guidance, and confined acc
   // layer holds nothing and a caller must name the agent to see anything. This
   // composes from the deployment default — what a session that names no preset
   // gets — which is the shape this test has always been about.
-  expect(ctx.tools.schemas().map(schema => schema.name)).toEqual([])
+  // Exception: the host-plane idea-incubator registers its two tools globally
+  // because the background review sessions it drives mount no preset.
+  expect(ctx.tools.schemas().map(schema => schema.name)).toEqual(['incubator_pick', 'incubator_submit_proposal'])
   const handle = await ctx.agents.create({
     sessionId: SessionId('shipped-composition'),
     setup: agentCtx => ctx.agentPresets.mount(agentCtx).then(() => undefined),

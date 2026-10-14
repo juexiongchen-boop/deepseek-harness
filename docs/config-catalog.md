@@ -335,10 +335,16 @@ export interface Config {
   maxMessageImageBytes?: number
   /** Maximum intrinsic width multiplied by height accepted for one image. */
   maxImagePixels?: number
+  /** Maximum encoded bytes accepted for one video. */
+  maxVideoBytes?: number
+  /** Maximum video count accepted in one submitted message. */
+  maxVideosPerMessage?: number
+  /** Maximum aggregate encoded video bytes accepted in one submitted message. */
+  maxMessageVideoBytes?: number
 }
 ```
 
-Source: [`packages/attachment/attachment-local/src/index.ts:24`](../packages/attachment/attachment-local/src/index.ts)
+Source: [`packages/attachment/attachment-local/src/index.ts:40`](../packages/attachment/attachment-local/src/index.ts)
 
 <a id="deepseek-aidsh-bash-local"></a>
 
@@ -800,6 +806,42 @@ export interface Config {
 ```
 
 Source: [`packages/host/webserver/src/index.ts:45`](../packages/host/webserver/src/index.ts)
+
+<a id="deepseek-aidsh-idea-incubator"></a>
+
+## `@deepseek-ai/dsh-idea-incubator`
+
+Requires: `tools`
+
+```ts config-catalog
+/** Host-plane incubator configuration. */
+export interface Config {
+  /** Master switch; false still registers the model tools but never runs a pass (default true). */
+  enabled?: boolean
+  /** Wall-clock minutes between scheduled passes (default 720 = 12h). */
+  intervalMinutes?: number
+  /** Delay before the startup catch-up pass, in milliseconds (default 30000). */
+  startupDelayMs?: number
+  /** A 孵化中 claim older than this is recovered to 待孵化 — crash fallback (default 120). */
+  staleIncubatingMinutes?: number
+  /** Cooldown between chained/event-driven passes, in minutes (default 10). */
+  chainDelayMinutes?: number
+  /** Non-fallback passes per UTC day; beyond it only the fallback interval runs (default 24). */
+  maxRunsPerDay?: number
+  /** Stable id of the dedicated background session (default 'idea-incubator'). */
+  sessionId?: string
+  /** Board file override; defaults to `<dsh-home>/todo-board.db`. */
+  dbPath?: string
+  /** Background session cwd override; defaults to the harness home. */
+  cwd?: string
+  /** Provider override; empty folds the deployment's default model selection. */
+  provider?: string
+  /** Model override; empty folds the deployment's default model selection. */
+  model?: string
+}
+```
+
+Source: [`packages/usage/idea-incubator/src/index.ts:60`](../packages/usage/idea-incubator/src/index.ts)
 
 <a id="deepseek-aidsh-invariants"></a>
 
@@ -1277,6 +1319,26 @@ export interface ReconnectConfig {
 
 Source: [`packages/mcp/mcp-client/src/index.ts:98`](../packages/mcp/mcp-client/src/index.ts)
 
+<a id="deepseek-aidsh-media-autodisplay"></a>
+
+## `@deepseek-ai/dsh-media-autodisplay`
+
+Requires: `attachments`
+
+```ts config-catalog
+/** Plugin config (all optional — `Config` supplies the defaults). */
+export interface Config {
+  /** Disable the auto-display behavior entirely (default false). */
+  disabled?: boolean
+  /** Maximum directory depth for the end-of-turn media scan. */
+  maxDepth?: number
+  /** Maximum number of media files committed and displayed per turn. */
+  maxFiles?: number
+}
+```
+
+Source: [`packages/media/media-autodisplay/src/index.ts:40`](../packages/media/media-autodisplay/src/index.ts)
+
 <a id="deepseek-aidsh-message-feedback"></a>
 
 ## `@deepseek-ai/dsh-message-feedback`
@@ -1460,6 +1522,56 @@ export interface Config {
 ```
 
 Source: [`packages/guard/repeat-tool-reminder/src/index.ts:28`](../packages/guard/repeat-tool-reminder/src/index.ts)
+
+<a id="deepseek-aidsh-review-host"></a>
+
+## `@deepseek-ai/dsh-review-host`
+
+Requires: `llm`
+
+```ts config-catalog
+/** Host-plane reviewer configuration. */
+export interface Config {
+  /** Wall-clock minutes between scheduled review passes (default 360 = 6h). */
+  intervalMinutes?: number
+  /** Delay before the first startup catch-up pass, in milliseconds (default 5000). */
+  startupDelayMs?: number
+  /** Maximum sessions read and distilled per pass, oldest review frontier first (default 50). */
+  maxSessions?: number
+  /** Minimum new conversation text to attempt a distillation (default 400). */
+  minChars?: number
+  /** Maximum output tokens of one distillation call (default 2000). */
+  maxTokens?: number
+  /** Provider override; empty folds the session's own request header. */
+  provider?: string
+  /** Model override; empty folds the session's own request header. */
+  model?: string
+  /** USER profile character budget (default 1375). */
+  userProfileChars?: number
+  /** MEMORY note character budget (default 2200). */
+  memoryNoteChars?: number
+  /** Directory name under the workspace root holding memory data (default `.dsh`). */
+  dirName?: string
+  /** Harness home override; defaults to `$DSH_HOME` or `~/.dsh`. */
+  dshHome?: string
+  /** One-shot external-trigger mode: one pass, then app exit (default: env DSH_REVIEW_ONCE). */
+  once?: boolean
+  /** Scan the error whiteboard for draft lessons after each pass (default true). */
+  errorsDistill?: boolean
+  /** Error whiteboard path (default `$DSH_ERRORS_DB` or `<dshHome>/errors.db`). */
+  errorsDbPath?: string
+  /** Provider override for error distillation; empty folds the pass's last route. */
+  errorsDistillProvider?: string
+  /** Model override for error distillation; empty folds the pass's last route. */
+  errorsDistillModel?: string
+  /** Maximum output tokens of one error-distillation call (default 3000). */
+  errorsDistillMaxTokens?: number
+  /** Maximum error candidates sent to the model per pass (default 10). */
+  errorsDistillMaxCandidates?: number
+}
+```
+
+Source: [`packages/context/review-host/src/index.ts:38`](../packages/context/review-host/src/index.ts)
 
 <a id="deepseek-aidsh-sandbox-local"></a>
 
@@ -1833,6 +1945,115 @@ export interface Config {
 
 Source: [`packages/settings/settings-file/src/index.ts:21`](../packages/settings/settings-file/src/index.ts)
 
+<a id="deepseek-aidsh-shared-context"></a>
+
+## `@deepseek-ai/dsh-shared-context`
+
+Requires: `tools` · `systemPrompt`
+
+```ts config-catalog
+/** Plugin configuration: injection budget, database placement, and auto-summary policy. */
+export interface Config {
+  /**
+   * Maximum records auto-injected into each turn's runtime context (default 0 =
+   * conversations are isolated; records are read back on demand via context_read).
+   * A value > 0 injects the N most recent index summaries every turn.
+   */
+  maxInjectRecords?: number
+  /** Maximum characters of each injected record's summary (default 320). */
+  injectContentChars?: number
+  /** SQLite file name under the workspace's context directory (default `shared-context.db`). */
+  dbFileName?: string
+  /** Directory name under the workspace root holding the database (default `.dsh`). */
+  dirName?: string
+  /** Auto-summarize each conversation into a record when its agent is disposed (default true). */
+  autoSummarize?: boolean
+  /** Auto-capture decisive moments (goal completion/block, user confirmation, stated preferences) as records (default true). */
+  autoCapture?: boolean
+  /** Provider override for auto-summarization; empty uses the session's routed model. */
+  summaryProvider?: string
+  /** Model override for auto-summarization; empty uses the session's routed model. */
+  summaryModel?: string
+  /** Maximum tokens for one auto-summarization call (default 600). */
+  summaryMaxTokens?: number
+  /** Minimum conversation text length to attempt auto-summarization (default 120). */
+  minSummaryChars?: number
+  /** Character budget for the injected USER profile block (default 1375, Hermes USER.md). */
+  userProfileChars?: number
+  /** Character budget for the injected MEMORY note block (default 2200, Hermes MEMORY.md). */
+  memoryNoteChars?: number
+  /** Inject the user-authored SOUL identity file into the stable system-prompt layer (default true). */
+  soul?: boolean
+  /** SOUL file name resolved at `<cwd>/<dirName>/` and the harness home (default `SOUL.md`). */
+  soulFileName?: string
+  /**
+   * USER profile file name resolved at `<cwd>/<dirName>/` and the harness home
+   * (default `USER.md`). The file is the durable, cross-workspace home of user
+   * preferences, injected into the stable layer beside the per-workspace
+   * `user-profile` records. Empty disables the file entirely.
+   */
+  userProfileFileName?: string
+  /**
+   * MEMORY file name resolved at `<cwd>/<dirName>/` and the harness home
+   * (default `MEMORY.md`). The file is the durable, cross-workspace home of
+   * environment facts and work-process lessons, injected into the stable layer
+   * beside the per-workspace `memory-note` records. Empty disables the file.
+   */
+  memoryNoteFileName?: string
+  /**
+   * LESSONS file name resolved at `<cwd>/<dirName>/` and the harness home
+   * (default `LESSONS.md`). The file is the auto-exported index of approved
+   * error-log lessons (`errors.db` lessons table, maintained by errors.mjs),
+   * injected into the stable layer so distilled rules are always visible at
+   * conversation start instead of relying on the agent reading them. Empty
+   * disables the file.
+   */
+  lessonsFileName?: string
+  /** Harness home override for the global SOUL file; defaults to `$DSH_HOME` or `~/.dsh`. */
+  dshHome?: string
+  /** Optional stable platform hint (reserved for multi-platform deployments; empty disables). */
+  platformHint?: string
+  /** Optional stable environment hint (reserved for multi-environment deployments; empty disables). */
+  environmentHint?: string
+  /** Background conversation distillation into skills/profile/memory records (default true). */
+  distill?: boolean
+  /** Distill every N completed turns (default 10); the agent's disposal always distills. */
+  distillEveryTurns?: number
+  /** Distill the remaining conversation when the agent is disposed (default true). */
+  distillOnDispose?: boolean
+  /** Minimum new conversation text to attempt a distillation (default 400). */
+  distillMinChars?: number
+  /** Maximum tokens for one distillation call (default 2000). */
+  distillMaxTokens?: number
+  /** Provider override for distillation; empty uses the session's routed model. */
+  distillProvider?: string
+  /** Model override for distillation; empty uses the session's routed model. */
+  distillModel?: string
+  /** Time-based background review of persisted sessions (default true). */
+  review?: boolean
+  /** Wall-clock minutes between background review passes (default 360 = 6h). */
+  reviewIntervalMinutes?: number
+  /** Delay before the first startup catch-up pass, in milliseconds (default 5000). */
+  reviewStartupDelayMs?: number
+  /** Maximum sessions read and distilled per review pass, oldest review frontier first (default 50). */
+  reviewMaxSessions?: number
+  /** Provider override for background review; empty folds the session's own route. */
+  reviewProvider?: string
+  /** Model override for background review; empty folds the session's own route. */
+  reviewModel?: string
+  /** Scan the error whiteboard for draft lessons after each review pass (default true). */
+  reviewErrorsDistill?: boolean
+  /** Error whiteboard path (default `$DSH_ERRORS_DB` or `<dshHome>/errors.db`). */
+  errorsDbPath?: string
+  /** Maximum error candidates distilled per review pass (default 10). */
+  reviewErrorsDistillMaxCandidates?: number
+  /** Maximum output tokens of one error-distillation call (default 3000). */
+  reviewErrorsDistillMaxTokens?: number
+}
+```
+
+Source: [`packages/context/shared-context/src/index.ts:69`](../packages/context/shared-context/src/index.ts)
+
 <a id="deepseek-aidsh-shell-env"></a>
 
 ## `@deepseek-ai/dsh-shell-env`
@@ -1894,10 +2115,18 @@ export interface Config {
   watchFollowSymlinks?: boolean
   /** Bundled skill root; defaults to `$DSH_BUNDLED_SKILL_DIR` when default roots are included, otherwise mounts none. */
   bundledSkillDir?: string
+  /** Deterministic lifecycle curator for agent-created skills (default true). */
+  curator?: boolean
+  /** Days without activity after which an agent-created skill is marked stale in the catalog (default 30). */
+  curatorStaleDays?: number
+  /** Days without activity after which an agent-created skill is moved to `.archive/` (default 90; never deleted). */
+  curatorArchiveDays?: number
+  /** Minimum hours between curator passes (default 168 = 7 days). */
+  curatorMinIntervalHours?: number
 }
 ```
 
-Source: [`packages/skill/skill-filesystem/src/index.ts:49`](../packages/skill/skill-filesystem/src/index.ts)
+Source: [`packages/skill/skill-filesystem/src/index.ts:51`](../packages/skill/skill-filesystem/src/index.ts)
 
 <a id="deepseek-aidsh-spill-local"></a>
 
@@ -2287,7 +2516,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/terminal/terminal-bash/src/config.ts:6`](../packages/terminal/terminal-bash/src/config.ts)
+Source: [`packages/terminal/terminal-bash/src/config.ts:38`](../packages/terminal/terminal-bash/src/config.ts)
 
 <a id="deepseek-aidsh-time-context"></a>
 
@@ -2322,6 +2551,20 @@ export interface Config {
 ```
 
 Source: [`packages/context/tmux-context/src/index.ts:34`](../packages/context/tmux-context/src/index.ts)
+
+<a id="deepseek-aidsh-todo-board"></a>
+
+## `@deepseek-ai/dsh-todo-board`
+
+```ts config-catalog
+/** Constructor options: the storage path override exists for tests/smoke. */
+export interface TodoBoardServiceOptions {
+  /** Absolute SQLite file path; defaults to `<dsh-home>/todo-board.db`. */
+  dbPath?: string
+}
+```
+
+Source: [`packages/usage/todo-board/src/index.ts:181`](../packages/usage/todo-board/src/index.ts)
 
 <a id="deepseek-aidsh-token-meter"></a>
 
@@ -2367,10 +2610,12 @@ export interface Config {
   maxOutputChars?: number
   /** Model-facing tool description; deployments may describe their environment. */
   description?: string
+  /** Expose sandbox_permissions escalation when a sandbox provider and policy are mounted (default true). */
+  enableSandboxEscalation?: boolean
 }
 ```
 
-Source: [`packages/shell/tool-bash-persistent/src/index.ts:405`](../packages/shell/tool-bash-persistent/src/index.ts)
+Source: [`packages/shell/tool-bash-persistent/src/index.ts:513`](../packages/shell/tool-bash-persistent/src/index.ts)
 
 <a id="deepseek-aidsh-tool-fs"></a>
 
@@ -2392,7 +2637,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/fs/tool-fs/src/index.ts:25`](../packages/fs/tool-fs/src/index.ts)
+Source: [`packages/fs/tool-fs/src/index.ts:26`](../packages/fs/tool-fs/src/index.ts)
 
 <a id="deepseek-aidsh-tool-fs-search"></a>
 
@@ -2566,10 +2811,14 @@ Requires: `agents` · `tools` · `skills`
 export interface Config {
   /** Maximum normalized description length rendered in the session catalog; minimum 3. */
   catalogDescriptionMaxLength?: number
+  /** Harness home override for user-scope skill writes and the usage store; defaults to `$DSH_HOME` or `~/.dsh`. */
+  dshHome?: string
+  /** Record skill loads/writes into the shared usage store that feeds the curator (default true). */
+  usageTracking?: boolean
 }
 ```
 
-Source: [`packages/skill/tool-skill/src/index.ts:61`](../packages/skill/tool-skill/src/index.ts)
+Source: [`packages/skill/tool-skill/src/index.ts:68`](../packages/skill/tool-skill/src/index.ts)
 
 <a id="deepseek-aidsh-tool-str-replace-editor"></a>
 
@@ -3038,6 +3287,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@deepseek-ai/dsh-client-ui-deliverables` — requires `systemPrompt` ([`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-directory-picker-browse` ([`packages/client/ui-directory-picker-browse/src/index.ts`](../packages/client/ui-directory-picker-browse/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-directory-picker-native` ([`packages/client/ui-directory-picker-native/src/index.ts`](../packages/client/ui-directory-picker-native/src/index.ts))
+- `@deepseek-ai/dsh-client-ui-git-history` ([`packages/client/ui-git-history/src/index.ts`](../packages/client/ui-git-history/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-goal` ([`packages/client/ui-goal/src/index.ts`](../packages/client/ui-goal/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-input-trigger` ([`packages/client/ui-input-trigger/src/index.ts`](../packages/client/ui-input-trigger/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-jobs` ([`packages/client/ui-jobs/src/index.ts`](../packages/client/ui-jobs/src/index.ts))
@@ -3055,9 +3305,12 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@deepseek-ai/dsh-client-ui-skill` ([`packages/client/ui-skill/src/index.ts`](../packages/client/ui-skill/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-subagent` ([`packages/client/ui-subagent/src/index.ts`](../packages/client/ui-subagent/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-theme` ([`packages/client/ui-theme/src/index.ts`](../packages/client/ui-theme/src/index.ts))
+- `@deepseek-ai/dsh-client-ui-todo` ([`packages/client/ui-todo/src/index.ts`](../packages/client/ui-todo/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-tool` ([`packages/client/ui-tool/src/index.ts`](../packages/client/ui-tool/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-trajectory` ([`packages/client/ui-trajectory/src/index.ts`](../packages/client/ui-trajectory/src/index.ts))
+- `@deepseek-ai/dsh-client-ui-usage-monitor` ([`packages/client/ui-usage-monitor/src/index.ts`](../packages/client/ui-usage-monitor/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-user-questions` ([`packages/client/ui-user-questions/src/index.ts`](../packages/client/ui-user-questions/src/index.ts))
+- `@deepseek-ai/dsh-client-ui-voice-input` ([`packages/client/ui-voice-input/src/index.ts`](../packages/client/ui-voice-input/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-workflow-run` ([`packages/client/ui-workflow-run/src/index.ts`](../packages/client/ui-workflow-run/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-workspace` ([`packages/client/ui-workspace/src/index.ts`](../packages/client/ui-workspace/src/index.ts))
 - `@deepseek-ai/dsh-command-compact` — requires `commands` · `compaction` ([`packages/compaction/command-compact/src/index.ts`](../packages/compaction/command-compact/src/index.ts))
@@ -3067,10 +3320,12 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@deepseek-ai/dsh-cordis-client-runner` ([`packages/extensions/cordis-client-runner/src/index.ts`](../packages/extensions/cordis-client-runner/src/index.ts))
 - `@deepseek-ai/dsh-fs-e2b` — requires `e2b` ([`packages/e2b/fs-e2b/src/index.ts`](../packages/e2b/fs-e2b/src/index.ts))
 - `@deepseek-ai/dsh-fs-observation-policy` ([`packages/fs/fs-observation-policy/src/index.ts`](../packages/fs/fs-observation-policy/src/index.ts))
+- `@deepseek-ai/dsh-git-history` — requires `subprocess` ([`packages/usage/git-history/src/index.ts`](../packages/usage/git-history/src/index.ts))
 - `@deepseek-ai/dsh-goal-round-driver` — requires `agents` · `goals` · `sessions` ([`packages/goal/goal-round-driver/src/index.ts`](../packages/goal/goal-round-driver/src/index.ts))
 - `@deepseek-ai/dsh-host-directory-picker-auto` — requires `webServer` · `loader` ([`packages/host/directory-picker-auto/src/index.ts`](../packages/host/directory-picker-auto/src/index.ts))
 - `@deepseek-ai/dsh-host-directory-picker-native` ([`packages/host/directory-picker-native/src/index.ts`](../packages/host/directory-picker-native/src/index.ts))
 - `@deepseek-ai/dsh-host-plugin-inventory` — requires `loader` ([`packages/host/plugin-inventory/src/index.ts`](../packages/host/plugin-inventory/src/index.ts))
+- `@deepseek-ai/dsh-host-voice-input` — requires `subprocess` ([`packages/host/voice-input/src/index.ts`](../packages/host/voice-input/src/index.ts))
 - `@deepseek-ai/dsh-llm` ([`packages/llm/llm/src/index.ts`](../packages/llm/llm/src/index.ts))
 - `@deepseek-ai/dsh-lsp` ([`packages/lsp/lsp/src/index.ts`](../packages/lsp/lsp/src/index.ts))
 - `@deepseek-ai/dsh-schedule` — requires `agents` · `sessions` · `tools` · `sessionPersistence` ([`packages/schedule/schedule/src/index.ts`](../packages/schedule/schedule/src/index.ts))
@@ -3088,6 +3343,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@deepseek-ai/dsh-tool-call-timeout-policy` — requires `tools` ([`packages/guard/timeout-policy/src/index.ts`](../packages/guard/timeout-policy/src/index.ts))
 - `@deepseek-ai/dsh-tool-cordis` — requires `tools` · `systemPrompt` · `dynamicCordisRunner` · `cordisInspect` ([`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts))
 - `@deepseek-ai/dsh-tool-subagent-control` — requires `tools` · `subagents` ([`packages/subagent/tool-subagent-control/src/index.ts`](../packages/subagent/tool-subagent-control/src/index.ts))
+- `@deepseek-ai/dsh-usage-monitor` — requires `credentials` ([`packages/usage/usage-monitor/src/index.ts`](../packages/usage/usage-monitor/src/index.ts))
 - `@deepseek-ai/dsh-user-questions` ([`packages/interaction/user-questions/src/index.ts`](../packages/interaction/user-questions/src/index.ts))
 - `@deepseek-ai/dsh-workspace` — requires `storageDomain` · `sessionPersistence` ([`packages/workspace/workspace/src/index.ts`](../packages/workspace/workspace/src/index.ts))
 

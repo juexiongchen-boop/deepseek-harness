@@ -211,7 +211,7 @@ export function GitHistoryPopup({ useCwd, loadLog, loadBranches, loadStatus }: G
 
           {loading && log === null && <div className={css.hint}>加载中…</div>}
 
-          {log !== null && (
+          {log !== null && log.commits.length > 0 && (
             <div className={css.commits}>
               {log.commits.map(commit => (
                 <div key={commit.hash} className={css.commit}>
@@ -225,6 +225,10 @@ export function GitHistoryPopup({ useCwd, loadLog, loadBranches, loadStatus }: G
               ))}
               {log.isShallow && <div className={css.hint}>浅克隆：仅显示最近 {log.commits.length} 条提交</div>}
             </div>
+          )}
+
+          {log !== null && log.commits.length === 0 && error === null && (
+            <div className={css.hint}>暂无提交记录 —— 该工作区还没有任何 commit</div>
           )}
 
           <button

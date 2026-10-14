@@ -30,6 +30,33 @@ An unresolved name reports that the skill is unknown or no longer available. Inv
 
 Tool execution does not add a synthetic context message. Its freshly loaded result is already recorded as the tool result and becomes available to the next model step without duplicating the body. Only the catalog projection adds replacement summaries.
 
+## Tools: `skill_create` and `skill_update`
+
+The write loop that lets an agent retain reusable procedures as skills.
+
+`skill_create` writes a directory-bundle skill `<root>/<name>/SKILL.md` with provenance frontmatter (`metadata.createdBy: agent`, `createdAt`). Project scope (default) resolves the git project root from the calling session's cwd and writes `.dsh/skills`; user scope writes `<dshHome>/skills` and is visible across workspaces — gating user-scope writes (e.g. a `tools/pre-execute` permission layer) is the deployment's call. Existing skills are refused; `skill_update` is the patch path.
+
+| Arg | Type | Notes |
+|---|---|---|
+| `name` | string (required) | Kebab-case; no PR numbers, error strings, or codenames. |
+| `description` | string (required) | One-line routing description shown in the catalog. |
+| `content` | string (required) | Markdown body, at least 40 characters — a shorter text is a note, not a procedure. |
+| `whenToUse` | string | Optional extra routing guidance. |
+| `scope` | `project` \| `user` | Default `project`. |
+
+`skill_update` resolves the skill through the calling agent's active catalog (`ctx.skills.get`) and rewrites the file in place: frontmatter fields `description`/`whenToUse` are replaced when given (all other frontmatter, including provenance, is preserved and `metadata.updatedAt` is set), and `content` replaces the body when given. Skills without a file path (non-filesystem providers) cannot be updated.
+
+| Arg | Type | Notes |
+|---|---|---|
+| `name` | string (required) | Exact skill name from the catalog. |
+| `content` | string | Replacement markdown body. |
+| `description` | string | Replacement routing description. |
+| `whenToUse` | string | Replacement routing guidance; an empty value removes the field. |
+
+At least one of `content`, `description`, `whenToUse` is required. New and updated bundle files are picked up by the filesystem provider's watcher and join later catalogs without a restart.
+
+Both write tools, and every successful `skill` load, record activity into the shared usage store (`<dshHome>/skills-usage.json`, key `<source>:<name>`) that feeds the skill-filesystem curator's stale/archive lifecycle. `usageTracking: false` disables recording; `dshHome` overrides the harness home used for the store and user-scope writes.
+
 ## Model Experience
 
 ### Session catalog
@@ -48,7 +75,7 @@ A skill is a reusable set of task-specific instructions. The following skills ar
 - `<name>`: <normalized-and-capped-description>
 </available_skills>
 
-If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.
+If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. When in doubt, load: loading a skill is cheap, missing an applicable one is expensive — prefer loading any skill whose description plausibly relates to the task. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.
 A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.
 </system-reminder>
 ```

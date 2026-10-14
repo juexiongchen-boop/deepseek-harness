@@ -68,6 +68,11 @@
   config:
     sampleOverCapGlobResults: false
 
+# ── media auto-display ─────────────────────────────────────────────────────
+
+- id: media-autodisplay
+  name: '@deepseek-ai/dsh-media-autodisplay'
+
 # ── background jobs ────────────────────────────────────────────────────────
 
 # Only the model-facing controls. The task REGISTRY stays on the host plane:

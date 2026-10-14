@@ -106,6 +106,8 @@ describe('LlmRuntime', () => {
     expect(isContextWindowExceededError('input is too long for this model')).toBe(true)
     expect(isContextWindowExceededError('request too large for model context')).toBe(true)
     expect(isContextWindowExceededError('input exceeds the model context window limit')).toBe(true)
+    expect(isContextWindowExceededError('Your current plan supports only k3 up to 256K context. 1M context is available on higher-tier Kimi Code plans.')).toBe(true)
+    expect(isContextWindowExceededError('401 {"error":{"type":"authentication_error","message":"Your current plan supports only k3 up to 256K context."}}')).toBe(true)
   })
 
   it('does not mistake unrelated input validation for context-window overflow', () => {
@@ -113,6 +115,8 @@ describe('LlmRuntime', () => {
     expect(isContextWindowExceededError('invalid input: temperature exceeds maximum allowed value')).toBe(false)
     expect(isContextWindowExceededError('input exceeds maximum allowed value')).toBe(false)
     expect(isContextWindowExceededError('context window size must be positive')).toBe(false)
+    // A plan-bound quota wall must NOT be mistaken for a context bound.
+    expect(isContextWindowExceededError('403 You have reached your weekly (7-day) usage limit.')).toBe(false)
   })
 
   it('distinguishes exhausted account quota from transient rate limiting', () => {
@@ -382,7 +386,6 @@ describe('LlmRuntime', () => {
           [Symbol.asyncIterator](): AsyncIterator<StreamChunk> {
             return {
               // Third-party adapters can reject with arbitrary values.
-              // oxlint-disable-next-line typescript/prefer-promise-reject-errors
               next: () => Promise.reject('plain provider failure'),
             }
           },

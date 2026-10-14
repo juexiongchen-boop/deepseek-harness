@@ -25,6 +25,19 @@
 | `watchPollIntervalMs` | `100` | Chokidar 轮询／稳定性间隔和缺失路径探测间隔。 |
 | `watchMaxProjects` | `128` | watcher LRU 中保留的不同项目根数量上限。 |
 | `watchFollowSymlinks` | `true` | 监视现有根时跟随符号链接。 |
+| `curator` | `true` | 面向 agent 创建 skill 的确定性生命周期 curator。 |
+| `curatorStaleDays` | `30` | 多少天无活动后，agent 创建 skill 的目录描述追加 `[stale: …]` 标记。 |
+| `curatorArchiveDays` | `90` | 多少天无活动后，agent 创建 skill 移入 `<root>/.archive/`（永不删除）。 |
+| `curatorMinIntervalHours` | `168` | curator 两次运行的最小间隔小时数（7 天）。 |
+
+## 生命周期 Curator
+
+curator 防止 agent 写入的 skill 无限堆积，只使用确定性的时间遥测，不做 LLM 审计。它读取共享用量存储（`<dshHome>/skills-usage.json`，由 `@deepseek-ai/dsh-tool-skill` 在每次 skill 加载与写入时记录），并对每个本地根应用两种转换：
+
+- **Stale（过期标记）**：agent 创建的 skill（`metadata.createdBy` 为 `agent` 或 `distiller`）若最近活动（用量记录，其次 frontmatter `createdAt`，再次目录 mtime）超过 `curatorStaleDays`，其目录描述追加 `[stale: unused for Nd]` 标记，提示用 `skill_update` 修补或有意识地归档。
+- **Archive（归档）**：超过 `curatorArchiveDays` 时，bundle 目录移入 `<root>/.archive/`（重名追加 `-2`、`-3`……后缀）。归档的 skill 永不删除，且不参与发现与监视；把目录移回即可恢复。
+
+带 `metadata.pinned: true` 的 skill 与无 agent provenance 的 skill（用户手写）永远不会被标记或归档。每次运行最多一次，经用量存储的 `curatorLastRunAt` 标记节流，并在目录发现期间惰性触发。`curator: false` 同时关闭标记与归档。
 
 ## 发现
 

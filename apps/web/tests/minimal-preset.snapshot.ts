@@ -111,6 +111,8 @@ describe('minimal agent preset', () => {
         "prompt": "You are a helpful software engineer assistant.",
         "tools": [
           "bash",
+          "incubator_pick",
+          "incubator_submit_proposal",
           "str_replace_editor",
         ],
       }

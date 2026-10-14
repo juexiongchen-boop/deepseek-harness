@@ -90,9 +90,9 @@ describe('ui-theme apply', () => {
     const before = await bench()
     declareItems(before.slots)
     await before.ctx.plugin({ inject: [...inject], apply }).await()
-    expect(before.locale.bind(SETTINGS_NS)('appearance.title')).toBe('外观')
+    expect(before.locale.bind(SETTINGS_NS)('appearance.skin.title')).toBe('风格')
     before.locale.setLocale('en')
-    expect(before.locale.bind(SETTINGS_NS)('appearance.title')).toBe('Appearance')
+    expect(before.locale.bind(SETTINGS_NS)('appearance.skin.title')).toBe('Style')
     const entry = before.slots.entries(SLOT).find(e => e.component === AppearanceRow)!
     expect(entry.options).toMatchObject({ id: 'appearance', order: 10 })
 
@@ -105,7 +105,7 @@ describe('ui-theme apply', () => {
     expect(after.slots.entries(SLOT).some(e => e.component === AppearanceRow)).toBe(true)
   })
 
-  it('projects service snapshots into the row store and routes face writes back', async () => {
+  it('projects service snapshots into the row store and routes skin writes back through the face', async () => {
     const b = await bench()
     declareItems(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
@@ -115,26 +115,16 @@ describe('ui-theme apply', () => {
 
     const { instance, face } = faceOf(b.slots)
     // The inject-time re-sync sealed the init window: the mirror is current.
-    expect(instance.getSnapshot().preference).toBe('dark')
+    // (pixterm is not registered in this bench, so the durable default does
+    // not resolve to the fallback skin here.)
+    expect(instance.getSnapshot().skin).toBe('default')
     // Copy rides the standard locale seat: the entry declares the namespace.
     expect(b.slots.entries(SLOT).find(e => e.component === AppearanceRow)!.locale).toBe(SETTINGS_NS)
 
-    face.setTheme('system')
-    expect(theme.getTheme().preference).toBe('system')
-    expect(instance.getSnapshot().preference).toBe('system')
-    await vi.waitFor(() => { expect(b.mutate).toHaveBeenCalledTimes(2) })
-  })
-
-  it('routes skin writes through the face and mirrors them in the store', async () => {
-    const b = await bench()
-    declareItems(b.slots)
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const theme = b.ctx.get('theme') as ThemeRuntime
-    const { instance, face } = faceOf(b.slots)
-    expect(instance.getSnapshot().skin).toBe('default')
     face.setSkin('neumorphism')
     expect(theme.getTheme().skin).toBe('neumorphism')
     expect(instance.getSnapshot().skin).toBe('neumorphism')
+    await vi.waitFor(() => { expect(b.mutate).toHaveBeenCalledTimes(2) })
   })
 
   it('loads Host settings at boot, refreshes its namespace, and keeps remote browsers process-local', async () => {
@@ -212,7 +202,7 @@ describe('ui-theme apply', () => {
     await fiber.dispose()
     expect(b.slots.entries(SLOT)).toHaveLength(0)
     // Dictionary disposal: translation falls back to the bare key.
-    expect(b.locale.bind(SETTINGS_NS)('appearance.title')).toBe('appearance.title')
+    expect(b.locale.bind(SETTINGS_NS)('appearance.skin.title')).toBe('appearance.skin.title')
 
     // Never-declared bench: the effect disposer's dispose arm stays undefined.
     const quiet = await bench()

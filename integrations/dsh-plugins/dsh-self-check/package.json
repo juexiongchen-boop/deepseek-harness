@@ -1,0 +1,8 @@
+{
+  "name": "@deepseek-ai/dsh-local-self-check",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./index.mjs" },
+  "description": "Local startup diagnostics and a human /doctor command for the source checkout."
+}

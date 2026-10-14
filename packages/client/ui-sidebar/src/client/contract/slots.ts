@@ -1,7 +1,7 @@
 /**
  * Sidebar slot contract: the registrant-side props composition for the
  * layout-owned `sidebar` slot, plus the holes this shell declares. The shell
- * owns column geometry (fold state machine, brand row, New Session);
+ * owns column geometry (fold state machine, live clock);
  * everything between the section header and the list bottom is the
  * `sidebar.workspaces` registrant's (ui-workspace), and the foot is the
  * `sidebar.settings` registrant's (ui-settings), followed by optional footer
@@ -33,6 +33,23 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      * package's 'sidebar' entry; each action receives only the column state.
      */
     'sidebar.footer.action': { kind: 'list'; scope: 'root'; owner: SidebarFooterActionOwnerProps }
+    /**
+     * The workbench: a bounded, independently scrollable region between the
+     * workspace browser and the foot, aggregating the user's tool plugins
+     * (成果日历 / 看板 / 画布 …) as entry cards. Declared by this package's
+     * 'sidebar' entry; each tool plugin registers one list entry whose card
+     * opens the plugin's own floating panel/overlay. The shell owns only the
+     * region geometry (scroll container); occupants own their cards.
+     */
+    'sidebar.workbench': { kind: 'list'; scope: 'root'; owner: SidebarWorkbenchOwnerProps }
+    /**
+     * The todo board: a fixed-height section between the workbench and the
+     * workspace browser (待办事项), a sibling of both. Declared by this
+     * package's 'sidebar' entry; ui-todo registers the whole section
+     * (header with count badge + clear-done action, scrollable fixed-height
+     * list, add input). The shell owns nothing but the seat's position.
+     */
+    'sidebar.todo': { kind: 'single'; scope: 'root'; owner: SidebarTodoOwnerProps }
   }
 }
 
@@ -62,6 +79,18 @@ export interface SidebarFooterActionOwnerProps {
   wide: boolean
 }
 
+/** Owner share of the workbench gallery region: the column display state only. */
+export interface SidebarWorkbenchOwnerProps {
+  /** Whether the sidebar renders wide content (false = 56px rail). */
+  wide: boolean
+}
+
+/** Owner share of the todo-board section: the column display state only. */
+export interface SidebarTodoOwnerProps {
+  /** Whether the sidebar renders wide content (false = 56px rail). */
+  wide: boolean
+}
+
 /**
  * Registrant-private injected share (arrives via the register inject
  * factory). The shell keeps only its own controls: starting a Session from
@@ -85,5 +114,5 @@ export type SidebarRootInjected = {
  */
 export type SidebarRootComponentProps =
   PropsRuntime<'sidebar'>
-  & PropsRenderSlots<'sidebar.workspaces' | 'sidebar.settings' | 'sidebar.footer.action'>
+  & PropsRenderSlots<'sidebar.workspaces' | 'sidebar.settings' | 'sidebar.footer.action' | 'sidebar.workbench' | 'sidebar.todo'>
   & SidebarRootInjected & PropsLocale<'sidebar'>

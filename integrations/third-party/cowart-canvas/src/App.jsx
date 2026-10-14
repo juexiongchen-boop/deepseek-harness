@@ -4,6 +4,7 @@ import {
   ArrowRightToolbarItem,
   ArrowToolbarItem,
   ArrowUpToolbarItem,
+  AssetRecordType,
   AssetToolbarItem,
   Box,
   CheckBoxToolbarItem,
@@ -66,6 +67,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import aiHtmlToolIconRaw from './assets/ai-html.svg?raw'
 import aiImageToolIconRaw from './assets/ai-image.svg?raw'
 import aiSlidesToolIconRaw from './assets/ai-slides.svg?raw'
+import aiVideoToolIconRaw from './assets/ai-video.svg?raw'
 import annotationToolIconRaw from './assets/tool-comment.svg?raw'
 import {
   sendTrackedWidgetMessage,
@@ -102,6 +104,8 @@ const AI_DRAFT_HOLDER_LABEL = 'AI HTML'
 const AI_SLIDES_TOOL_ID = 'ai-slides'
 const AI_SLIDES_LABEL = 'AI Slides'
 const AI_SLIDES_PRESENT_LABEL = '演示 Slides'
+const AI_VIDEO_TOOL_ID = 'ai-video'
+const AI_VIDEO_HOLDER_LABEL = 'AI 视频'
 const COWART_EXPORT_LABEL = '导出'
 const COWART_EXPORT_IMAGE_LABEL = '导出为图片'
 const COWART_EXPORT_HTML_LABEL = '导出为 HTML'
@@ -111,6 +115,8 @@ const AI_IMAGE_HOLDER_DEFAULT_W = 512
 const AI_IMAGE_HOLDER_DEFAULT_H = 683
 const AI_DRAFT_HOLDER_DEFAULT_W = 1024
 const AI_DRAFT_HOLDER_DEFAULT_H = 576
+const AI_VIDEO_HOLDER_DEFAULT_W = 640
+const AI_VIDEO_HOLDER_DEFAULT_H = 360
 const AI_SLIDES_PADDING = 12
 const AI_SLIDES_DEFAULT_W = AI_DRAFT_HOLDER_DEFAULT_W + AI_SLIDES_PADDING * 2
 const AI_SLIDES_DEFAULT_H = AI_DRAFT_HOLDER_DEFAULT_H + AI_SLIDES_PADDING * 2
@@ -272,6 +278,14 @@ const aiSlidesToolIcon = (
     dangerouslySetInnerHTML={{ __html: aiSlidesToolIconSvg }}
   />
 )
+const aiVideoToolIconSvg = aiVideoToolIconRaw.replaceAll('black', 'currentColor')
+const aiVideoToolIcon = (
+  <div
+    aria-hidden="true"
+    className="cowart-ai-frame-tool-icon"
+    dangerouslySetInnerHTML={{ __html: aiVideoToolIconSvg }}
+  />
+)
 const annotationToolIconSvg = annotationToolIconRaw.replaceAll('black', 'currentColor')
 const annotationToolIcon = (
   <div
@@ -290,6 +304,7 @@ const cowartHtmlDraftIframes = new Map()
 const cowartHtmlDraftDomEditSessions = new Map()
 const cowartPendingSlidesPastes = new WeakMap()
 const cowartCopiedContent = new WeakMap()
+const cowartVideoPosterInFlight = new Set()
 
 const cowartTldrawAssetStore = {
   upload: async (_asset, file) => ({ src: await readFileAsDataUrl(file) }),
@@ -535,6 +550,13 @@ function getAiSlidesMeta() {
   }
 }
 
+function getAiVideoHolderMeta() {
+  return {
+    cowartAiVideoHolder: true,
+    cowartAiVideoHolderVersion: 1
+  }
+}
+
 function isAiImageHolderShape(shape) {
   return shape?.type === 'frame' && shape.meta?.cowartAiImageHolder === true
 }
@@ -545,6 +567,10 @@ function isAiDraftHolderShape(shape) {
 
 function isAiSlidesShape(shape) {
   return shape?.type === 'frame' && shape.meta?.cowartAiSlides === true
+}
+
+function isAiVideoHolderShape(shape) {
+  return shape?.type === 'frame' && shape.meta?.cowartAiVideoHolder === true
 }
 
 function isCowartAiHolderShape(shape) {
@@ -572,16 +598,24 @@ function isImageShapeRecord(record) {
   return record?.typeName === 'shape' && record.type === 'image'
 }
 
+function isVideoShapeRecord(record) {
+  return record?.typeName === 'shape' && record.type === 'video'
+}
+
+function isMediaShapeRecord(record) {
+  return isImageShapeRecord(record) || isVideoShapeRecord(record)
+}
+
 function recordValues(records) {
   return Object.values(records || {})
 }
 
-function collectRemovedImageShapeIds(changes) {
-  const imageShapeIds = []
+function collectRemovedMediaShapeIds(changes) {
+  const mediaShapeIds = []
   for (const removedRecord of recordValues(changes?.removed)) {
-    if (isImageShapeRecord(removedRecord)) imageShapeIds.push(removedRecord.id)
+    if (isMediaShapeRecord(removedRecord)) mediaShapeIds.push(removedRecord.id)
   }
-  return imageShapeIds
+  return mediaShapeIds
 }
 
 function isAiImageAspectLocked(shape) {
@@ -748,6 +782,195 @@ function createAiSlidesAtViewportCenter(editor) {
   })
   editor.select(id)
   editor.setCurrentTool('select.idle')
+}
+
+function createAiVideoHolderShape(editor, id, shapeOverrides = {}) {
+  const scale = editor.getResizeScaleFactor()
+  const { meta, props, ...shapeRecordOverrides } = shapeOverrides
+  const { scale: _scale, ...frameProps } = props ?? {}
+
+  return editor.createShape({
+    ...shapeRecordOverrides,
+    id,
+    type: 'frame',
+    meta: {
+      ...getAiVideoHolderMeta(),
+      ...meta
+    },
+    props: {
+      w: AI_VIDEO_HOLDER_DEFAULT_W * scale,
+      h: AI_VIDEO_HOLDER_DEFAULT_H * scale,
+      name: AI_VIDEO_HOLDER_LABEL,
+      color: 'blue',
+      ...frameProps
+    }
+  })
+}
+
+function createAiVideoHolderAtViewportCenter(editor) {
+  const scale = editor.getResizeScaleFactor()
+  const w = AI_VIDEO_HOLDER_DEFAULT_W * scale
+  const h = AI_VIDEO_HOLDER_DEFAULT_H * scale
+  const center = editor.getViewportPageBounds().center
+  const id = createShapeId()
+
+  createAiVideoHolderShape(editor, id, {
+    x: center.x - w / 2,
+    y: center.y - h / 2,
+    props: { w, h }
+  })
+  editor.select(id)
+  editor.setCurrentTool('select.idle')
+}
+
+function extractVideoFirstFrame(videoUrl) {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement('video')
+    video.muted = true
+    video.playsInline = true
+    video.preload = 'auto'
+    let settled = false
+    let timer = null
+
+    function cleanup() {
+      if (timer) window.clearTimeout(timer)
+      video.removeAttribute('src')
+      video.load()
+    }
+    function finish(callback, value) {
+      if (settled) return
+      settled = true
+      cleanup()
+      callback(value)
+    }
+
+    timer = window.setTimeout(() => finish(reject, new Error('视频首帧提取超时')), 15000)
+
+    video.addEventListener(
+      'loadeddata',
+      () => {
+        try {
+          const width = video.videoWidth || 1
+          const height = video.videoHeight || 1
+          const canvas = document.createElement('canvas')
+          canvas.width = width
+          canvas.height = height
+          const context = canvas.getContext('2d')
+          if (!context) throw new Error('无法创建封面画布')
+          context.drawImage(video, 0, 0, width, height)
+          finish(resolve, { dataUrl: canvas.toDataURL('image/png'), width, height })
+        } catch (error) {
+          finish(reject, error)
+        }
+      },
+      { once: true }
+    )
+    video.addEventListener('error', () => finish(reject, new Error('视频加载失败，无法抽取首帧')), {
+      once: true
+    })
+
+    video.src = videoUrl
+  })
+}
+
+async function generateVideoPoster(editor, videoShape) {
+  const assetId = videoShape.props?.assetId
+  if (!assetId) return null
+  const asset = editor.getAsset(assetId)
+  if (!asset?.props?.src) return null
+
+  const videoUrl = await editor.resolveAssetUrl(assetId)
+  if (!videoUrl) return null
+
+  const frame = await extractVideoFirstFrame(videoUrl)
+  const posterName = `video-poster-${String(videoShape.id).replace(/^shape:/, '')}.png`
+  const posterAsset = await saveCowartReferenceImage({
+    anchorShapeId: videoShape.id,
+    fileName: posterName,
+    dataUrl: frame.dataUrl,
+    mimeType: 'image/png'
+  })
+
+  const posterAssetId = AssetRecordType.createId()
+  const posterShapeId = createShapeId()
+  const displayWidth = Math.max(1, Math.round(Number(videoShape.props?.w) || 1))
+  const displayHeight = Math.max(1, Math.round(displayWidth * frame.height / frame.width))
+  const posterX = Number(videoShape.x) || 0
+  const posterY = (Number(videoShape.y) || 0) + (Number(videoShape.props?.h) || 0) + 40
+
+  editor.createAssets([
+    {
+      id: posterAssetId,
+      typeName: 'asset',
+      type: 'image',
+      props: {
+        name: posterAsset.fileName,
+        src: posterAsset.assetUrl,
+        w: frame.width,
+        h: frame.height,
+        mimeType: 'image/png',
+        isAnimated: false,
+        fileSize: posterAsset.fileSize
+      },
+      meta: {}
+    }
+  ])
+
+  editor.createShape({
+    id: posterShapeId,
+    type: 'image',
+    x: posterX,
+    y: posterY,
+    rotation: 0,
+    isLocked: false,
+    opacity: 1,
+    parentId: videoShape.parentId,
+    meta: {
+      cowartVideoPoster: true,
+      cowartVideoPosterFor: videoShape.id
+    },
+    props: {
+      w: displayWidth,
+      h: displayHeight,
+      assetId: posterAssetId,
+      playing: true,
+      url: '',
+      crop: null,
+      flipX: false,
+      flipY: false,
+      altText: `视频封面 ${videoShape.props?.altText || ''}`.trim()
+    }
+  })
+
+  editor.updateShape({
+    id: videoShape.id,
+    type: 'video',
+    meta: {
+      ...(videoShape.meta || {}),
+      cowartVideoPosterShapeId: posterShapeId,
+      cowartVideoPosterAssetUrl: posterAsset.assetUrl
+    }
+  })
+
+  return posterShapeId
+}
+
+async function scheduleVideoPosterGeneration(editor) {
+  if (!hasCowartWidgetBridge()) return
+
+  const candidates = editor.getCurrentPageShapes().filter(
+    (shape) =>
+      shape.type === 'video' &&
+      shape.props?.assetId &&
+      !shape.meta?.cowartVideoPosterShapeId &&
+      !cowartVideoPosterInFlight.has(shape.id)
+  )
+  for (const shape of candidates) {
+    cowartVideoPosterInFlight.add(shape.id)
+    generateVideoPoster(editor, shape)
+      .catch((error) => console.warn('Cowart could not generate video poster.', error))
+      .finally(() => cowartVideoPosterInFlight.delete(shape.id))
+  }
 }
 
 function getAiSlidesItems(editor, slidesShapeId) {
@@ -3300,12 +3523,14 @@ const cowartUiOverrides = {
       'tool.ai-image': AI_IMAGE_HOLDER_LABEL,
       'tool.ai-draft': AI_DRAFT_HOLDER_LABEL,
       'tool.ai-slides': AI_SLIDES_LABEL,
+      'tool.ai-video': AI_VIDEO_HOLDER_LABEL,
       'tool.cowart-annotation': ANNOTATION_TOOL_LABEL
     },
     'zh-cn': {
       'tool.ai-image': AI_IMAGE_HOLDER_LABEL,
       'tool.ai-draft': AI_DRAFT_HOLDER_LABEL,
       'tool.ai-slides': AI_SLIDES_LABEL,
+      'tool.ai-video': AI_VIDEO_HOLDER_LABEL,
       'tool.cowart-annotation': ANNOTATION_TOOL_LABEL
     }
   },
@@ -3387,6 +3612,30 @@ const cowartUiOverrides = {
         },
         meta: {
           cowartTool: 'ai-slides'
+        }
+      },
+      [AI_VIDEO_TOOL_ID]: {
+        id: AI_VIDEO_TOOL_ID,
+        label: 'tool.ai-video',
+        icon: aiVideoToolIcon,
+        onSelect() {
+          createAiVideoHolderAtViewportCenter(editor)
+        },
+        onDragStart(source, info) {
+          const scale = editor.getResizeScaleFactor()
+          onDragFromToolbarToCreateShape(editor, info, {
+            createShape: (id) =>
+              createAiVideoHolderShape(editor, id, {
+                props: {
+                  w: AI_VIDEO_HOLDER_DEFAULT_W * scale,
+                  h: AI_VIDEO_HOLDER_DEFAULT_H * scale
+                }
+              }),
+            onDragEnd: (id) => editor.select(id)
+          })
+        },
+        meta: {
+          cowartTool: 'ai-video-holder'
         }
       },
       [ANNOTATION_TOOL_ID]: {
@@ -5675,6 +5924,7 @@ function CowartToolbar(props) {
       <CowartToolbarItem toolId={AI_IMAGE_TOOL_ID} />
       <CowartToolbarItem toolId={AI_DRAFT_TOOL_ID} />
       <CowartToolbarItem toolId={AI_SLIDES_TOOL_ID} />
+      <CowartToolbarItem toolId={AI_VIDEO_TOOL_ID} />
       <CowartToolbarDivider />
       <AssetToolbarItem />
       <DrawToolbarItem />
@@ -5722,6 +5972,7 @@ function getCowartSelection(editor) {
       isAiImageHolder: shape?.meta?.cowartAiImageHolder === true,
       isAiDraftHolder: shape?.meta?.cowartAiDraftHolder === true,
       isAiSlides: shape?.meta?.cowartAiSlides === true,
+      isAiVideoHolder: shape?.meta?.cowartAiVideoHolder === true,
       isHtmlDraft: isCowartHtmlDraftEmbedShape(shape),
       props: shape?.props ?? null,
       asset: asset
@@ -5838,6 +6089,7 @@ export default function App() {
     editor.timers.requestAnimationFrame(() => {
       restoreCowartViewState(editor, viewState)
     })
+    editor.timers.setTimeout(() => scheduleVideoPosterGeneration(editor), 900)
 
     async function syncSelectionState() {
       const selectionSnapshot = getCowartSelectionSnapshot(editor)
@@ -6018,6 +6270,9 @@ export default function App() {
           }
         )
         setSkippedRecords(nextSkippedRecords)
+        if (changedRecords > 0) {
+          scheduleVideoPosterGeneration(editor)
+        }
 
         if (changedRecords > 0 && effectivePreserve) {
           hasUnsavedChanges = true
@@ -6039,8 +6294,8 @@ export default function App() {
 
     const unsubscribe = editor.store.listen(
       ({ changes }) => {
-        for (const imageShapeId of collectRemovedImageShapeIds(changes)) {
-          acknowledgedImageShapeDeletes.add(imageShapeId)
+        for (const mediaShapeId of collectRemovedMediaShapeIds(changes)) {
+          acknowledgedImageShapeDeletes.add(mediaShapeId)
         }
         scheduleSave()
       },

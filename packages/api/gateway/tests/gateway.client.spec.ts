@@ -49,6 +49,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       signal?: AbortSignal,
     ) => Promise<RemoteResult<{ readonly ref: string }>>
     'probe/maybe': (value: string | null | undefined) => Promise<RemoteResult<string | null | undefined>>
+    'probe/remove': (value: string | null | undefined) => Promise<RemoteResult<string | null | undefined>>
   }
 
   interface TypertRemoteScopeMap {
@@ -59,6 +60,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'fixture:probe/rename': (
       request: { readonly objective: string },
     ) => Promise<RemoteResult<{ readonly renamed: boolean }>>
+    'fixture:probe/remove': (request: { readonly objective: string }) => Promise<RemoteResult<{ readonly renamed: boolean }>>
   }
 
   interface TypertRemoteNamespaceMap {
@@ -172,6 +174,36 @@ async function benchFiber(
 }
 
 describe('Client Typert API', () => {
+  it('calls remove through direct and scoped namespaces across contribution remounts', async () => {
+    const call = vi.fn<ConnectionHandle['rpc']['call']>().mockResolvedValue({ ok: true, value: 'deleted' })
+    const ctx = await bench(call)
+    const scopedCtx = ctx.extend({ fixtureId: 'agent-1' }) as FixtureContext
+    ctx.typert.contexts.registerClient('fixture', {
+      identity: candidate => (candidate as Context & { fixtureId?: string }).fixtureId,
+    })
+    const direct = { ...maybeDescriptor(), id: '@fixture/direct#probe/remove', method: 'remove' }
+    const scoped = { ...contextDescriptor(), id: '@fixture/scoped#probe/remove', method: 'remove' }
+    const disposeDirect = await ctx.remote.$mount({ package: '@fixture/direct', descriptors: [direct] })
+    const retained = ctx.remote.probe.remove
+    await expect(retained('item-1')).resolves.toEqual({ ok: true, value: 'deleted' })
+    expect(call).toHaveBeenLastCalledWith('/api', 'probe/remove', { args: { value: 'item-1' } }, expect.any(AbortSignal))
+    await disposeDirect()
+    expect(ctx.get('remote.probe')).toBeUndefined()
+    const disposeScoped = await ctx.remote.$mount({ package: '@fixture/scoped', descriptors: [scoped] })
+    call.mockResolvedValue({ ok: true, value: { renamed: true } })
+    await expect(scopedCtx.remote.probe.remove({ objective: 'item-2' })).resolves.toEqual({ ok: true, value: { renamed: true } })
+    expect(call).toHaveBeenLastCalledWith('/api', 'probe/remove', { args: { agentId: 'agent-1', request: { objective: 'item-2' } } }, expect.any(AbortSignal))
+    await disposeScoped()
+    expect(ctx.get('remote.probe')).toBeUndefined()
+    expect(ctx.typert.remotes.list()).toEqual([])
+    await expect(retained('item-1')).resolves.toMatchObject({ ok: false })
+    const disposeAgain = await ctx.remote.$mount({ package: '@fixture/direct', descriptors: [direct] })
+    call.mockResolvedValue({ ok: true, value: 'deleted again' })
+    await expect(ctx.remote.probe.remove('item-3')).resolves.toEqual({ ok: true, value: 'deleted again' })
+    await disposeAgain()
+    await ctx.fiber.dispose()
+  })
+
   it('mounts concrete direct methods, validates both boundaries, and withdraws retained handles', async () => {
     const call = vi.fn<ConnectionHandle['rpc']['call']>()
       .mockResolvedValue({ ok: true, value: { ref: 'goal-1' } })
@@ -371,7 +403,7 @@ describe('Client Typert API', () => {
     })).rejects.toThrow('scoped method probe/rename is already mounted')
     await expect(ctx.remote.$mount({
       package: '@fixture/service-method-conflict',
-      descriptors: [{ ...context, id: '@fixture/probe#probe/remove', method: 'remove' }],
+      descriptors: [{ ...context, id: '@fixture/probe#probe/ctx', method: 'ctx' }],
     })).rejects.toThrow('conflicts with its namespace service')
     const scopedService = ctx.get('remote.probe') as unknown as object
     Object.defineProperty(scopedService, 'custom', { configurable: true, value: () => undefined })
@@ -769,7 +801,7 @@ describe('Client Typert API', () => {
     const seen: string[] = []
     // The declared return is void, so nobody awaits an async listener: the
     // rejection has to be contained here or it escapes as an unhandled one.
-    ctx.remote.$on('fixture/changed', () => Promise.reject(new Error('fixture async failure'))) // oxlint-disable-line typescript/no-misused-promises
+    ctx.remote.$on('fixture/changed', () => Promise.reject(new Error('fixture async failure')))
     ctx.remote.$on('fixture/changed', (namespace) => { seen.push(namespace) })
     try {
       ctx.remote.$dispatch('fixture/changed', ['credentials'])

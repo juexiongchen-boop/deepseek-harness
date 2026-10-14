@@ -45,6 +45,7 @@ const TOOL_SAVE_SELECTION_STATE = "save_cowart_selection_state";
 const TOOL_SAVE_VIEW_STATE = "save_cowart_view_state";
 const TOOL_GET_SELECTION = "get_cowart_selection";
 const TOOL_INSERT_IMAGE = "insert_cowart_image";
+const TOOL_INSERT_VIDEO = "insert_cowart_video";
 const TOOL_INSERT_HTML_DRAFT = "insert_cowart_html_draft";
 const TOOL_SAVE_REFERENCE_IMAGE = "save_cowart_reference_image";
 const TOOL_READ_PAGE_ASSET = "read_cowart_page_asset";
@@ -120,7 +121,7 @@ const server = new McpServer(
   },
   {
     instructions:
-      "Render and update the native Cowart Codex widget. Use render_cowart_canvas_widget to open the canvas for the active project, get_cowart_selection for persisted widget selection, save_cowart_reference_image for widget-provided reference images, read_cowart_page_asset for lazy widget asset loading, download_cowart_file to save widget-requested files into the user's Downloads folder, insert_cowart_image to place or replace bitmap assets, and insert_cowart_html_draft to save and embed HTML drafts in the project-backed canvas without hand-writing tldraw records.",
+      "Render and update the native Cowart Codex widget. Use render_cowart_canvas_widget to open the canvas for the active project, get_cowart_selection for persisted widget selection, save_cowart_reference_image for widget-provided reference images, read_cowart_page_asset for lazy widget asset loading, download_cowart_file to save widget-requested files into the user's Downloads folder, insert_cowart_image to place or replace bitmap assets, insert_cowart_video to place a playable video file, and insert_cowart_html_draft to save and embed HTML drafts in the project-backed canvas without hand-writing tldraw records.",
   },
 );
 
@@ -192,6 +193,16 @@ function mimeTypeForFile(filePath) {
     case ".htm":
     case ".html":
       return "text/html";
+    case ".mp4":
+      return "video/mp4";
+    case ".m4v":
+      return "video/x-m4v";
+    case ".webm":
+      return "video/webm";
+    case ".mov":
+      return "video/quicktime";
+    case ".ogv":
+      return "video/ogg";
     default:
       return "application/octet-stream";
   }
@@ -362,6 +373,10 @@ function isAiSlidesShape(shape) {
   return shape?.typeName === "shape" && shape.meta?.cowartAiSlides === true;
 }
 
+function isAiVideoHolderShape(shape) {
+  return shape?.typeName === "shape" && shape.meta?.cowartAiVideoHolder === true;
+}
+
 function isCowartHtmlDraftShape(shape) {
   return shape?.typeName === "shape" && shape.type === "embed" && (
     shape.meta?.cowartHtmlDraft === true ||
@@ -457,6 +472,107 @@ async function getImageDimensions(filePath) {
     }
   }
   throw new Error(`Could not read image dimensions for ${filePath}. Pass displayWidth/displayHeight and use a PNG/JPEG/WebP source.`);
+}
+
+// ---- Video dimension probing (ISO BMFF: mp4 / m4v / mov) -------------------
+// tldraw renders `video` shapes with their native aspect ratio locked, so we
+// read the track dimensions from the container's `moov/trak/tkhd` box instead
+// of guessing. Non-BMFF containers (webm/ogv) fall back to 16:9 and callers can
+// always pass displayWidth/displayHeight explicitly.
+
+function readFourCC(buffer, offset) {
+  return buffer.toString("ascii", offset, offset + 4);
+}
+
+function boxSize(buffer, offset) {
+  if (offset + 8 > buffer.length) return 0;
+  let size = buffer.readUInt32BE(offset);
+  if (size === 1) {
+    if (offset + 16 > buffer.length) return 0;
+    const big = buffer.readBigUInt64BE(offset + 8);
+    if (big > BigInt(Number.MAX_SAFE_INTEGER)) return 0;
+    size = Number(big);
+  }
+  return size;
+}
+
+function findTopLevelBox(buffer, type) {
+  let offset = 0;
+  while (offset + 8 <= buffer.length) {
+    const size = boxSize(buffer, offset);
+    if (size < 8 || offset + size > buffer.length) break;
+    if (readFourCC(buffer, offset + 4) === type) return offset;
+    offset += size;
+  }
+  return -1;
+}
+
+function parseTkhdDimensions(buffer, trakStart, trakEnd) {
+  let offset = trakStart + 8;
+  while (offset + 8 <= trakEnd) {
+    const size = boxSize(buffer, offset);
+    if (size < 8 || offset + size > trakEnd) break;
+    if (readFourCC(buffer, offset + 4) !== "tkhd") {
+      offset += size;
+      continue;
+    }
+
+    // tkhd layout after the 8-byte box header:
+    //   version(1) + flags(3), creation/modification/trackId/reserved/duration/
+    //   reserved fields, layer/alternate_group/volume/reserved (8), the 3x3
+    //   transform matrix (36 bytes, 16.16 fixed point), then width(4)/height(4)
+    //   as 16.16 fixed point.
+    const version = buffer[offset + 8];
+    const matrixStart = offset + (version === 1 ? 60 : 48);
+    const widthOffset = matrixStart + 36;
+    const heightOffset = matrixStart + 40;
+    if (heightOffset + 4 > trakEnd) break;
+
+    const b = buffer.readInt32BE(matrixStart + 4); // matrix[1]
+    const c = buffer.readInt32BE(matrixStart + 12); // matrix[3]
+    let width = buffer.readInt32BE(widthOffset);
+    let height = buffer.readInt32BE(heightOffset);
+    if (b !== 0 || c !== 0) {
+      const swapped = width;
+      width = height;
+      height = swapped;
+    }
+
+    width = Math.abs(Math.trunc(width / 65536));
+    height = Math.abs(Math.trunc(height / 65536));
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  return null;
+}
+
+async function getVideoDimensions(filePath) {
+  const extension = extname(filePath).toLowerCase();
+  if (extension !== ".mp4" && extension !== ".m4v" && extension !== ".mov") return null;
+
+  let buffer;
+  try {
+    buffer = await readFile(filePath);
+  } catch (_error) {
+    return null;
+  }
+  if (buffer.length < 12) return null;
+
+  const moovStart = findTopLevelBox(buffer, "moov");
+  if (moovStart < 0) return null;
+  const moovSize = boxSize(buffer, moovStart);
+  const moovEnd = moovSize >= 8 ? Math.min(moovStart + moovSize, buffer.length) : buffer.length;
+
+  let offset = moovStart + 8;
+  while (offset + 8 <= moovEnd) {
+    const size = boxSize(buffer, offset);
+    if (size < 8 || offset + size > moovEnd) break;
+    if (readFourCC(buffer, offset + 4) === "trak") {
+      const dims = parseTkhdDimensions(buffer, offset, offset + size);
+      if (dims) return dims;
+    }
+    offset += size;
+  }
+  return null;
 }
 
 async function insertCowartImage(args = {}) {
@@ -632,6 +748,172 @@ async function insertCowartImage(args = {}) {
     imageSize,
     bounds,
     replacedAiImageHolder: shouldReplaceAiImageHolder,
+    replacedShapeIds,
+    dryRun: Boolean(args.dryRun),
+  };
+}
+
+async function insertCowartVideo(args = {}) {
+  const videoPath = nonEmptyString(args.videoPath);
+  if (!videoPath) throw new Error("videoPath is required.");
+
+  const sourceVideoPath = pathResolve(videoPath);
+  const sourceStat = await stat(sourceVideoPath);
+  if (!sourceStat.isFile()) throw new Error(`videoPath is not a file: ${sourceVideoPath}`);
+
+  const canvasState = await readCowartCanvasState(args, { hydrateAssets: false });
+  const snapshot = canvasState.snapshot;
+  if (!snapshot || typeof snapshot !== "object" || !snapshot.schema || !snapshot.store) {
+    throw new Error("No Cowart canvas snapshot exists yet. Open the Cowart widget for the target project and create or save the canvas before inserting videos.");
+  }
+
+  const store = snapshot.store;
+  const { selection } = await readCowartSelectionState(args);
+  const { viewState } = await readCowartViewState(args);
+
+  const anchorShapeId = nonEmptyString(args.anchorShapeId) || nonEmptyString(args.sourceShapeId) || firstSelectedShapeId(selection);
+  const anchorShape = anchorShapeId ? getRecord(store, anchorShapeId, "anchor shape") : null;
+  const pageId =
+    nonEmptyString(args.pageId) ||
+    (anchorShape ? findPageIdForShape(store, anchorShape.id) : null) ||
+    nonEmptyString(viewState?.currentPageId) ||
+    Object.values(store).find((record) => record?.typeName === "page")?.id;
+  if (!pageId || !store[pageId]) throw new Error("Could not determine target pageId.");
+
+  const videoSize = await getVideoDimensions(sourceVideoPath);
+  const nativeWidth = videoSize?.width;
+  const nativeHeight = videoSize?.height;
+  const anchorBounds = anchorShape ? pageBoundsForShape(store, anchorShape) : null;
+  const shouldTargetAiVideoHolder = args.matchAnchor !== false && isAiVideoHolderShape(anchorShape) && anchorBounds;
+  const shouldReplaceAiVideoHolder = shouldTargetAiVideoHolder && args.replaceAiVideoHolder !== false;
+
+  let width;
+  let height;
+  if (shouldTargetAiVideoHolder) {
+    width = Math.max(1, Math.round(anchorBounds.w));
+    height = Math.max(1, Math.round(anchorBounds.h));
+  } else if (nativeWidth && nativeHeight) {
+    const aspect = nativeHeight / nativeWidth;
+    width = Math.max(1, Math.round(finiteNumber(args.displayWidth, Math.min(nativeWidth, 640))));
+    height = Math.max(1, Math.round(finiteNumber(args.displayHeight, width * aspect)));
+  } else {
+    width = Math.max(1, Math.round(finiteNumber(args.displayWidth, 640)));
+    height = Math.max(1, Math.round(finiteNumber(args.displayHeight, width * 9 / 16)));
+  }
+
+  const margin = Math.max(0, finiteNumber(args.margin, 40));
+  const placement = ["right", "left", "below"].includes(args.placement) ? args.placement : "right";
+  let parentId = anchorShape?.parentId && store[anchorShape.parentId] ? anchorShape.parentId : pageId;
+  let rotation = 0;
+  let bounds = null;
+
+  if (shouldReplaceAiVideoHolder && anchorShape.type === "frame") {
+    parentId = anchorShape.parentId && store[anchorShape.parentId] ? anchorShape.parentId : pageId;
+    rotation = finiteNumber(anchorShape.rotation, 0);
+    bounds = {
+      x: finiteNumber(anchorShape.x, 0),
+      y: finiteNumber(anchorShape.y, 0),
+      w: width,
+      h: height,
+    };
+  } else {
+    parentId = anchorShape?.parentId && store[anchorShape.parentId]?.typeName === "page" ? anchorShape.parentId : pageId;
+    bounds = choosePlacement({ store, pageId, parentId, anchorShape, width, height, margin, placement });
+  }
+
+  const canvasDir = resolveCanvasDir(args);
+  const assetsDir = join(canvasDir, "pages", pageDirName(pageId), "assets");
+  if (!isSafeChildPath(resolveCanvasDir(args), assetsDir)) {
+    throw new Error(`Unsafe page assets directory: ${assetsDir}`);
+  }
+  const { fileName, filePath } = await uniqueFilePath(assetsDir, args.fileName || basename(sourceVideoPath));
+  const recordSeed = sanitizeIdPart(fileName, "video");
+  const assetId = uniqueRecordId(store, "asset", recordSeed);
+  const shapeId = uniqueRecordId(store, "shape", recordSeed);
+  const replacedShapeIds = shouldReplaceAiVideoHolder && anchorShapeId
+    ? [anchorShapeId, ...collectDescendantShapeIds(store, anchorShapeId)]
+    : [];
+  const index = shouldReplaceAiVideoHolder && typeof anchorShape?.index === "string"
+    ? anchorShape.index
+    : chooseIndex(store, parentId);
+  const mimeType = mimeTypeForFile(fileName);
+
+  const assetRecord = {
+    id: assetId,
+    typeName: "asset",
+    type: "video",
+    props: {
+      w: nativeWidth ?? width,
+      h: nativeHeight ?? height,
+      name: fileName,
+      isAnimated: true,
+      mimeType,
+      src: pageAssetUrl(pageId, fileName),
+      fileSize: sourceStat.size,
+    },
+    meta: args.assetMeta && typeof args.assetMeta === "object" ? args.assetMeta : {},
+  };
+
+  const shapeMeta = args.shapeMeta && typeof args.shapeMeta === "object" ? { ...args.shapeMeta } : {};
+  if (anchorShapeId && !shapeMeta.cowartAnnotationSourceShapeId) {
+    shapeMeta.cowartAnnotationSourceShapeId = anchorShapeId;
+  }
+  if (shouldTargetAiVideoHolder && anchorShapeId && !shapeMeta.cowartGeneratedForAiVideoHolder) {
+    shapeMeta.cowartGeneratedForAiVideoHolder = anchorShapeId;
+  }
+  if (shouldReplaceAiVideoHolder && anchorShapeId) {
+    shapeMeta.cowartReplacedAiVideoHolder = true;
+  }
+
+  const shapeRecord = {
+    x: bounds.x,
+    y: bounds.y,
+    rotation,
+    isLocked: false,
+    opacity: 1,
+    meta: shapeMeta,
+    id: shapeId,
+    type: "video",
+    props: {
+      w: width,
+      h: height,
+      assetId,
+      autoplay: args.autoplay !== false,
+      url: "",
+      altText: nonEmptyString(args.altText) || "Cowart inserted video",
+      time: 0,
+      playing: true,
+    },
+    parentId,
+    index,
+    typeName: "shape",
+  };
+
+  if (!args.dryRun) {
+    await mkdir(assetsDir, { recursive: true });
+    await copyFile(sourceVideoPath, filePath);
+    for (const replacedShapeId of replacedShapeIds) {
+      delete store[replacedShapeId];
+    }
+    store[assetId] = assetRecord;
+    store[shapeId] = shapeRecord;
+    await saveCowartCanvasSnapshot(args, snapshot);
+  }
+
+  return {
+    canvasDir,
+    pageId,
+    parentId,
+    anchorShapeId,
+    assetId,
+    shapeId,
+    index,
+    sourceVideoPath,
+    assetFile: filePath,
+    assetUrl: assetRecord.props.src,
+    videoSize: videoSize ?? { width, height },
+    bounds,
+    replacedAiVideoHolder: shouldReplaceAiVideoHolder,
     replacedShapeIds,
     dryRun: Boolean(args.dryRun),
   };
@@ -1588,6 +1870,53 @@ function registerCowartImageTools(mcpServer) {
     },
     async (input = {}) => {
       const result = await insertCowartImage(input);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `${result.dryRun ? "Planned" : "Inserted"} ${result.shapeId} on ${result.pageId} at (${result.bounds.x}, ${result.bounds.y}) using ${result.index}.`,
+          },
+        ],
+        structuredContent: result,
+      };
+    },
+  );
+
+  mcpServer.registerTool(
+    TOOL_INSERT_VIDEO,
+    {
+      title: "Insert Cowart Video",
+      description:
+        "Copy a local video file (MP4/WebM/MOV) into a Cowart page-local assets folder, create a tldraw video asset and playable video shape, place it beside an anchor or clear page area, and save the project-backed Cowart canvas.",
+      inputSchema: {
+        videoPath: z.string().trim(),
+        projectDir: z.string().trim().optional(),
+        canvasDir: z.string().trim().optional(),
+        pageId: z.string().trim().optional(),
+        anchorShapeId: z.string().trim().optional(),
+        sourceShapeId: z.string().trim().optional(),
+        fileName: z.string().trim().optional(),
+        placement: z.enum(["right", "left", "below"]).optional(),
+        margin: z.number().optional(),
+        matchAnchor: z.boolean().optional(),
+        replaceAiVideoHolder: z.boolean().optional(),
+        displayWidth: z.number().optional(),
+        displayHeight: z.number().optional(),
+        altText: z.string().trim().optional(),
+        autoplay: z.boolean().optional(),
+        shapeMeta: z.record(z.string(), z.unknown()).optional(),
+        assetMeta: z.record(z.string(), z.unknown()).optional(),
+        dryRun: z.boolean().optional(),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (input = {}) => {
+      const result = await insertCowartVideo(input);
       return {
         content: [
           {

@@ -27,6 +27,12 @@ export interface SharedContextRecord {
   /** Full condensed content, fetched on demand. */
   readonly content: string
   readonly tags: readonly string[]
+  /**
+   * Provenance of the write: `user` for explicit user statements, `agent` for
+   * model-facing tool writes, `distiller` for background review output.
+   * Consumers use it to separate confirmed facts from inferred candidates.
+   */
+  readonly createdBy: string
   readonly createdAt: number
   readonly updatedAt: number
 }
@@ -41,6 +47,8 @@ export interface WriteInput {
   readonly summary: string
   readonly content: string
   readonly tags?: readonly string[]
+  /** Write provenance; defaults to `agent`. See {@link SharedContextRecord.createdBy}. */
+  readonly createdBy?: string
 }
 
 /** Filter options for {@link SharedContextStore.list}. */
@@ -49,8 +57,14 @@ export interface ListOptions {
   readonly limit?: number
   /** Only records of this kind. */
   readonly kind?: string
+  /** Only records whose kind is in this list (ignored when `kind` is set). */
+  readonly kinds?: readonly string[]
+  /** Exclude records whose kind is in this list. */
+  readonly excludeKinds?: readonly string[]
   /** Case-insensitive substring match over title, summary, and content. */
   readonly query?: string
+  /** Return oldest first (created_at ascending) instead of newest first. */
+  readonly oldestFirst?: boolean
 }
 
 const SCHEMA = `
@@ -62,6 +76,7 @@ CREATE TABLE IF NOT EXISTS records (
   summary    TEXT NOT NULL,
   content    TEXT NOT NULL,
   tags       TEXT NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -76,6 +91,7 @@ interface Row {
   summary: string
   content: string
   tags: string
+  created_by: string
   created_at: number
   updated_at: number
 }
@@ -102,6 +118,7 @@ function recordFromRow(row: Row): SharedContextRecord {
     summary: row.summary,
     content: row.content,
     tags: parseTags(row.tags),
+    createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -127,13 +144,19 @@ export class SharedContextStore {
     return resolve(cwd, this.dirName, this.dbFileName)
   }
 
-  /** Add the summary column when opening a pre-summary database (idempotent). */
-  private ensureSummaryColumn(db: DatabaseSync): void {
+  /** Add a missing column when opening a pre-column database (idempotent). */
+  private ensureColumn(db: DatabaseSync, name: string, ddl: string): void {
     try {
-      db.exec("ALTER TABLE records ADD COLUMN summary TEXT NOT NULL DEFAULT ''")
+      db.exec(`ALTER TABLE records ADD COLUMN ${name} ${ddl}`)
     } catch {
-      // The summary column already exists (fresh schema or already migrated).
+      // The column already exists (fresh schema or already migrated).
     }
+  }
+
+  /** Apply every additive schema migration to an opened database. */
+  private migrate(db: DatabaseSync): void {
+    this.ensureColumn(db, 'summary', "TEXT NOT NULL DEFAULT ''")
+    this.ensureColumn(db, 'created_by', "TEXT NOT NULL DEFAULT ''")
   }
 
   /** Open an existing database for reading, or undefined when none exists yet. */
@@ -144,7 +167,7 @@ export class SharedContextStore {
     const path = this.dbPathFor(key)
     if (!existsSync(path)) return undefined
     const db = new DatabaseSync(path)
-    this.ensureSummaryColumn(db)
+    this.migrate(db)
     this.connections.set(key, db)
     return db
   }
@@ -158,7 +181,7 @@ export class SharedContextStore {
     mkdirSync(resolve(key, this.dirName), { recursive: true })
     const db = new DatabaseSync(path)
     db.exec(SCHEMA)
-    this.ensureSummaryColumn(db)
+    this.migrate(db)
     this.connections.set(key, db)
     return db
   }
@@ -173,6 +196,13 @@ export class SharedContextStore {
     if (options.kind !== undefined && options.kind.trim() !== '') {
       clauses.push('kind = ?')
       params.push(options.kind.trim())
+    } else if (options.kinds !== undefined && options.kinds.length > 0) {
+      clauses.push(`kind IN (${options.kinds.map(() => '?').join(', ')})`)
+      params.push(...options.kinds)
+    }
+    if (options.excludeKinds !== undefined && options.excludeKinds.length > 0) {
+      clauses.push(`kind NOT IN (${options.excludeKinds.map(() => '?').join(', ')})`)
+      params.push(...options.excludeKinds)
     }
     const query = options.query?.trim()
     if (query !== undefined && query !== '') {
@@ -181,8 +211,11 @@ export class SharedContextStore {
       params.push(like, like, like)
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
+    const order = options.oldestFirst === true
+      ? 'ORDER BY created_at ASC, id ASC'
+      : 'ORDER BY updated_at DESC'
     const rows = db
-      .prepare(`SELECT * FROM records ${where} ORDER BY updated_at DESC LIMIT ?`)
+      .prepare(`SELECT * FROM records ${where} ${order} LIMIT ?`)
       .all(...params, limit) as unknown as Row[]
     return rows.map(recordFromRow)
   }
@@ -201,20 +234,59 @@ export class SharedContextStore {
     const now = Date.now()
     const id = input.id ?? randomUUID()
     const tags = JSON.stringify([...(input.tags ?? [])])
+    const createdBy = input.createdBy ?? 'agent'
     const existing = db.prepare('SELECT id FROM records WHERE id = ?').get(id) as unknown as { id: string } | undefined
     if (existing === undefined) {
       db.prepare(
-        'INSERT INTO records (id, session_id, kind, title, summary, content, tags, created_at, updated_at) '
-        + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).run(id, input.sessionId, input.kind, input.title, input.summary, input.content, tags, now, now)
+        'INSERT INTO records (id, session_id, kind, title, summary, content, tags, created_by, created_at, updated_at) '
+        + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).run(id, input.sessionId, input.kind, input.title, input.summary, input.content, tags, createdBy, now, now)
     } else {
       db.prepare(
-        'UPDATE records SET session_id = ?, kind = ?, title = ?, summary = ?, content = ?, tags = ?, updated_at = ? '
+        'UPDATE records SET session_id = ?, kind = ?, title = ?, summary = ?, content = ?, tags = ?, created_by = ?, updated_at = ? '
         + 'WHERE id = ?',
-      ).run(input.sessionId, input.kind, input.title, input.summary, input.content, tags, now, id)
+      ).run(input.sessionId, input.kind, input.title, input.summary, input.content, tags, createdBy, now, id)
     }
     const row = db.prepare('SELECT * FROM records WHERE id = ?').get(id) as unknown as Row
     return { record: recordFromRow(row), created: existing === undefined }
+  }
+
+  /**
+   * Total content characters across records of the given kinds — the budget
+   * signal behind the Hermes-style character caps: when a kind is over budget
+   * the writer must merge (replace overlapping entries and remove stale ones)
+   * instead of appending forever.
+   */
+  kindChars(cwd: string, kinds: readonly string[]): number {
+    const db = this.openExisting(cwd)
+    if (db === undefined || kinds.length === 0) return 0
+    const row = db
+      .prepare(`SELECT COALESCE(SUM(LENGTH(content)), 0) AS n FROM records WHERE kind IN (${kinds.map(() => '?').join(', ')})`)
+      .get(...kinds) as unknown as { n: number }
+    return Number(row.n)
+  }
+
+  /**
+   * Evict oldest records of one kind until the kind's total content fits the
+   * budget. Only unconfirmed provenance (`distiller`, `auto`) is evicted —
+   * user-stated and agent-written records are never silently dropped; when
+   * they alone exceed the budget the overflow is reported instead.
+   * @returns the number of records evicted.
+   */
+  evictToBudget(cwd: string, kind: string, budget: number): number {
+    const db = this.openExisting(cwd)
+    if (db === undefined) return 0
+    let evicted = 0
+    while (this.kindChars(cwd, [kind]) > budget) {
+      const oldest = db.prepare(
+        "SELECT id FROM records WHERE kind = ? AND created_by IN ('distiller', 'auto') "
+        + 'ORDER BY created_at ASC, id ASC LIMIT 1',
+      ).get(kind) as unknown as { id: string } | undefined
+      if (oldest === undefined) break
+      db.prepare('DELETE FROM records WHERE id = ?').run(oldest.id)
+      evicted += 1
+    }
+    return evicted
   }
 
   /** Delete one record. Returns true when a row was removed. */

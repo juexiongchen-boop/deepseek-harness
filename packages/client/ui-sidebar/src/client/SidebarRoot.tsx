@@ -5,8 +5,8 @@
  * mid-slide. At settle the wide-only content unmounts and the four upper
  * controls enter the 56px rail from the same horizontal offset (one icon each,
  * same top-down order) on one fade that ends with the slide. The bottom-pinned
- * settings control only fades. The workspace/session browsing region between
- * the New Session button and the foot is the `sidebar.workspaces` registrant's,
+ * settings control only fades. The workspace/session browsing region below
+ * the live clock is the `sidebar.workspaces` registrant's,
  * and the foot holds `sidebar.settings` plus `sidebar.footer.action`; the shell
  * hands them the wide flag (plus an expand request callback for the browser).
  *
@@ -18,8 +18,8 @@
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
-  BrandWordmark, FishLogo,
-  IconNewChatOutline16, IconPanelLeftOutline16,
+  FishLogo,
+  IconPanelLeftOutline16,
   Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SidebarRootComponentProps } from './contract/slots.ts'
@@ -27,6 +27,32 @@ import css from './SidebarRoot.module.css'
 
 /** Wide-content unmount delay; matches the 150ms wide-content fade-out. */
 const COLLAPSE_SETTLE_MS = 150
+
+/**
+ * Live clock text (HH:MM:SS) reticking on each second boundary. The first
+ * timeout lands on the next whole second and each later one re-arms against
+ * the actual clock, so the display neither drifts nor sits up to a second
+ * stale the way a naive 1000ms interval would.
+ */
+function useClock(): { time: string; date: string } {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    let timer: number | undefined
+    const tick = (): void => {
+      setNow(new Date())
+      timer = window.setTimeout(tick, 1000 - (Date.now() % 1000))
+    }
+    timer = window.setTimeout(tick, 1000 - (Date.now() % 1000))
+    return () => { window.clearTimeout(timer) }
+  }, [])
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return {
+    time: `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`,
+    date: now.toLocaleDateString(undefined, {
+      year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short',
+    }),
+  }
+}
 
 /**
  * How long the column's scrollbars stay drawn after the pointer leaves it.
@@ -44,11 +70,11 @@ const SCROLLBAR_LINGER_MS = 2000
 export function SidebarRoot({
   collapsed,
   width,
-  startSession,
   toggleSidebar,
   t,
   renderSlot,
 }: SidebarRootComponentProps) {
+  const clock = useClock()
   // Wide content stays mounted while the collapse animates (fading via
   // .collapsed .wide), unmounts at settle, and remounts right away on expand.
   const [settled, setSettled] = useState(collapsed)
@@ -128,17 +154,13 @@ export function SidebarRoot({
       onPointerLeave={() => { armLinger() }}
     >
       <div className={css.logoRow}>
-        {/* Expanded, the wordmark doubles as a New Session shortcut; the
+        {/* Expanded, the brand slot shows a live clock (HH:MM:SS); the
             collapsed rail's logo is the expand toggle below instead. */}
         {wide && (
-          <button
-            type="button"
-            className={clsx(css.brand, css.wide)}
-            aria-label={t('session.new.label')}
-            onClick={() => { startSession() }}
-          >
-            <BrandWordmark />
-          </button>
+          <div className={clsx(css.clock, css.wide)} aria-label={clock.time}>
+            <span className={css.clockTime}>{clock.time}</span>
+            <span className={css.clockDate}>{clock.date}</span>
+          </div>
         )}
         {/* Rail resting state is the whale mark; hovering swaps in the panel
             icon (the expand affordance, figma sidebar-hover flow). */}
@@ -156,20 +178,29 @@ export function SidebarRoot({
         </Tooltip>
       </div>
 
-      {/* Expanded, the button carries its own label — tooltip only on the rail. */}
-      <Tooltip label={t('session.new.label')} delayMs={500} disabled={wide}>
-        <button
-          type="button"
-          className={css.newSession}
-          aria-label={t('session.new.label')}
-          onClick={() => { startSession() }}
-        >
-          <IconNewChatOutline16 size={wide ? 14 : 18} />
-          {wide && <span className={clsx(css.newSessionLabel, css.wide)}>{t('session.new')}</span>}
-        </button>
-      </Tooltip>
+      {/* Workbench: a bounded, independently scrollable region above the
+          workspace browser, aggregating tool plugins (taskboard / knowledge
+          graph / …) as entry cards. Wide-only (the 56px rail has no room for
+          cards); each occupant owns its card and floating panel. */}
+      {wide && (
+        <div className={css.workbenchArea}>
+          <div className={css.workbenchHeader}>
+            <span className={css.workbenchTitle}>{t('workbench.title')}</span>
+          </div>
+          <div className={css.workbenchScroll}>
+            {renderSlot('sidebar.workbench', { wide })}
+          </div>
+        </div>
+      )}
 
-      {/* The browsing region fills the column between the controls and the
+      {/* Todo board: a fixed-height section seated between the workbench and
+          the workspace browser, a sibling of both. Wide-only like the
+          workbench; the occupant (ui-todo) owns the whole section — header,
+          scrollable list, and add input — so an unoccupied seat renders
+          nothing at all. */}
+      {wide && renderSlot('sidebar.todo', { wide })}
+
+      {/* The browsing region fills the column between the workbench and the
           foot in both states; its rail icon column rides the same slot. */}
       <div className={css.regionArea}>
         {renderSlot('sidebar.workspaces', {

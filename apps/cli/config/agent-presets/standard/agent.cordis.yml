@@ -61,6 +61,15 @@
   config:
     sampleOverCapGlobResults: false
 
+# ── media auto-display ─────────────────────────────────────────────────────
+
+# At turn end, scan the session cwd for image/video files produced this turn,
+# commit them as attachments, and append inline media blocks so they render in
+# the chat without the model remembering a read_image call. Consumes the host
+# `attachments` store and provides nothing, so it needs no realm.
+- id: media-autodisplay
+  name: '@deepseek-ai/dsh-media-autodisplay'
+
 # ── background jobs ────────────────────────────────────────────────────────
 
 # Only the model-facing controls. The task REGISTRY stays on the host plane:

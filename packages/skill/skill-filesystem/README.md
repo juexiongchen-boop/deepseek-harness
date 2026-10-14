@@ -25,6 +25,19 @@ Requires `ctx.skills` (`inject: ['skills']`).
 | `watchPollIntervalMs` | `100` | Chokidar polling/stability interval and missing-path probe interval. |
 | `watchMaxProjects` | `128` | Maximum distinct project roots retained in the watcher LRU. |
 | `watchFollowSymlinks` | `true` | Follow symbolic links while watching existing roots. |
+| `curator` | `true` | Deterministic lifecycle curator for agent-created skills. |
+| `curatorStaleDays` | `30` | Days without activity after which an agent-created skill's catalog description gains a `[stale: …]` marker. |
+| `curatorArchiveDays` | `90` | Days without activity after which an agent-created skill moves to `<root>/.archive/` (never deleted). |
+| `curatorMinIntervalHours` | `168` | Minimum hours between curator passes (7 days). |
+
+## Lifecycle Curator
+
+The curator keeps agent-written skills from accumulating forever, using only deterministic time telemetry — no LLM audit. It reads the shared usage store (`<dshHome>/skills-usage.json`, written by `@deepseek-ai/dsh-tool-skill` on every skill load and write) and applies two transitions per local root:
+
+- **Stale**: an agent-created skill (`metadata.createdBy` of `agent` or `distiller`) whose last activity (usage record, else frontmatter `createdAt`, else directory mtime) is older than `curatorStaleDays` gets a `[stale: unused for Nd]` marker appended to its catalog description, inviting a `skill_update` patch or deliberate archival.
+- **Archive**: past `curatorArchiveDays`, the bundle directory moves to `<root>/.archive/` (name collisions gain a `-2`, `-3`, … suffix). Archived skills are never deleted and are excluded from discovery and watch relevance; moving the directory back restores the skill.
+
+Skills with `metadata.pinned: true` and skills without agent provenance (user-authored) are never annotated or archived. The pass runs at most once per `curatorMinIntervalHours`, throttled through the usage store's `curatorLastRunAt` marker, and is triggered lazily during catalog discovery. `curator: false` disables both the marker and archiving.
 
 ## Discovery
 

@@ -64,7 +64,6 @@
    horizontally fixed. Only a live collapse gets .railIn; a cold collapsed
    render stays static. */
 .railIn .iconButton,
-.railIn .newSession,
 .railIn .regionArea {
   animation: rail-in 150ms var(--ds-ease-in-out) backwards;
 }
@@ -84,48 +83,110 @@
   from { opacity: 0; }
 }
 
-/* Logo row (figma pad (4,8,4,8)): expanded keeps the panel toggle at the
-   right edge; the rail gives every control the same base left anchor before
-   the shared entry translation is applied. */
+/* Logo row: expanded keeps the panel toggle at the right edge; the rail gives
+   every control the same base left anchor before the shared entry translation
+   is applied. 负外边距让多彩光效出血到侧边栏的顶/左/右边缘（抵消 .root 的
+   6px/12px 内边距），光斑铺满整行（含折叠按钮区），无任何矩形边界。 */
 .logoRow {
   flex: none;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  height: 60px;
-  padding: 8px 0 8px 4px;
-  margin-bottom: 8px;
+  height: 68px;
+  margin: -6px calc(-1 * var(--dsh-sidebar-inline-padding)) 8px;
+  padding: 6px var(--dsh-sidebar-inline-padding) 6px calc(var(--dsh-sidebar-inline-padding) + 2px);
   box-sizing: border-box;
   overflow: hidden;
+}
+
+/* 多彩光效：四层彩色径向光斑缓慢漂移、旋转、呼吸并流转色相（hue-rotate），
+   边缘透明渐隐 + 高斯模糊。inset 负值越界出血，配合 overflow:hidden 裁出
+   柔和边缘；文字与折叠按钮经 z-index 浮在光斑层之上。 */
+.logoRow::before {
+  content: '';
+  position: absolute;
+  inset: -30%;
+  background:
+    radial-gradient(45% 70% at 20% 30%, rgba(59, 130, 246, 0.34), transparent 70%),
+    radial-gradient(40% 65% at 78% 22%, rgba(168, 85, 247, 0.30), transparent 70%),
+    radial-gradient(50% 75% at 52% 82%, rgba(34, 211, 238, 0.32), transparent 70%),
+    radial-gradient(38% 58% at 88% 72%, rgba(244, 114, 182, 0.26), transparent 70%);
+  filter: blur(12px);
+  animation: clock-aurora 10s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes clock-aurora {
+  0% { transform: translate(-9%, -7%) rotate(-5deg) scale(1); filter: blur(12px) hue-rotate(0deg); }
+  33% { transform: translate(6%, 4%) rotate(3deg) scale(1.1); filter: blur(14px) hue-rotate(50deg); }
+  66% { transform: translate(-5%, 7%) rotate(-3deg) scale(1.06); filter: blur(13px) hue-rotate(-40deg); }
+  100% { transform: translate(8%, -5%) rotate(5deg) scale(1.12); filter: blur(15px) hue-rotate(30deg); }
 }
 
 .collapsed .logoRow {
   height: 36px;
   padding: 0;
-  margin-bottom: 12px;
+  margin: 0 0 12px;
   justify-content: flex-start;
 }
 
-/* Brand group (figma I133:7632): the full wordmark rides the text ink
-   (figma flows: the main-screen instance is black; blue is brand
-   emphasis only). A button only in behavior (New Session shortcut): the
-   pointer cursor is the sole affordance — no hover chrome on the mark. */
-.brand {
+/* 收起态 rail 不显示光效。 */
+.collapsed .logoRow::before {
+  display: none;
+}
+
+/* Live clock (replaces the brand wordmark): tabular digits keep the width
+   stable as the seconds tick; the date line rides the secondary ink. */
+.clock {
   flex: 1;
   min-width: 0;
-  display: inline-flex;
-  align-items: center;
+  align-self: stretch;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
   overflow: hidden;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
+  padding-left: 4px;
+  user-select: none;
+}
+
+.clockTime {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 30px;
+  letter-spacing: 0.5px;
+  font-variant-numeric: tabular-nums;
+  color: #1e40af;
+  /* 纯白外投影：贴身短影勾边 + 远影拉纵深 + 左上反弹光，三层纯白叠加。 */
+  text-shadow:
+    1px 1px 2px rgba(255, 255, 255, 0.95),
+    3px 3px 10px rgba(255, 255, 255, 0.75),
+    -2px -2px 6px rgba(255, 255, 255, 0.9);
+  white-space: nowrap;
+}
+
+.clockDate {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+/* 文字浮在光斑层之上。 */
+.clockTime,
+.clockDate {
+  position: relative;
+  z-index: 1;
 }
 
 .iconButton {
   flex: none;
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -175,61 +236,6 @@
   color: var(--dsw-alias-button-hover-fg);
 }
 
-/* New Session: 38px bar, 12px radius (figma 133:7634 geometry, squared-off
-   corners); collapsed it renders as the rail's plain icon control. */
-.newSession {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 38px;
-  padding: 8px 16px;
-  margin: 0 2px 8px;
-  box-sizing: border-box;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
-  background: var(--dsw-alias-button-elevated-fill);
-  color: var(--dsw-alias-label-primary);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 22px;
-  cursor: pointer;
-  overflow: hidden;
-}
-
-.newSession:hover {
-  background: var(--dsw-alias-button-hover-fill);
-  color: var(--dsw-alias-button-hover-fg);
-  border-color: transparent;
-}
-
-.collapsed .newSession {
-  align-self: flex-start;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  margin: 0 0 12px;
-  gap: 0;
-  border-color: transparent;
-  background: transparent;
-}
-
-.collapsed .newSession:hover {
-  background: var(--dsw-alias-button-hover-fill);
-  color: var(--dsw-alias-button-hover-fg);
-}
-
-.newSessionLabel {
-  max-width: 200px;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.collapsed .newSessionLabel {
-  max-width: 0;
-}
-
 /* Region seat: always mounted so the foot never moves. Its trailing margin
    cancels the wide shell inset so the nested scrollbar can sit at the sidebar
    edge; the browser restores that inset inside its own rows. */
@@ -250,6 +256,49 @@
   padding-left: 0;
 }
 
+/* Workbench seat: a bounded region above the workspace browser, aggregating
+   tool plugin entry cards. It is flex:none so the browser (flex:1) yields
+   space instead of the workbench pushing the foot off-screen; the card list
+   scrolls inside the header-capped max-height. Cancels the wide shell inset
+   on the trailing edge like the region seat, so the nested scrollbar sits at
+   the sidebar edge. */
+.workbenchArea {
+  flex: none;
+  min-height: 0;
+  max-height: 40%;
+  display: flex;
+  flex-direction: column;
+  margin-left: -4px;
+  margin-right: calc(-1 * var(--dsh-sidebar-inline-padding));
+  padding-left: 4px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+
+.workbenchHeader {
+  flex: none;
+  padding: 0 8px 6px;
+}
+
+.workbenchTitle {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.workbenchScroll {
+  flex: none;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 4px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 /* Footer seats: additive actions stack above Settings. Each occupant owns its
    button geometry and hover chrome. */
 .footArea {
@@ -257,7 +306,6 @@
   display: flex;
   flex-direction: column;
 }
-
 .settingsArea,
 .footerActions {
   flex: none;
@@ -292,9 +340,9 @@
   .wide,
   .fading > *,
   .railIn .iconButton,
-  .railIn .newSession,
   .railIn .footArea,
-  .railIn .regionArea {
+  .railIn .regionArea,
+  .logoRow::before {
     transition: none;
     animation: none;
   }

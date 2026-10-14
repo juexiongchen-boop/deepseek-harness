@@ -25,6 +25,9 @@
       "path": "../../core/agent"
     },
     {
+      "path": "../../util/home-paths"
+    },
+    {
       "path": "../skill"
     },
     {

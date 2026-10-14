@@ -379,16 +379,18 @@ export class SkillRegistry extends Service {
 
   /**
    * Register a borrowed same-process provider synchronously during plugin
-   * apply, into the calling context's layer: a scoped context (an agent
-   * preset's standing mount) registers for that scope alone, an unscoped
-   * context registers globally. Duplicate names within one layer and reserved
-   * names throw; remote initialization belongs in `list()`. Fiber disposal
-   * unregisters the provider and invalidates catalog caches.
+   * apply, into the layer of the supplied registration context (or this
+   * service's own context when omitted): an unscoped context registers
+   * globally, while a scope's context (e.g. an agent preset's realm) files
+   * the provider into that preset's layer. Duplicate names within one layer
+   * and reserved names throw; remote initialization belongs in `list()`.
+   * Fiber disposal unregisters the provider and invalidates catalog caches.
    * @param create - synchronous factory receiving this registration's lifecycle and invalidation control.
+   * @param registrationCtx - the calling context whose scope decides the layer; defaults to the service's context.
    * @returns the exact Cordis effect disposer that unregisters this provider;
    *   composite effects may yield it directly to preserve teardown ordering.
    */
-  registerProvider(create: (control: SkillProviderControl) => SkillProvider): () => void {
+  registerProvider(create: (control: SkillProviderControl) => SkillProvider, registrationCtx?: Context): () => void {
     const lifecycle = new AbortController()
     let registration: { layer: SkillLayer; name: string } | undefined
     let provider: SkillProvider
@@ -410,7 +412,7 @@ export class SkillRegistry extends Service {
       const order = this.nextProviderOrder
       this.nextProviderOrder += 1
       return this.layers.effect(
-        this.ctx,
+        registrationCtx ?? this.ctx,
         (layer) => {
           const undo = layer.providers.insert(name, { provider, order })
           registration = { layer, name }
@@ -429,17 +431,19 @@ export class SkillRegistry extends Service {
   }
 
   /**
-   * Register a borrowed readonly runtime skill into the calling context's
-   * layer. Project entries outrank runtime entries, which outrank user
+   * Register a borrowed readonly runtime skill into the layer of the supplied
+   * registration context (or this service's own context when omitted).
+   * Project entries outrank runtime entries, which outrank user
    * entries, within one layer. Same-name runtime entries in one layer are
    * first-wins; a duplicate logs a warning and receives a no-op disposer so
    * it cannot remove the winner.
    * @param skill - the skill definition input; omitted invocation and provider fields receive defaults.
+   * @param registrationCtx - the calling context whose scope decides the layer; defaults to the service's context.
    * @returns the exact Cordis effect disposer, preserving composite teardown order and invalidating caches.
    */
-  register(skill: SkillRegistration): () => void {
+  register(skill: SkillRegistration, registrationCtx?: Context): () => void {
     validateRuntimeSkill(skill)
-    const scope = scopeOf(this.ctx)
+    const scope = scopeOf(registrationCtx ?? this.ctx)
     const existingLayer = scope === undefined ? this.layers.global : this.layers.peek(scope)
     if (existingLayer !== undefined && existingLayer.runtime.has(skill.name)) {
       this.ctx.logger.warn(`runtime skill "${skill.name}" ignored because it is already registered`)
@@ -451,7 +455,7 @@ export class SkillRegistry extends Service {
       provider: skill.provider ?? RUNTIME_PROVIDER,
     }
     return this.layers.effect(
-      this.ctx,
+      registrationCtx ?? this.ctx,
       (layer) => {
         layer.runtime.set(definition.name, definition)
         return () => { layer.runtime.delete(definition.name) }
@@ -866,3 +870,6 @@ function errorMessage(error: unknown): string {
 }
 
 export default SkillRegistry
+
+export { SkillUsageStore, skillUsageKey } from './usage.ts'
+export type { SkillUsageEntry } from './usage.ts'
