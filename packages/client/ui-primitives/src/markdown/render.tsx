@@ -22,6 +22,7 @@ import type * as Md from 'mdast'
 import type {} from 'mdast-util-math'
 import { normalizeUri } from 'micromark-util-sanitize-uri'
 import { CodeBlock } from './CodeBlock.tsx'
+import { HtmlArtifactBlock } from './HtmlArtifactBlock.tsx'
 import { MermaidBlock } from './MermaidBlock.tsx'
 import { renderTexToReact } from './katex.tsx'
 import type { PositionedBlock } from './incremental.ts'
@@ -298,6 +299,27 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
   }
 }
 
+/**
+ * Settled-fence block renderers, keyed by info-string language. This is the
+ * SINGLE integration point for rich fence blocks (mermaid precedent):
+ * every rendering path — official apps/web and all skins — delegates
+ * assistant text to MarkdownText, so a block registered here is inherited
+ * everywhere. Never implement per-skin fence renderers. While the message
+ * is streaming, every fence renders as a plain code block (the source must
+ * be complete before a block renderer can parse it).
+ */
+type FenceBlockRenderer = (node: Md.Code, key: Key) => ReactNode
+
+// A Map, not a plain object: fence languages are model-authored, so a lang
+// like "constructor" must NOT resolve through Object.prototype.
+const FENCE_BLOCK_RENDERERS: ReadonlyMap<string, FenceBlockRenderer> = new Map([
+  ['mermaid', (node, key) => <MermaidBlock key={key} code={node.value} />],
+  // ```math fences render as display TeX once settled (rehype-katex parity);
+  // its text extraction saw the code block's trailing newline.
+  ['math', (node, key) => <Fragment key={key}>{renderTexToReact(`${node.value}\n`, true)}</Fragment>],
+  ['artifact', (node, key) => <HtmlArtifactBlock key={key} code={node.value} />],
+])
+
 function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): ReactNode {
   const language = node.lang ?? undefined
   if (node.value === '') {
@@ -311,16 +333,9 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
   // The replaced pipeline recovered the grammar id from the hast class with
   // /language-([\w-]+)/, which truncates at the first non-word character.
   const lang = language === undefined ? undefined : /^[\w-]+/.exec(language)?.[0]
-  if (!context.streaming && lang === 'mermaid') {
-    // ```mermaid fences render as diagrams once the message settles; while
-    // streaming, the fence still shows as an ordinary code block (the source
-    // must be complete before mermaid can parse it).
-    return <MermaidBlock key={key} code={node.value} />
-  }
-  if (!context.streaming && lang === 'math') {
-    // ```math fences render as display TeX once settled (rehype-katex parity);
-    // its text extraction saw the code block's trailing newline.
-    return <Fragment key={key}>{renderTexToReact(`${node.value}\n`, true)}</Fragment>
+  if (!context.streaming && lang !== undefined) {
+    const block = FENCE_BLOCK_RENDERERS.get(lang)
+    if (block !== undefined) return block(node, key)
   }
   return (
     <CodeBlock
