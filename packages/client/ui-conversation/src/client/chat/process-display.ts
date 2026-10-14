@@ -28,6 +28,18 @@ const EDIT_TOOLS: ReadonlySet<string> = new Set(['edit', 'write', 'multi_edit'])
 /** Tool names counted as searches in the summary stats. */
 const SEARCH_TOOLS: ReadonlySet<string> = new Set(['grep', 'glob', 'web_search'])
 
+/**
+ * Chat-node kinds treated as process-area rows: tool calls and context
+ * injections both fold into the closed-turn summary bar and the open-turn
+ * earlier-fold (user-approved: the collapsed bar is the single door into ALL
+ * process content — reasoning rows hide via hideReasoning alongside).
+ */
+const PROCESS_KINDS: ReadonlySet<string> = new Set(['tool-call', 'context'])
+
+function isProcessNode(node: ChatNode): boolean {
+  return PROCESS_KINDS.has(node.kind)
+}
+
 function toolNameOf(node: ChatNode): string {
   if (node.kind !== 'tool-call') return ''
   const root = node.data.root
@@ -52,7 +64,10 @@ function turnLocationOf(node: ChatNode): TurnLocation | null {
 export function computeTurnStats(toolNodes: readonly ChatNode[], turn: TurnLocation | null): ProcessTurnStats {
   let edits = 0
   let searches = 0
+  let calls = 0
   for (const node of toolNodes) {
+    if (node.kind !== 'tool-call') continue
+    calls += 1
     const name = toolNameOf(node)
     if (EDIT_TOOLS.has(name)) edits += 1
     if (SEARCH_TOOLS.has(name)) searches += 1
@@ -62,7 +77,7 @@ export function computeTurnStats(toolNodes: readonly ChatNode[], turn: TurnLocat
   const seconds = typeof start === 'number' && typeof end === 'number' && end >= start
     ? Math.round((end - start) / 1000)
     : null
-  return { tools: toolNodes.length, edits, searches, seconds }
+  return { tools: calls, edits, searches, seconds }
 }
 
 /**
@@ -91,7 +106,7 @@ export function planProcessDisplay(
     if (turnId === null) continue
     const boundary = turnLocationOf(node)
     if (boundary !== null) turnBoundary.set(turnId, boundary)
-    if (node.kind !== 'tool-call') continue
+    if (!isProcessNode(node)) continue
     const list = turnTools.get(turnId) ?? []
     list.push(key)
     turnTools.set(turnId, list)
@@ -105,7 +120,7 @@ export function planProcessDisplay(
     const node = nodes.get(key)
     if (node === undefined) continue
     const turnId = turnIdOf(node)
-    if (turnId === null || node.kind !== 'tool-call') {
+    if (turnId === null || !isProcessNode(node)) {
       items.push({ type: 'node', key })
       continue
     }

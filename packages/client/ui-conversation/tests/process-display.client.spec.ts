@@ -37,6 +37,14 @@ function textNode(key: string, turnId: number, status: 'open' | 'closed'): ChatN
   } as unknown as ChatNode
 }
 
+function contextNode(key: string, turnId: number, status: 'open' | 'closed'): ChatNode {
+  const location = { kind: 'step', turn: turn(turnId, status), step: {} } as never
+  return {
+    key, kind: 'context', id: key, target: 'chat', anchorSeq: 0, visibility: 'visible', location,
+    data: {},
+  } as unknown as ChatNode
+}
+
 function mapOf(...nodes: ChatNode[]): ReadonlyMap<string, ChatNode> {
   return new Map(nodes.map(n => [n.key, n]))
 }
@@ -123,6 +131,67 @@ describe('planProcessDisplay', () => {
       { type: 'earlier-divider', turn: 1, hidden: 2 },
       { type: 'node', key: 't1' },
       { type: 'node', key: 't2' },
+    ])
+  })
+
+  it('folds context-injection rows into the same closed-turn bar without counting them as tool calls', () => {
+    const nodes = mapOf(
+      textNode('u1', 1, 'closed'),
+      contextNode('c1', 1, 'closed'),
+      contextNode('c2', 1, 'closed'),
+      contextNode('c3', 1, 'closed'),
+      toolNode('t1', 1, 'closed', 'grep'),
+      textNode('a1', 1, 'closed'),
+    )
+    const order = ['u1', 'c1', 'c2', 'c3', 't1', 'a1']
+
+    const collapsed = planProcessDisplay(order, nodes, new Set(), new Set())
+    expect(collapsed).toEqual([
+      { type: 'node', key: 'u1' },
+      { type: 'summary', turn: 1, stats: { tools: 1, edits: 0, searches: 1, seconds: 42 } },
+      { type: 'node', key: 'a1' },
+    ])
+
+    const expanded = planProcessDisplay(order, nodes, new Set([1]), new Set())
+    expect(expanded).toEqual([
+      { type: 'node', key: 'u1' },
+      { type: 'summary', turn: 1, stats: { tools: 1, edits: 0, searches: 1, seconds: 42 } },
+      { type: 'node', key: 'c1' },
+      { type: 'node', key: 'c2' },
+      { type: 'node', key: 'c3' },
+      { type: 'node', key: 't1' },
+      { type: 'node', key: 'a1' },
+    ])
+  })
+
+  it('counts context rows toward the open-turn earlier fold', () => {
+    const keys = ['c1', 'c2', 't1', 't2', 't3', 't4']
+    const nodes = mapOf(
+      contextNode('c1', 1, 'open'),
+      contextNode('c2', 1, 'open'),
+      toolNode('t1', 1, 'open', 'bash'),
+      toolNode('t2', 1, 'open', 'bash'),
+      toolNode('t3', 1, 'open', 'bash'),
+      toolNode('t4', 1, 'open', 'bash'),
+    )
+    const folded = planProcessDisplay(keys, nodes, new Set(), new Set())
+    expect(folded).toEqual([
+      { type: 'node', key: 't1' },
+      { type: 'node', key: 't2' },
+      { type: 'node', key: 't3' },
+      { type: 'node', key: 't4' },
+      { type: 'earlier-divider', turn: 1, hidden: 2 },
+    ])
+
+    const opened = planProcessDisplay(keys, nodes, new Set(), new Set([1]))
+    expect(opened).toEqual([
+      { type: 'node', key: 't1' },
+      { type: 'node', key: 't2' },
+      { type: 'node', key: 't3' },
+      { type: 'node', key: 't4' },
+      { type: 'earlier-divider', turn: 1, hidden: 2 },
+      { type: 'node', key: 'c1' },
+      { type: 'node', key: 'c2' },
     ])
   })
 
