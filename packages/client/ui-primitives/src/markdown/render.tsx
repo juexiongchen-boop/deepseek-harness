@@ -24,6 +24,7 @@ import { normalizeUri } from 'micromark-util-sanitize-uri'
 import { CodeBlock } from './CodeBlock.tsx'
 import { HtmlArtifactBlock } from './HtmlArtifactBlock.tsx'
 import { MermaidBlock } from './MermaidBlock.tsx'
+import { UiBlock } from './ui-block/UiBlock.tsx'
 import { renderTexToReact } from './katex.tsx'
 import type { PositionedBlock } from './incremental.ts'
 import css from './MarkdownText.module.css'
@@ -127,6 +128,8 @@ export interface MarkdownRenderContext {
   readonly codeLabels: MarkdownCodeLabels | undefined
   /** Inline-code file mentions; absent wherever no opener vocabulary exists. */
   readonly fileMentions: MarkdownFileMentions | undefined
+  /** ```ui action dispatch (host-injected; action buttons stay disabled where absent). */
+  readonly uiAction?: ((prompt: string) => void) | undefined
   /** Inside an anchor's children: interactive mentions must not nest there. */
   readonly inLink?: boolean
   /** Reference targets visible to this pass. */
@@ -308,7 +311,7 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
  * is streaming, every fence renders as a plain code block (the source must
  * be complete before a block renderer can parse it).
  */
-type FenceBlockRenderer = (node: Md.Code, key: Key) => ReactNode
+type FenceBlockRenderer = (node: Md.Code, key: Key, context: MarkdownRenderContext) => ReactNode
 
 // A Map, not a plain object: fence languages are model-authored, so a lang
 // like "constructor" must NOT resolve through Object.prototype.
@@ -318,6 +321,7 @@ const FENCE_BLOCK_RENDERERS: ReadonlyMap<string, FenceBlockRenderer> = new Map([
   // its text extraction saw the code block's trailing newline.
   ['math', (node, key) => <Fragment key={key}>{renderTexToReact(`${node.value}\n`, true)}</Fragment>],
   ['artifact', (node, key) => <HtmlArtifactBlock key={key} code={node.value} />],
+  ['ui', (node, key, context) => <UiBlock key={key} code={node.value} dispatch={context.uiAction} />],
 ])
 
 function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): ReactNode {
@@ -335,7 +339,7 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
   const lang = language === undefined ? undefined : /^[\w-]+/.exec(language)?.[0]
   if (!context.streaming && lang !== undefined) {
     const block = FENCE_BLOCK_RENDERERS.get(lang)
-    if (block !== undefined) return block(node, key)
+    if (block !== undefined) return block(node, key, context)
   }
   return (
     <CodeBlock

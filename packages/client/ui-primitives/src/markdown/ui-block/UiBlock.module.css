@@ -1,0 +1,406 @@
+/* UiBlock family styles: every color reads dsw semantic tokens (state-warn /
+   state-error / state-success / business-primary, bg-layer, border, label) so
+   all six components follow the active skin — light, dark, or any theme. */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 16px 0;
+  font: var(--dsw-font-markdown-base);
+  color: var(--dsw-alias-label-primary);
+}
+
+.icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- Verdict ---------- */
+.verdict {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-bg-base);
+}
+
+.verdictRed {
+  background: var(--dsw-alias-state-error-primary);
+  color: #fff;
+}
+
+.verdictIcon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: rgb(255 255 255 / 0.14);
+}
+
+.verdictIcon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.verdictText {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.verdictMeta {
+  margin-left: 16px;
+  flex: none;
+  font-size: 10px;
+  opacity: 0.75;
+  text-align: right;
+  line-height: 1.5;
+}
+
+/* ---------- Alert ---------- */
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-left: 3px solid var(--dsw-alias-state-warn-primary);
+}
+
+.alertRed {
+  border-left-color: var(--dsw-alias-state-error-primary);
+}
+
+.alertIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--dsw-alias-state-warn-label);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent);
+}
+
+.alertRed .alertIcon {
+  color: var(--dsw-alias-state-error-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent);
+}
+
+.alertIcon .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.alertBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.alertTitle {
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.alertDesc {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  line-height: 1.5;
+}
+
+.alertAction {
+  margin-left: auto;
+  align-self: center;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  color: var(--dsw-alias-state-warn-label);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 30%, transparent);
+}
+
+.alertActionRed {
+  color: var(--dsw-alias-state-error-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 28%, transparent);
+}
+
+.alertAction:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.alertAction:not(:disabled):hover {
+  filter: brightness(0.95);
+}
+
+.actionIcon {
+  width: 12px;
+  height: 12px;
+}
+
+/* ---------- KeyPoints ---------- */
+.keypoints {
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l1);
+}
+
+.keypointsTitle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  font-size: 12.5px;
+  margin-bottom: 8px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.keypointsTitle .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.keypointsList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.keypointsList li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12.5px;
+  color: var(--dsw-alias-label-secondary);
+  line-height: 1.55;
+}
+
+.keypointDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  margin-top: 6px;
+  flex: none;
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+/* ---------- StatRow ---------- */
+.statRow {
+  display: flex;
+  gap: 10px;
+}
+
+.stat {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  padding: 11px 6px 9px;
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l1);
+  display: flex;
+  flex-direction: column;
+}
+
+.statValue {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.statGood .statValue {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.statBad .statValue {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.statUnit {
+  font-style: normal;
+  font-size: 12px;
+  margin-left: 2px;
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.statLabel {
+  font-size: 10px;
+  color: var(--dsw-alias-label-caption);
+  margin-top: 3px;
+}
+
+.statDelta {
+  font-size: 10px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.deltaUp {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.deltaDown {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* ---------- Progress ---------- */
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l1);
+}
+
+.progressItem {
+  display: grid;
+  grid-template-columns: minmax(56px, auto) 1fr 30px;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.progressTrack {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--dsw-alias-border-l2);
+}
+
+.progressFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--dsw-alias-state-warn-primary), var(--dsw-alias-state-business-primary));
+}
+
+.progressPct {
+  text-align: right;
+  font-weight: 600;
+  font-size: 10px;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* ---------- Timeline ---------- */
+.timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 12px 34px;
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l1);
+}
+
+.timeline::before {
+  content: "";
+  position: absolute;
+  left: 22px;
+  top: 18px;
+  bottom: 18px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--dsw-alias-border-l2);
+}
+
+.timelineItem {
+  position: relative;
+  font-size: 12.5px;
+  color: var(--dsw-alias-label-secondary);
+  line-height: 1.5;
+}
+
+.timelineItem::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-base);
+  border: 2px solid var(--dsw-alias-state-warn-primary);
+}
+
+.timelineTime {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--dsw-alias-state-warn-label);
+  margin-right: 8px;
+}
+
+.timelineTitle {
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.timelineDesc {
+  display: block;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* ---------- fallback cards ---------- */
+.entryFallback {
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l1);
+  overflow: hidden;
+}
+
+.fallbackBadge {
+  display: block;
+  padding: 7px 14px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dsw-alias-state-error-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+}
+
+.fallbackCode {
+  margin: 0;
+  padding: 12px 14px;
+  font: var(--dsw-font-markdown-code);
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 240px;
+  overflow: auto;
+}

@@ -4,7 +4,7 @@ import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 
 /** Streaming, settled, and interrupted Assistant states share one keyed renderer instance. */
 export const AssistantNodeView = memo(function AssistantNodeView({
-  node, useTurnData, openFile, loadImage, loadVideo, fileMentions, t,
+  node, useTurnData, openFile, loadImage, loadVideo, fileMentions, sendPrompt, t,
 }: ChatNodeViewProps<'assistant-step'>) {
   const data = node.data
   const turn = node.location.kind === 'turn' || node.location.kind === 'step'
@@ -28,6 +28,7 @@ export const AssistantNodeView = memo(function AssistantNodeView({
       loadImage={loadImage}
       loadVideo={loadVideo}
       mentions={mentions}
+      onUiAction={sendPrompt}
       t={t}
     />
   )

@@ -145,7 +145,7 @@ function TurnStatus({ startTime, t }: {
  */
 export function ChatView({
   useSession, useSessions, useStore, renderSlot, sessionId, openFile, loadOlder, loadImage, loadVideo, inspectCall, chatScroll, forkAt,
-  fileMentions, t,
+  fileMentions, sendPrompt, t,
 }: ChatViewSlotProps) {
   const order = useSession(s => s.chat.order)
   const nodeStore = useSession(s => s.chat.nodes)
@@ -392,6 +392,7 @@ export function ChatView({
               loadImage={loadImage}
               loadVideo={loadVideo}
               fileMentions={fileMentions}
+              sendPrompt={sendPrompt}
               renderSlot={renderSlot}
               t={t}
             />

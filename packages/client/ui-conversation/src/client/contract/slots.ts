@@ -366,6 +366,8 @@ export interface ChatNodeOwnerProps {
   /** Resolve a session-authorized historical video for inline display. */
   loadVideo: (attachment: VideoAttachmentRef) => Promise<string>
   fileMentions: (owner: TurnTailOwnerProps) => MarkdownFileMentions | undefined
+  /** Send a prompt into this session (```ui action buttons; optional while a skin owns rendering). */
+  sendPrompt?: ((text: string) => void) | undefined
 }
 
 /** Full props of one registered keyed Chat business renderer. */
@@ -702,6 +704,8 @@ export interface ChatViewInjected {
   }
   /** Fork through the completed turn ending at the eligible message `seq`, then open the child. */
   forkAt: (seq: number) => void
+  /** Send a prompt into this session as a queued user message (```ui action buttons). */
+  sendPrompt?: ((text: string) => void) | undefined
   /**
    * Prose file-mention vocabulary for one closing message, from the optional
    * {@link ChatFileMentions} service (resolved lazily per call, so composing

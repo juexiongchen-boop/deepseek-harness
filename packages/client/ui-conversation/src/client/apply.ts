@@ -403,6 +403,7 @@ export function apply(ctx: Context): void {
           })
         },
         loadOlder: () => { void scoped.loadOlder() },
+        sendPrompt: (text) => { void scoped.send(text) },
         loadImage: attachment => conversation.resolveImage(sessionId, attachment),
         loadVideo: attachment => conversation.resolveVideo(sessionId, attachment),
         // Unregistered 'trajectory' id is safe: the tab ring falls back to
