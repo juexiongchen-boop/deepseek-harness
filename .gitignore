@@ -41,3 +41,5 @@ worktrees/
 build-lib-video.log
 
 sandbox-instance.log
+_smoke-*.cjs
+_probe-*.cjs

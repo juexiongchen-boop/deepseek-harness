@@ -43,7 +43,7 @@ export function ProcessSummaryRow({ turn, stats, expanded, onToggle, t }: {
         <span className={css.summaryTitle}>{t('process.title')} · {t('process.allDone')}</span>
         <span className={css.summaryStats}>{statsLine(stats, t)}</span>
       </span>
-      <Icon path={CHEVRON_PATH} className={`${css.chevron} ${expanded ? css.chevronUp : ''}`} />
+      <Icon path={CHEVRON_PATH} className={`${css.icon} ${css.chevron} ${expanded ? css.chevronUp : ''}`} />
     </button>
   )
 }
@@ -57,7 +57,7 @@ export function EarlierStepsDivider({ turn, hidden, open, onToggle, t }: {
 }): ReactNode {
   return (
     <button type="button" className={css.divider} onClick={() => onToggle(turn)} aria-expanded={open}>
-      <Icon path={CHEVRON_PATH} className={`${css.chevron} ${open ? css.chevronUp : ''}`} />
+      <Icon path={CHEVRON_PATH} className={`${css.icon} ${css.chevron} ${open ? css.chevronUp : ''}`} />
       <span>{open ? t('process.earlierLess', { n: hidden }) : t('process.earlierMore', { n: hidden })}</span>
     </button>
   )
