@@ -53,7 +53,7 @@ function configureMermaid(mermaid: MermaidModule): void {
     suppressErrorRendering: true,
     theme: 'base',
     fontFamily: '"Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif',
-    flowchart: { htmlLabels: false, curve: 'basis', nodeSpacing: 36, rankSpacing: 48, useMaxWidth: true },
+    flowchart: { htmlLabels: false, curve: 'basis', nodeSpacing: 36, rankSpacing: 48, useMaxWidth: false },
     themeVariables: {
       fontSize: '16px',
       // Default node (used when a diagram carries no classDef styling):

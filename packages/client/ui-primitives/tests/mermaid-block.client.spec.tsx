@@ -41,6 +41,8 @@ describe('MermaidBlock', () => {
       expect.objectContaining({
         securityLevel: 'strict',
         suppressErrorRendering: true,
+        // Natural size + horizontal scroll, never shrink-to-fit (readability 拍板).
+        flowchart: expect.objectContaining({ useMaxWidth: false }),
       }),
     )
   })
