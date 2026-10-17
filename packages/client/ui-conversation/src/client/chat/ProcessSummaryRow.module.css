@@ -1,4 +1,4 @@
-/* ProcessSummaryRow: closed-turn summary bar + open-turn earlier divider.
+/* ProcessSummaryRow: closed-turn summary bar + open-turn live progress card.
    Colors read dsw semantic tokens so both follow the active skin. */
 
 .icon {
@@ -77,29 +77,34 @@
   transform: rotate(180deg);
 }
 
-.divider {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  margin: 4px 0;
-  padding: 7px 14px;
-  border-radius: 10px;
-  border: 1px dashed var(--dsw-alias-border-l1);
-  background: transparent;
-  color: var(--dsw-alias-label-caption);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.divider:hover {
+/* The live card's status dot: amber pulse in the same 24px leading box the
+   closed bar's check occupies (the box's success tint is overridden to warn). */
+.summary:has(.livePulse) .summaryCheck {
   color: var(--dsw-alias-state-warn-label);
-  border-color: var(--dsw-alias-state-warn-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent);
 }
 
-.divider .chevron {
-  margin-left: 0;
+.livePulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-warn-primary);
+  animation: dsh-process-live-pulse 1.2s ease infinite;
+}
+
+@keyframes dsh-process-live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+/* The current-step fragment inside the live card's stats line: caption tone,
+   ellipsized with the stats when the row gets narrow. */
+.liveCurrent {
+  color: var(--dsw-alias-label-caption);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .livePulse {
+    animation: none;
+  }
 }

@@ -12,9 +12,11 @@ export const AssistantNodeView = memo(function AssistantNodeView({
     ? node.location.turn
     : undefined
   const processView = useProcessView()
-  // RichBlocks process area: a closed, collapsed turn hides its reasoning
-  // rows too — the summary bar is the single door into the whole process.
-  const hideReasoning = turn?.status === 'closed' && processView.isTurnCollapsed(turn.turn)
+  // RichBlocks process area (v2): any managed turn — running or closed —
+  // hides its reasoning rows while collapsed; the live card / summary bar is
+  // the single door into the whole process. Tool-free turns are unmanaged
+  // (isTurnCollapsed false), so their reasoning rows stay visible.
+  const hideReasoning = turn !== undefined && processView.isTurnCollapsed(turn.turn)
   const tail = useTurnData('turn-tail')
   const owner = useMemo<TurnTailOwnerProps | undefined>(() => {
     if (turn?.status !== 'closed' || data.finalNode === undefined) return undefined

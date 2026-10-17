@@ -34,9 +34,10 @@ describe('tails', () => {
       />,
     )
     expect(view.getByText('思考')).toBeTruthy()
-    // The collapsed row is a pure status line: no reasoning preview and no
-    // state tag when settled (RichBlocks process-area contract).
-    expect(view.queryByText('thinking hard')).toBeNull()
+    // Collapsed (v2 contract): the first line previews as the outline; the
+    // rest of the body stays behind the click.
+    expect(view.getByText('thinking hard')).toBeTruthy()
+    expect(view.queryByText('second line')).toBeNull()
     expect(view.getByText(/未知内容块/)).toBeTruthy()
     const stopped = render(
       <AssistantMarkdown t={t} blocks={[{ kind: 'text', text: 'partial words' }]} streaming={false} interrupted />,

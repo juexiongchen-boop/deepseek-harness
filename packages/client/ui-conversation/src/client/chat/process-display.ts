@@ -1,16 +1,18 @@
-// Turn-level process display planning (RichBlocks process area):
+// Turn-level process display planning (RichBlocks process area, v2):
 // - CLOSED turn: its tool rows collapse into one summary bar ("工作过程 ·
 //   全部完成 · N 次工具调用 · M 次编辑 · K 次搜索 · 用时 Xs"); expanding the
 //   bar reveals the rows BELOW it (downward growth, bar stays on top).
-// - OPEN (running) turn: tool rows stay visible, but only the latest 4;
-//   earlier rows fold behind a divider that always trails the visible list
-//   and expands downward ("更早的 N 步 · 点击展开").
+// - OPEN (running) turn: the SAME single-door rule — one live progress card
+//   ("工作过程 · 进行中 · counters · 当前一步") replaces every process row
+//   from the start; the raw row list never streams into the flow unless the
+//   reader explicitly expands the card (user 拍板 2026-10-18: the process
+//   area is a status indicator, not a reading pane — no 流水账).
 // Pure functions so the grouping contract is unit-testable without a DOM.
 
 import type { ChatNode } from '../contract/chat-nodes.ts'
 import type { TurnLocation } from '@deepseek-ai/dsh-client-runtime/client'
 
-/** Aggregate stats for one closed turn's process summary bar. */
+/** Aggregate stats for one turn's process bar (closed or live). */
 export interface ProcessTurnStats {
   readonly tools: number
   readonly edits: number
@@ -18,10 +20,22 @@ export interface ProcessTurnStats {
   readonly seconds: number | null
 }
 
+/** The latest process activity an open turn's live card reports. */
+export type ProcessLiveCurrent =
+  | { readonly kind: 'tool'; readonly name: string; readonly running: boolean }
+  | { readonly kind: 'context' }
+
 export type ProcessDisplayItem =
   | { readonly type: 'node'; readonly key: string }
   | { readonly type: 'summary'; readonly turn: number; readonly stats: ProcessTurnStats }
-  | { readonly type: 'earlier-divider'; readonly turn: number; readonly hidden: number }
+  | {
+    readonly type: 'live'
+    readonly turn: number
+    readonly stats: ProcessTurnStats
+    readonly current: ProcessLiveCurrent
+    /** Logged turn/start time (epoch ms) for the ticking clock; null when outside the window. */
+    readonly turnStart: number | null
+  }
 
 /** Tool names counted as edits in the summary stats. */
 const EDIT_TOOLS: ReadonlySet<string> = new Set(['edit', 'write', 'multi_edit'])
@@ -31,8 +45,8 @@ const SEARCH_TOOLS: ReadonlySet<string> = new Set(['grep', 'glob', 'web_search']
 /**
  * Chat-node kinds treated as process-area rows: tool calls and context
  * injections both fold into the closed-turn summary bar and the open-turn
- * earlier-fold (user-approved: the collapsed bar is the single door into ALL
- * process content — reasoning rows hide via hideReasoning alongside).
+ * live card (user-approved: the bar/card is the single door into ALL process
+ * content — reasoning rows hide via hideReasoning alongside).
  */
 const PROCESS_KINDS: ReadonlySet<string> = new Set(['tool-call', 'context'])
 
@@ -44,6 +58,12 @@ function toolNameOf(node: ChatNode): string {
   if (node.kind !== 'tool-call') return ''
   const root = node.data.root
   return 'name' in root && typeof root.name === 'string' ? root.name : ''
+}
+
+/** A tool-call node is running while its root has not settled into a result. */
+function toolRunningOf(node: ChatNode): boolean {
+  if (node.kind !== 'tool-call') return false
+  return !('kind' in node.data.root)
 }
 
 /** Turn id a chat node belongs to, or null for session-scoped rows. */
@@ -59,7 +79,8 @@ function turnLocationOf(node: ChatNode): TurnLocation | null {
 
 /**
  * Aggregate one turn's tool rows into summary stats. Duration comes from the
- * turn boundary events; null when the turn never closed cleanly.
+ * turn boundary events; null when the turn never closed cleanly (an open
+ * turn's live card ticks its own clock instead).
  */
 export function computeTurnStats(toolNodes: readonly ChatNode[], turn: TurnLocation | null): ProcessTurnStats {
   let edits = 0
@@ -81,22 +102,49 @@ export function computeTurnStats(toolNodes: readonly ChatNode[], turn: TurnLocat
 }
 
 /**
+ * Turns that have at least one process-area row, i.e. the turns the process
+ * display manages (their reasoning rows may hide behind the bar/card). A
+ * tool-free chat turn is NOT managed: its reasoning rows stay visible
+ * because there is no bar/card door to reveal them through.
+ */
+export function managedProcessTurns(
+  order: readonly string[],
+  nodes: ReadonlyMap<string, ChatNode>,
+): ReadonlySet<number> {
+  const managed = new Set<number>()
+  for (const key of order) {
+    const node = nodes.get(key)
+    if (node === undefined || !isProcessNode(node)) continue
+    const turnId = turnIdOf(node)
+    if (turnId !== null) managed.add(turnId)
+  }
+  return managed
+}
+
+/** The latest process activity of one turn, for the live card's current-step line. */
+function liveCurrentOf(tools: readonly string[], nodes: ReadonlyMap<string, ChatNode>): ProcessLiveCurrent {
+  const lastKey = tools[tools.length - 1]
+  const last = lastKey === undefined ? undefined : nodes.get(lastKey)
+  if (last === undefined || last.kind !== 'tool-call') return { kind: 'context' }
+  return { kind: 'tool', name: toolNameOf(last), running: toolRunningOf(last) }
+}
+
+/**
  * Plan the chat flow's display items: the original node order with closed
- * turns' tool rows replaced by a summary bar, and open turns' older tool
- * rows folded behind a trailing divider.
+ * turns' process rows replaced by a summary bar, and open turns' process rows
+ * replaced by one live progress card. Rows of either render only when the
+ * reader expanded the turn (below the bar/card).
  * @param order - chat node keys in display order.
  * @param nodes - the chat node map (kind + location per key).
- * @param expandedTurns - closed turns whose process is user-expanded (bar + rows below).
- * @param earlierOpen - open turns whose earlier-step fold is user-expanded.
+ * @param expandedTurns - turns whose process is user-expanded (bar/card + rows below).
  */
 export function planProcessDisplay(
   order: readonly string[],
   nodes: ReadonlyMap<string, ChatNode>,
   expandedTurns: ReadonlySet<number>,
-  earlierOpen: ReadonlySet<number>,
 ): ProcessDisplayItem[] {
-  // First pass: per turn, the tool-node keys in display order plus the turn's
-  // boundary (status and start/end for stats).
+  // First pass: per turn, the process-node keys in display order plus the
+  // turn's boundary (status and start/end for stats).
   const turnTools = new Map<number, string[]>()
   const turnBoundary = new Map<number, TurnLocation>()
   for (const key of order) {
@@ -113,8 +161,7 @@ export function planProcessDisplay(
   }
 
   const items: ProcessDisplayItem[] = []
-  const emittedSummary = new Set<number>()
-  const emittedDivider = new Set<number>()
+  const emittedBar = new Set<number>()
 
   for (const key of order) {
     const node = nodes.get(key)
@@ -128,32 +175,27 @@ export function planProcessDisplay(
     const boundary = turnBoundary.get(turnId) ?? null
     const tools = turnTools.get(turnId) ?? []
 
-    if (boundary !== null && boundary.status === 'closed') {
-      // Closed turn: the summary bar takes the FIRST tool row's position;
-      // every tool row renders only when the turn is expanded (below the bar).
-      if (!emittedSummary.has(turnId)) {
-        emittedSummary.add(turnId)
-        items.push({ type: 'summary', turn: turnId, stats: computeTurnStats(tools.map(k => nodes.get(k)).filter((n): n is ChatNode => n !== undefined), boundary) })
-      }
-      if (expandedTurns.has(turnId)) items.push({ type: 'node', key })
-      continue
-    }
-
-    // Open/unknown turn: only the latest 4 tool rows stay visible at their
-    // natural positions. The older rows never render at their natural
-    // position — when the fold opens they appear BELOW the divider, and the
-    // divider always trails the LAST visible tool row of the turn.
-    const visibleFrom = Math.max(0, tools.length - 4)
-    const index = tools.indexOf(key)
-    if (index < visibleFrom) continue
-    items.push({ type: 'node', key })
-    if (visibleFrom > 0 && index === tools.length - 1 && !emittedDivider.has(turnId)) {
-      emittedDivider.add(turnId)
-      items.push({ type: 'earlier-divider', turn: turnId, hidden: visibleFrom })
-      if (earlierOpen.has(turnId)) {
-        for (const hiddenKey of tools.slice(0, visibleFrom)) items.push({ type: 'node', key: hiddenKey })
+    if (!emittedBar.has(turnId)) {
+      emittedBar.add(turnId)
+      const toolNodes = tools.map(k => nodes.get(k)).filter((n): n is ChatNode => n !== undefined)
+      const stats = computeTurnStats(toolNodes, boundary)
+      if (boundary !== null && boundary.status === 'closed') {
+        // Closed turn: the summary bar takes the FIRST process row's position.
+        items.push({ type: 'summary', turn: turnId, stats })
+      } else {
+        // Open/unknown turn: one live card, same single-door position.
+        items.push({
+          type: 'live',
+          turn: turnId,
+          stats,
+          current: liveCurrentOf(tools, nodes),
+          turnStart: boundary?.start?.time ?? null,
+        })
       }
     }
+    // Every process row (closed or open) renders only when the reader
+    // expanded the turn — below the bar/card, never at its natural position.
+    if (expandedTurns.has(turnId)) items.push({ type: 'node', key })
   }
 
   return items

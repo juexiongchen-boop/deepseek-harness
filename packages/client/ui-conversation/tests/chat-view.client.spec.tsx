@@ -871,9 +871,14 @@ describe('ChatView', () => {
     expect(h.toolOwners.at(-1)?.selectedCallId).toBe('a')
   })
 
-  it('hands running calls to a live Tool group', () => {
+  it('hands running calls to a live Tool group (behind the expanded live card)', () => {
     const h = makeHarness({ runningCalls: [runningCall('r1')], running: true })
     const view = render(<h.ChatView {...h.props} />)
+    // v2 contract: the open turn shows ONE live progress card from the start;
+    // the running call's row renders only after the reader expands the card.
+    const card = view.getByRole('button', { name: /工作过程 · 进行中/ })
+    expect(card.textContent).toContain('正在调用 bash')
+    fireEvent.click(card)
     expect(view.getByTestId('tool-seat-r1')).toBeTruthy()
     expect(h.toolOwners[0]?.block).toMatchObject({ callId: 'r1', argsRaw: '{"command":"cmd-r1"}' })
     expect(view.getByRole('status').textContent).toBe('Deep diving...')
@@ -907,6 +912,8 @@ describe('ChatView', () => {
         : opts?.fallback ?? null
     }) as ChatViewSlotProps['renderSlot']
     const view = render(<h.ChatView {...h.props} />)
+    // v2 contract: expand the live card to reveal the running call's row.
+    fireEvent.click(view.getByRole('button', { name: /工作过程 · 进行中/ }))
     const tool = view.getByTestId('stateful-tool')
     const row = view.container.querySelector('[data-chat-flow-key="fixture:tool:r1"]')
     expect(tool.dataset.state).toBe('running')

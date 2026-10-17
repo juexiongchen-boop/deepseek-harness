@@ -947,13 +947,13 @@ describe('useCalendarDay boundary refresh', () => {
 })
 
 describe('small branch tails', () => {
-  it('AssistantMarkdown single-line reasoning stays preview-free behind the status line', () => {
+  it('AssistantMarkdown single-line reasoning previews its one line as the outline', () => {
     const view = render(
       <AssistantMarkdown t={t} blocks={[{ kind: 'reasoning', text: 'one-liner' }]} streaming={false} />,
     )
-    // Collapsed shows the title only (no 完成 badge); the one-liner itself only appears expanded.
+    // Collapsed (v2 contract): title + the one-line outline, no 完成 badge.
     expect(view.getByText('思考')).toBeTruthy()
-    expect(view.queryByText('one-liner')).toBeNull()
+    expect(view.getByText('one-liner')).toBeTruthy()
   })
 
   it('StatsLine omits the cache-hit segment when no input accounting exists at all', () => {

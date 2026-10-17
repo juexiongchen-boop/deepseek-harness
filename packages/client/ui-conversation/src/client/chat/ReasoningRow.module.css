@@ -41,6 +41,18 @@
   font-weight: 400;
 }
 
+/* Collapsed-row content outline: one ellipsized line in the tertiary tone,
+   gapped from the title; it yields space to the nowrap state tag on narrow
+   rows (ellipsis wins because the tag cannot shrink). */
+.outline {
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .stateTag {
   display: inline-flex;
   align-items: center;

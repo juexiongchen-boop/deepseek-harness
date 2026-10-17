@@ -6,11 +6,30 @@ import a11yCss from './accessibility.module.css'
 import css from './ReasoningRow.module.css'
 
 /**
+ * The reasoning's one-line outline for the collapsed row: the first
+ * non-empty line with heading/emphasis markers stripped, so the reader can
+ * tell what the thinking is about WITHOUT expanding (user 拍板 2026-10-18:
+ * a collapsed row must preview its content, not just name its type).
+ */
+function outlineOf(text: string): string {
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+      .replace(/^#+\s*/, '')
+      .replace(/^\*\*(.+)\*\*$/, '$1')
+      .trim()
+    if (line !== '') return line
+  }
+  return ''
+}
+
+/**
  * Render one assistant reasoning block as the Think disclosure row.
- * RichBlocks process-area contract (user-approved demo): the collapsed row is
- * a pure status line — icon + title + state tag (运行中 / 完成) — with NO
- * inline text preview; the reasoning body only appears after an explicit
- * click. The process area is a status indicator, not a reading pane.
+ * RichBlocks process-area contract (v2, user 拍板 2026-10-18): the collapsed
+ * row is icon + title + a one-line content outline (first line of the
+ * reasoning, ellipsized) — the body itself still only appears after an
+ * explicit click; a running row additionally keeps its 运行中 state tag.
+ * The process area is a status indicator, but a collapsed row must preview
+ * its content rather than only naming its type.
  * @param props.text - complete or streaming reasoning text.
  * @param props.running - whether this block is the streaming tail.
  * @param props.t - conversation locale seat for the status tag.
@@ -18,6 +37,7 @@ import css from './ReasoningRow.module.css'
  */
 export function ReasoningRow({ text, running, t }: { text: string; running: boolean; t: ChatViewSlotProps['t'] }) {
   const [expanded, setExpanded] = useState(false)
+  const outline = outlineOf(text)
 
   return (
     <div className={css.root} data-variant="think" data-state={running ? 'running' : 'ok'}>
@@ -34,15 +54,14 @@ export function ReasoningRow({ text, running, t }: { text: string; running: bool
         expandOnRowClick
         onToggle={() => { setExpanded(value => !value) }}
         collapsedContent={(
-          running
-            ? (
+          <>
+            {outline !== '' && <span className={css.outline}>{outline}</span>}
+            {running && (
               <span className={`${css.stateTag} ${css.stateRunning}`}>
                 <span className={css.statePulse} aria-hidden />{t('row.running')}
               </span>
-            )
-            // A settled row carries no state tag: completion is the default,
-            // not a status worth a badge (user 拍板 2026-10-15).
-            : undefined
+            )}
+          </>
         )}
       >
         <div className={css.thinkBody}>{text}</div>

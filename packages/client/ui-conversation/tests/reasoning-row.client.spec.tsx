@@ -10,11 +10,12 @@ afterEach(cleanup)
 
 const t = makeTranslate(zh, commonZh)
 
-// RichBlocks process-area contract (user-approved demo): the collapsed
-// reasoning row is a pure status line — icon + title + state tag — with NO
-// inline text preview; the body only appears after an explicit click.
+// RichBlocks process-area contract (v2, user 拍板 2026-10-18): the collapsed
+// reasoning row is icon + title + a one-line content OUTLINE (first line of
+// the reasoning) — the body itself still only appears after an explicit
+// click. A collapsed row previews its content, not just its type.
 describe('ReasoningRow', () => {
-  it('collapsed settled row shows the title with NO state tag and no reasoning preview', () => {
+  it('collapsed settled row shows the title and the first-line outline, no state tag', () => {
     const view = render(
       <AssistantMarkdown
         t={t}
@@ -26,11 +27,36 @@ describe('ReasoningRow', () => {
     // Completion is the default, not a status worth a badge (user 拍板).
     expect(view.queryByText('完成')).toBeNull()
     expect(view.queryByText('运行中')).toBeNull()
-    expect(view.queryByText('Inspect the session')).toBeNull()
+    // The outline previews the FIRST line; the rest of the body stays hidden.
+    expect(view.getByText('Inspect the session')).toBeTruthy()
     expect(view.queryByText('Check persistence')).toBeNull()
   })
 
-  it('collapsed streaming row shows the 运行中 tag and still no preview', () => {
+  it('the outline strips heading and bold markers and skips blank lines', () => {
+    const view = render(
+      <AssistantMarkdown
+        t={t}
+        blocks={[{ kind: 'reasoning', text: '\n## **计划**\n先查日志' }]}
+        streaming={false}
+      />,
+    )
+    expect(view.getByText('计划')).toBeTruthy()
+    expect(view.queryByText('先查日志')).toBeNull()
+  })
+
+  it('a blank reasoning renders no outline, just the title', () => {
+    const view = render(
+      <AssistantMarkdown
+        t={t}
+        blocks={[{ kind: 'reasoning', text: '  \n  ' }]}
+        streaming={false}
+      />,
+    )
+    expect(view.getByText('思考')).toBeTruthy()
+    expect(view.container.querySelector('[class*="outline"]')).toBeNull()
+  })
+
+  it('collapsed streaming row shows the 运行中 tag next to the outline', () => {
     const view = render(
       <AssistantMarkdown
         t={t}
@@ -41,10 +67,10 @@ describe('ReasoningRow', () => {
     // The a11y visually-hidden status and the visible tag both carry the text.
     expect(view.getAllByText('运行中').length).toBeGreaterThan(0)
     expect(view.queryByText('完成')).toBeNull()
-    expect(view.queryByText('Newest reasoning tokens')).toBeNull()
+    expect(view.getByText('Newest reasoning tokens')).toBeTruthy()
   })
 
-  it('expands on row click to reveal the body, then collapses again', () => {
+  it('expands on row click to reveal the body; the outline yields to it', () => {
     const view = render(
       <AssistantMarkdown
         t={t}
@@ -60,10 +86,15 @@ describe('ReasoningRow', () => {
     expect(view.getByText(/Inspect the session/)).toBeTruthy()
     expect(view.getByText(/Check persistence/)).toBeTruthy()
     expect(view.container.querySelector('[class*="thinkBody"]')).not.toBeNull()
+    // Open: the collapsed chrome (title outline) hides with the body visible.
+    expect(view.container.querySelector('[class*="outline"]')).toBeNull()
 
     fireEvent.click(row)
     expect(row.getAttribute('aria-expanded')).toBe('false')
-    expect(view.queryByText('Inspect the session')).toBeNull()
+    // Back to the outline-only state: body gone, first line previewed again.
+    expect(view.container.querySelector('[class*="thinkBody"]')).toBeNull()
+    expect(view.getByText('Inspect the session')).toBeTruthy()
+    expect(view.queryByText('Check persistence')).toBeNull()
   })
 
   it('expanded row renders plain prose, no IN card', () => {
@@ -79,7 +110,7 @@ describe('ReasoningRow', () => {
     expect(view.container.querySelector('[class*="ioCard"]')).toBeNull()
   })
 
-  it('hideReasoning drops the whole row (closed collapsed turn)', () => {
+  it('hideReasoning drops the whole row (managed collapsed turn)', () => {
     const view = render(
       <AssistantMarkdown
         t={t}

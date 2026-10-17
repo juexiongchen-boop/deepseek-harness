@@ -19,8 +19,8 @@ import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { PendingSteeringBubble } from './MessageItem.tsx'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { formatRunDuration } from './message-chrome.ts'
-import { planProcessDisplay } from './process-display.ts'
-import { EarlierStepsDivider, ProcessSummaryRow } from './ProcessSummaryRow.tsx'
+import { managedProcessTurns, planProcessDisplay } from './process-display.ts'
+import { ProcessLiveRow, ProcessSummaryRow } from './ProcessSummaryRow.tsx'
 import { ProcessViewContext } from './process-view-context.ts'
 import type { ProcessViewState } from './process-view-context.ts'
 import css from './ChatView.module.css'
@@ -170,11 +170,11 @@ export function ChatView({
   )
   const runningTurnStart = useMemo(() => runningTurnStartTime(timeline), [timeline])
 
-  // RichBlocks process area: closed turns collapse their tool rows behind one
-  // summary bar (expandedTurns re-opens them); open turns fold older tool
-  // rows behind a trailing divider (earlierOpen re-opens the fold).
+  // RichBlocks process area (v2, user 拍板 2026-10-18): every managed turn —
+  // closed OR running — collapses its process rows behind one bar/card from
+  // the start (summary bar when closed, live progress card while running);
+  // expandedTurns re-opens the row list below the bar/card.
   const [expandedTurns, setExpandedTurns] = useState<ReadonlySet<number>>(() => new Set())
-  const [earlierOpen, setEarlierOpen] = useState<ReadonlySet<number>>(() => new Set())
   const toggleIn = (set: ReadonlySet<number>, turn: number): ReadonlySet<number> => {
     const next = new Set(set)
     if (next.has(turn)) next.delete(turn)
@@ -182,12 +182,19 @@ export function ChatView({
     return next
   }
   const displayItems = useMemo(
-    () => planProcessDisplay(order, nodeStore as never, expandedTurns, earlierOpen),
-    [order, nodeStore, expandedTurns, earlierOpen],
+    () => planProcessDisplay(order, nodeStore as never, expandedTurns),
+    [order, nodeStore, expandedTurns],
+  )
+  // Only turns that HAVE process rows are managed: a tool-free chat turn has
+  // no bar/card door, so its reasoning rows must stay visible (they would
+  // otherwise hide with no way back).
+  const managedTurns = useMemo(
+    () => managedProcessTurns(order, nodeStore as never),
+    [order, nodeStore],
   )
   const processView = useMemo<ProcessViewState>(() => ({
-    isTurnCollapsed: turn => !expandedTurns.has(turn),
-  }), [expandedTurns])
+    isTurnCollapsed: turn => managedTurns.has(turn) && !expandedTurns.has(turn),
+  }), [managedTurns, expandedTurns])
 
   const listRef = useRef<HTMLDivElement | null>(null)
   const columnRef = useRef<HTMLDivElement | null>(null)
@@ -416,14 +423,16 @@ export function ChatView({
                   />
                 )
               }
-              if (item.type === 'earlier-divider') {
+              if (item.type === 'live') {
                 return (
-                  <EarlierStepsDivider
-                    key={`process-earlier-${item.turn}`}
+                  <ProcessLiveRow
+                    key={`process-live-${item.turn}`}
                     turn={item.turn}
-                    hidden={item.hidden}
-                    open={earlierOpen.has(item.turn)}
-                    onToggle={(turn) => { setEarlierOpen(current => toggleIn(current, turn)) }}
+                    stats={item.stats}
+                    current={item.current}
+                    turnStart={item.turnStart}
+                    expanded={expandedTurns.has(item.turn)}
+                    onToggle={(turn) => { setExpandedTurns(current => toggleIn(current, turn)) }}
                     t={t}
                   />
                 )

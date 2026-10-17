@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
-// planProcessDisplay: closed turns collapse tool rows into one summary bar
-// (bar first, rows below only when expanded); open turns keep only the
-// latest 4 tool rows visible with the earlier-fold divider trailing the
-// visible list and folded rows growing BELOW it. computeTurnStats aggregates
-// tool/edit/search counts and the turn duration.
+// planProcessDisplay (v2, user 拍板 2026-10-18): closed turns collapse
+// process rows into one summary bar; OPEN turns collapse them into one live
+// progress card from the very start — the raw row list only appears below an
+// expanded bar/card, regardless of turn state (no more latest-4 流水账, no
+// earlier-fold divider). computeTurnStats aggregates tool/edit/search counts
+// and the closed-turn duration; managedProcessTurns gates reasoning hiding
+// to turns that actually have a bar/card door.
 
 import { describe, expect, it } from 'vitest'
-import { computeTurnStats, planProcessDisplay } from '../src/client/chat/process-display.ts'
+import { computeTurnStats, managedProcessTurns, planProcessDisplay } from '../src/client/chat/process-display.ts'
 import type { ChatNode } from '../src/client/contract/chat-nodes.ts'
 import type { TurnLocation } from '@deepseek-ai/dsh-client-runtime/client'
 
@@ -21,11 +23,14 @@ function turn(id: number, status: 'open' | 'closed', start = 1000, end = 43000):
   }
 }
 
-function toolNode(key: string, turnId: number, status: 'open' | 'closed', name: string): ChatNode {
+function toolNode(key: string, turnId: number, status: 'open' | 'closed', name: string, settled = true): ChatNode {
   const location = { kind: 'step', turn: turn(turnId, status), step: {} } as never
+  const root = settled
+    ? { kind: 'tool-result', callId: key, name, argsRaw: '{}' }
+    : { callId: key, name, argsRaw: '{}', turn: turnId, step: 0, time: 0, callView: null, subCalls: [] }
   return {
     key, kind: 'tool-call', id: key, target: 'chat', anchorSeq: 0, visibility: 'visible', location,
-    data: { root: { callId: key, name, argsRaw: '{}', turn: turnId, step: 0, time: 0, callView: null, subCalls: [] } },
+    data: { root },
   } as unknown as ChatNode
 }
 
@@ -68,6 +73,20 @@ describe('computeTurnStats', () => {
   })
 })
 
+describe('managedProcessTurns', () => {
+  it('collects only turns that have process rows', () => {
+    const nodes = mapOf(
+      textNode('u1', 1, 'open'),
+      contextNode('c1', 1, 'open'),
+      toolNode('t1', 2, 'closed', 'grep'),
+      textNode('a1', 2, 'closed'),
+      textNode('a2', 3, 'open'),
+    )
+    const managed = managedProcessTurns(['u1', 'c1', 't1', 'a1', 'a2'], nodes)
+    expect([...managed].sort()).toEqual([1, 2])
+  })
+})
+
 describe('planProcessDisplay', () => {
   it('collapses a closed turn into bar-only by default and reveals rows below when expanded', () => {
     const nodes = mapOf(
@@ -78,14 +97,14 @@ describe('planProcessDisplay', () => {
     )
     const order = ['u1', 't1', 't2', 'a1']
 
-    const collapsed = planProcessDisplay(order, nodes, new Set(), new Set())
+    const collapsed = planProcessDisplay(order, nodes, new Set())
     expect(collapsed).toEqual([
       { type: 'node', key: 'u1' },
       { type: 'summary', turn: 1, stats: { tools: 2, edits: 1, searches: 1, seconds: 42 } },
       { type: 'node', key: 'a1' },
     ])
 
-    const expanded = planProcessDisplay(order, nodes, new Set([1]), new Set())
+    const expanded = planProcessDisplay(order, nodes, new Set([1]))
     expect(expanded).toEqual([
       { type: 'node', key: 'u1' },
       { type: 'summary', turn: 1, stats: { tools: 2, edits: 1, searches: 1, seconds: 42 } },
@@ -95,42 +114,57 @@ describe('planProcessDisplay', () => {
     ])
   })
 
-  it('keeps an open turn fully visible at or below 4 tool rows', () => {
+  it('replaces an open turn\'s rows with ONE live card from the start, however few rows', () => {
     const nodes = mapOf(
       toolNode('t1', 1, 'open', 'bash'),
       toolNode('t2', 1, 'open', 'edit'),
       toolNode('t3', 1, 'open', 'grep'),
     )
     const order = ['t1', 't2', 't3']
-    const items = planProcessDisplay(order, nodes, new Set(), new Set())
+    const items = planProcessDisplay(order, nodes, new Set())
+    // v2: no visible row list at all — one live card carries the turn.
     expect(items).toEqual([
-      { type: 'node', key: 't1' },
-      { type: 'node', key: 't2' },
-      { type: 'node', key: 't3' },
+      {
+        type: 'live',
+        turn: 1,
+        stats: { tools: 3, edits: 1, searches: 1, seconds: null },
+        current: { kind: 'tool', name: 'grep', running: false },
+        turnStart: null,
+      },
     ])
   })
 
-  it('folds an open turn older than 4 rows behind a trailing divider, growing downward when opened', () => {
+  it('reports the latest activity as the live current step (running tool / settled tool / context)', () => {
+    const running = mapOf(
+      toolNode('t1', 1, 'open', 'grep'),
+      toolNode('t2', 1, 'open', 'pwsh', false),
+    )
+    expect(planProcessDisplay(['t1', 't2'], running, new Set())[0])
+      .toMatchObject({ type: 'live', current: { kind: 'tool', name: 'pwsh', running: true } })
+
+    const contextOnly = mapOf(contextNode('c1', 1, 'open'), contextNode('c2', 1, 'open'))
+    expect(planProcessDisplay(['c1', 'c2'], contextOnly, new Set())[0])
+      .toMatchObject({ type: 'live', current: { kind: 'context' } })
+  })
+
+  it('reveals an open turn\'s full row list below the expanded live card', () => {
     const keys = ['t1', 't2', 't3', 't4', 't5', 't6']
     const nodes = mapOf(...keys.map(k => toolNode(k, 1, 'open', 'bash')))
-    const folded = planProcessDisplay(keys, nodes, new Set(), new Set())
-    expect(folded).toEqual([
-      { type: 'node', key: 't3' },
-      { type: 'node', key: 't4' },
-      { type: 'node', key: 't5' },
-      { type: 'node', key: 't6' },
-      { type: 'earlier-divider', turn: 1, hidden: 2 },
-    ])
-
-    const opened = planProcessDisplay(keys, nodes, new Set(), new Set([1]))
-    expect(opened).toEqual([
-      { type: 'node', key: 't3' },
-      { type: 'node', key: 't4' },
-      { type: 'node', key: 't5' },
-      { type: 'node', key: 't6' },
-      { type: 'earlier-divider', turn: 1, hidden: 2 },
+    const expanded = planProcessDisplay(keys, nodes, new Set([1]))
+    expect(expanded).toEqual([
+      {
+        type: 'live',
+        turn: 1,
+        stats: { tools: 6, edits: 0, searches: 0, seconds: null },
+        current: { kind: 'tool', name: 'bash', running: false },
+        turnStart: null,
+      },
       { type: 'node', key: 't1' },
       { type: 'node', key: 't2' },
+      { type: 'node', key: 't3' },
+      { type: 'node', key: 't4' },
+      { type: 'node', key: 't5' },
+      { type: 'node', key: 't6' },
     ])
   })
 
@@ -145,14 +179,14 @@ describe('planProcessDisplay', () => {
     )
     const order = ['u1', 'c1', 'c2', 'c3', 't1', 'a1']
 
-    const collapsed = planProcessDisplay(order, nodes, new Set(), new Set())
+    const collapsed = planProcessDisplay(order, nodes, new Set())
     expect(collapsed).toEqual([
       { type: 'node', key: 'u1' },
       { type: 'summary', turn: 1, stats: { tools: 1, edits: 0, searches: 1, seconds: 42 } },
       { type: 'node', key: 'a1' },
     ])
 
-    const expanded = planProcessDisplay(order, nodes, new Set([1]), new Set())
+    const expanded = planProcessDisplay(order, nodes, new Set([1]))
     expect(expanded).toEqual([
       { type: 'node', key: 'u1' },
       { type: 'summary', turn: 1, stats: { tools: 1, edits: 0, searches: 1, seconds: 42 } },
@@ -164,34 +198,22 @@ describe('planProcessDisplay', () => {
     ])
   })
 
-  it('counts context rows toward the open-turn earlier fold', () => {
-    const keys = ['c1', 'c2', 't1', 't2', 't3', 't4']
+  it('counts context rows into an open turn\'s stats but not as tool calls', () => {
+    const keys = ['c1', 'c2', 't1']
     const nodes = mapOf(
       contextNode('c1', 1, 'open'),
       contextNode('c2', 1, 'open'),
-      toolNode('t1', 1, 'open', 'bash'),
-      toolNode('t2', 1, 'open', 'bash'),
-      toolNode('t3', 1, 'open', 'bash'),
-      toolNode('t4', 1, 'open', 'bash'),
+      toolNode('t1', 1, 'open', 'grep'),
     )
-    const folded = planProcessDisplay(keys, nodes, new Set(), new Set())
-    expect(folded).toEqual([
-      { type: 'node', key: 't1' },
-      { type: 'node', key: 't2' },
-      { type: 'node', key: 't3' },
-      { type: 'node', key: 't4' },
-      { type: 'earlier-divider', turn: 1, hidden: 2 },
-    ])
-
-    const opened = planProcessDisplay(keys, nodes, new Set(), new Set([1]))
-    expect(opened).toEqual([
-      { type: 'node', key: 't1' },
-      { type: 'node', key: 't2' },
-      { type: 'node', key: 't3' },
-      { type: 'node', key: 't4' },
-      { type: 'earlier-divider', turn: 1, hidden: 2 },
-      { type: 'node', key: 'c1' },
-      { type: 'node', key: 'c2' },
+    const items = planProcessDisplay(keys, nodes, new Set())
+    expect(items).toEqual([
+      {
+        type: 'live',
+        turn: 1,
+        stats: { tools: 1, edits: 0, searches: 1, seconds: null },
+        current: { kind: 'tool', name: 'grep', running: false },
+        turnStart: null,
+      },
     ])
   })
 
@@ -200,7 +222,7 @@ describe('planProcessDisplay', () => {
       key: 's1', kind: 'command', id: 's1', target: 'chat', anchorSeq: 0, visibility: 'visible',
       location: { kind: 'session' }, data: {},
     } as unknown as ChatNode
-    const items = planProcessDisplay(['s1'], mapOf(sessionRow), new Set(), new Set())
+    const items = planProcessDisplay(['s1'], mapOf(sessionRow), new Set())
     expect(items).toEqual([{ type: 'node', key: 's1' }])
   })
 })
