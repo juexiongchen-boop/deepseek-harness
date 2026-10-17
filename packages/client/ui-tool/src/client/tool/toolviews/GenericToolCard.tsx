@@ -15,6 +15,7 @@ import { searchCardModel } from '../models/search-card-model.ts'
 import { terminalCardModel, terminalFailed } from '../models/terminal-card-model.ts'
 import { webCardModel } from '../models/web-card-model.ts'
 import { toolRowModel, type ToolRowVariant } from '../models/tool-call-model.ts'
+import { outputJsonModel, uiCardModel } from '../models/ui-card-model.ts'
 import { ToolRow } from '../components/ToolRow.tsx'
 
 /** Variant leading icons (figma table); all glyphs render at 14 inside the 16px leading box. */
@@ -40,6 +41,12 @@ export function GenericToolCard({ toolName, block, cwd, openFile, inspect, t }: 
   const diff = diffCardModel(block)
   const search = searchCardModel(block)
   const web = webCardModel(block)
+  const ui = uiCardModel(toolName, block)
+  // The generic JSON fallback upgrades only the plain IN/OUT body: any card
+  // kind (including the curated ui card) already owns the expanded surface.
+  const outputJson = (terminal ?? read ?? diff ?? search ?? web ?? ui) === null
+    ? outputJsonModel(model.output)
+    : null
   // A failing exit status is the terminal card's own error signal (the call
   // itself settles isError:false), surfaced as the row's red state dot.
   const state = model.state === 'ok' && terminal !== null && terminalFailed(terminal)
@@ -68,6 +75,8 @@ export function GenericToolCard({ toolName, block, cwd, openFile, inspect, t }: 
       read={read}
       search={search}
       web={web}
+      ui={ui}
+      outputJson={outputJson}
       state={state}
       filePath={model.filePath}
       onOpenFile={singleFile ? openFile : undefined}

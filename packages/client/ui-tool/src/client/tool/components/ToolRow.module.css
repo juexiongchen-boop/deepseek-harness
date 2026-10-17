@@ -247,6 +247,13 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+/* A JSON output's JsonTree occupies the ioSection's content column: it is a
+   block inspector, not pre-wrap text, so it only needs the min-width guard
+   against the grid track blowing out. */
+.jsonBody {
+  min-width: 0;
+}
+
 /* A failed call's OUT text shares the collapsed summary's error color. */
 .ioText[data-error] {
   color: var(--dsw-alias-state-error-primary);
