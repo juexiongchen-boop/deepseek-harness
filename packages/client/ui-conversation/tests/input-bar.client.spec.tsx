@@ -700,14 +700,19 @@ describe('composition commit caret', () => {
       expect(clicked.textarea.selectionStart).toBe(0)
       cleanup()
       // Selection path: a caret move whose gesture started outside the box.
+      // React's onSelect polyfill never hears a bare fireEvent.select (it is
+      // selectionchange-backed, which jsdom does not implement); the jsdom-
+      // faithful deliberate gesture is mouseDown → caret move → mouseUp,
+      // which drives the polyfill's own constructSelectEvent.
       const selected = bench()
       selected.textarea.focus()
       fireEvent.compositionStart(selected.textarea)
       fireEvent.change(selected.textarea, { target: { value: '你好' } })
       fireEvent.compositionEnd(selected.textarea)
       act(() => { vi.advanceTimersByTime(10) })
-      fireEvent.select(selected.textarea)
+      fireEvent.mouseDown(selected.textarea)
       selected.textarea.setSelectionRange(0, 0)
+      fireEvent.mouseUp(selected.textarea)
       act(() => { vi.advanceTimersByTime(60) })
       expect(selected.textarea.selectionStart).toBe(0)
     } finally {

@@ -175,8 +175,13 @@ export class ConversationController extends Service implements IConversation {
    * @returns ordered draft descriptors.
    */
   createDraftImages(files: readonly File[]): readonly ComposerAttachment[] {
-    return files.map((file) => {
-      const attachment = browserDraftAttachment(file, mediaKind(file.type))
+    // Validate EVERY MIME type before any allocation or registration: with
+    // per-file validation inside the map, a late invalid file would already
+    // have leaked object URLs and draft registrations for the earlier valid
+    // ones (the previews are never released on the throw path).
+    const validated = files.map(file => ({ file, kind: mediaKind(file.type) }))
+    return validated.map(({ file, kind }) => {
+      const attachment = browserDraftAttachment(file, kind)
       this.draftAttachments.set(attachment.id, attachment)
       this.createdImageUrls.add(attachment.previewUrl)
       return attachment
