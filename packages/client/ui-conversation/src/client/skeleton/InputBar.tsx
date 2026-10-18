@@ -308,8 +308,11 @@ export function InputBar({
     const planned = plannedCaretRef.current
     plannedCaretRef.current = null
     if (locked || document.activeElement !== el) return
-    const caret = planned
-      ?? (keyboard?.snapshot.paste !== undefined ? keyboard.snapshot.paste.insertedRange.end : el.value.length)
+    // keyboard is genuinely absent on a session-less bar at runtime; the
+    // type-aware lint program narrows it to non-nullish from the `live`
+    // initializer's check and flags the guard in this closure as unnecessary.
+    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    const caret = planned ?? (keyboard?.snapshot.paste !== undefined ? keyboard.snapshot.paste.insertedRange.end : el.value.length)
     el.setSelectionRange(caret, caret)
     revealCaret(caret)
   }, [draft, locked, keyboard])
