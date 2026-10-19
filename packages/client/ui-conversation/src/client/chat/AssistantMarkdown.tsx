@@ -13,7 +13,7 @@ import { memo, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import type { AssistantBlock } from '@deepseek-ai/dsh-client-runtime/client'
 import { JsonBlock, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MarkdownFileMentions, UiBindResolver } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ImageGallery, type ImageLoader, VideoGallery, type VideoLoader } from '@deepseek-ai/dsh-client-ui-attachment'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { messageImageLabels, messageVideoLabels } from '../image-labels.ts'
@@ -33,6 +33,8 @@ export interface AssistantMarkdownProps {
   mentions?: MarkdownFileMentions | undefined
   /** ```ui action dispatch: sends the action prompt into this session. */
   onUiAction?: ((prompt: string) => void) | undefined
+  /** ```ui live-binding resolver (modular answer P1), built at ChatView level from session projections. */
+  bindResolver?: UiBindResolver | undefined
   /** RichBlocks process area: a collapsed managed turn hides its reasoning rows. */
   hideReasoning?: boolean | undefined
   /**
@@ -48,7 +50,7 @@ export interface AssistantMarkdownProps {
 
 /** Reasoning block as the Think variant summary row (figma 39:28304). */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
-  blocks, streaming, interrupted, loadImage, loadVideo, mentions, onUiAction, hideReasoning = false, hideText = false, t,
+  blocks, streaming, interrupted, loadImage, loadVideo, mentions, onUiAction, bindResolver, hideReasoning = false, hideText = false, t,
 }: AssistantMarkdownProps) {
   const imageLoader = loadImage ?? (() => Promise.reject(new Error(t('image.serviceUnavailable'))))
   const videoLoader = loadVideo ?? (() => Promise.reject(new Error(t('video.serviceUnavailable'))))
@@ -91,6 +93,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
             codeLabels={codeLabels}
             fileMentions={mentions}
             onUiAction={onUiAction}
+            bindResolver={bindResolver}
           />,
         )
         break

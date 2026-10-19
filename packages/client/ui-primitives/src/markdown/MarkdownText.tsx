@@ -20,6 +20,7 @@ import {
   wrapBlockChildren,
 } from './render.tsx'
 import type { MarkdownCodeLabels, MarkdownFileMentions, MarkdownRenderContext, ReferenceTargets } from './render.tsx'
+import type { UiBindResolver } from './ui-block/protocol.ts'
 import 'katex/dist/katex.min.css'
 import css from './MarkdownText.module.css'
 
@@ -31,6 +32,7 @@ function renderSettled(
   codeLabels: MarkdownCodeLabels | undefined,
   fileMentions: MarkdownFileMentions | undefined,
   onUiAction: ((prompt: string) => void) | undefined,
+  bindResolver: UiBindResolver | undefined,
 ): ReactNode[] {
   const root = parseGfmWithMath(text)
   const targets = createReferenceTargets()
@@ -40,6 +42,7 @@ function renderSettled(
     codeLabels,
     fileMentions,
     uiAction: onUiAction,
+    bindResolver,
     targets,
     footnoteOrder: [],
     footnoteCounts: new Map(),
@@ -155,26 +158,28 @@ class StreamingRenderer {
  * relative links, and unsafe protocols are disabled, while absolute HTTP(S)
  * images render directly.
  */
-export const MarkdownText = memo(function MarkdownText({ text, streaming = false, codeLabels, fileMentions, onUiAction }: {
+export const MarkdownText = memo(function MarkdownText({ text, streaming = false, codeLabels, fileMentions, onUiAction, bindResolver }: {
   text: string
   streaming?: boolean
   codeLabels?: MarkdownCodeLabels | undefined
   fileMentions?: MarkdownFileMentions | undefined
   /** ```ui action dispatch: action buttons send the prompt into the session; absent = buttons disabled. */
   onUiAction?: ((prompt: string) => void) | undefined
+  /** ```ui live-binding resolver (modular answer P1; settled renders only — streaming fences show the LoadingBlock). */
+  bindResolver?: UiBindResolver | undefined
 }) {
   const streamRef = useRef<StreamingRenderer | null>(null)
   const streamLabelsRef = useRef<MarkdownCodeLabels | undefined>(codeLabels)
   const children = useMemo(() => {
     if (!streaming) {
       streamRef.current = null
-      return renderSettled(text, codeLabels, fileMentions, onUiAction)
+      return renderSettled(text, codeLabels, fileMentions, onUiAction, bindResolver)
     }
     if (streamRef.current === null || streamLabelsRef.current !== codeLabels) {
       streamRef.current = new StreamingRenderer(codeLabels)
       streamLabelsRef.current = codeLabels
     }
     return streamRef.current.render(text)
-  }, [text, streaming, codeLabels, fileMentions, onUiAction])
+  }, [text, streaming, codeLabels, fileMentions, onUiAction, bindResolver])
   return <div className={css.markdown}>{children}</div>
 })

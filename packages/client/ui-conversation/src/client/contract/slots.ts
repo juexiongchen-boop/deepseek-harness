@@ -10,7 +10,7 @@ import type {
   ObservableSnapshot, PendingInteraction, PendingWait, SessionId, ToolCallBlock,
   TurnLocation, WorkspaceId,
 } from '@deepseek-ai/dsh-client-runtime/client'
-import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MarkdownFileMentions, UiBindResolver } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { MessageId } from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { ComposerBlock } from '../input/blocks.ts'
@@ -368,6 +368,8 @@ export interface ChatNodeOwnerProps {
   fileMentions: (owner: TurnTailOwnerProps) => MarkdownFileMentions | undefined
   /** Send a prompt into this session (```ui action buttons; optional while a skin owns rendering). */
   sendPrompt?: ((text: string) => void) | undefined
+  /** ```ui live-binding resolver (modular answer P1; absent = static modules, badges hidden). */
+  bindResolver?: UiBindResolver | undefined
 }
 
 /** Full props of one registered keyed Chat business renderer. */

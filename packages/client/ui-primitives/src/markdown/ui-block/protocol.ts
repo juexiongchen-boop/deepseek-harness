@@ -82,6 +82,20 @@ export interface UiEntry {
   readonly bind?: UiBind | undefined
 }
 
+/**
+ * One live-binding resolution (modular answer P1): live data merged over the
+ * entry's static props, plus the module card's badge state — `live` while the
+ * bound task breathes, `frozen` as its final snapshot (需求文档 §3 结束定格).
+ */
+export interface UiBindResolution {
+  readonly props: Record<string, unknown>
+  readonly live?: boolean | undefined
+  readonly frozen?: boolean | undefined
+}
+
+/** Store-owning layer's resolver, called once per bound entry at render time. */
+export type UiBindResolver = (entry: UiEntry) => UiBindResolution | undefined
+
 export function asString(value: unknown, fallback = ''): string {
   return typeof value === 'string' && value !== '' ? value : fallback
 }

@@ -147,12 +147,14 @@ describe('modular-answer modules (M1-M7 协议)', () => {
     const { container } = render(
       <UiBlock
         code={payload}
-        bindResolver={() => ({ items: [{ label: '实时', value: 99 }] })}
+        bindResolver={() => ({ props: { items: [{ label: '实时', value: 99 }] }, live: true })}
       />,
     )
     expect(container.textContent).toContain('实时')
     expect(container.textContent).toContain('99')
     expect(container.textContent).not.toContain('静态')
+    // The live badge rides the resolution into the module card chrome.
+    expect(container.textContent).toContain('实时同步中')
   })
 
   it('drops an invalid bind silently and still renders the entry', () => {

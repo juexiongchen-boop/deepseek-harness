@@ -1,9 +1,11 @@
 // UiBlock: renders a settled ```ui fence as a stack of whitelist modules.
 // The payload is a JSON array of { component|module, props, bind? } entries
 // (a bare object is accepted and wrapped). Module registry v2 (modular
-// answer, 需求文档 M1-M7): text / points / stat / progress / code / html
-// alongside the v1 components (Verdict/Alert/KeyPoints/StatRow/Progress/
-// Timeline). Degradation ladder, from mildest to strongest:
+// answer, 需求文档 M1-M7): text / points / stat / progress / flow / code /
+// html — each rendered inside the module-card chrome (type icon + name +
+// live/frozen badge when bound) — alongside the v1 bare components
+// (Verdict/Alert/KeyPoints/StatRow/Progress/Timeline). Degradation ladder,
+// from mildest to strongest:
 //   entry throws at render    → UiErrorBoundary shows 'render failed + source' for that entry
 //   unknown component name    → that entry shows an 'unregistered' card
 //   payload is not valid JSON → the whole fence shows the parse-failure card
@@ -16,10 +18,10 @@ import { HtmlArtifactBlock } from '../HtmlArtifactBlock.tsx'
 import { MarkdownText } from '../MarkdownText.tsx'
 import css from './UiBlock.module.css'
 import { asString, parseUiEntries } from './protocol.ts'
-import type { UiEntry } from './protocol.ts'
+import type { UiBindResolution, UiBindResolver, UiEntry } from './protocol.ts'
 import {
-  Alert, KeyPoints, Progress, StatRow, Timeline, Verdict,
-  alertProps, keyPointsProps, progressProps, statRowProps, timelineProps, verdictProps,
+  Alert, FlowView, KeyPoints, Progress, StatRow, Timeline, Verdict,
+  alertProps, flowProps, keyPointsProps, progressProps, statRowProps, timelineProps, verdictProps,
 } from './components.tsx'
 import type { UiActionDispatch } from './components.tsx'
 import { UiErrorBoundary } from './UiErrorBoundary.tsx'
@@ -27,14 +29,15 @@ import { UiErrorBoundary } from './UiErrorBoundary.tsx'
 export interface UiBlockProps {
   /** The fenced JSON payload (info string removed). */
   code: string
-  /** Injected by the host chat: sends a prompt into the current session. */
+  /** Injected by the host chat: sends a prompt into the session. */
   dispatch?: UiActionDispatch | undefined
   /**
-   * Live-binding resolver hook (modular answer P1): supplied by a layer with
-   * store access; called once per entry that declares `bind`, returning live
-   * data merged OVER the static props. Absent = entries render statically.
+   * Live-binding resolver (modular answer P1): supplied by a store-owning
+   * layer; called once per entry that declares `bind`, returning live data
+   * merged OVER the static props plus the card badge state (live / frozen).
+   * Absent = every entry renders statically, badges hidden.
    */
-  bindResolver?: ((entry: UiEntry) => Record<string, unknown> | undefined) | undefined
+  bindResolver?: UiBindResolver | undefined
 }
 
 type EntryRenderer = (entry: UiEntry, dispatch: UiActionDispatch | undefined) => ReactNode
@@ -58,6 +61,7 @@ const ENTRY_RENDERERS: ReadonlyMap<string, EntryRenderer> = new Map<string, Entr
   ['points', entry => <KeyPoints {...keyPointsProps(entry.props)} />],
   ['stat', entry => <StatRow {...statRowProps(entry.props)} />],
   ['progress', entry => <Progress {...progressProps(entry.props)} />],
+  ['flow', entry => <FlowView {...flowProps(entry.props)} />],
   ['code', entry => (
     <CodeBlock
       code={asString(entry.props.code)}
@@ -67,19 +71,65 @@ const ENTRY_RENDERERS: ReadonlyMap<string, EntryRenderer> = new Map<string, Entr
   ['html', entry => <HtmlArtifactBlock code={asString(entry.props.html) || asString(entry.props.code)} />],
 ])
 
-function renderEntry(entry: UiEntry, index: number, dispatch: UiActionDispatch | undefined): ReactNode {
+/** Module-card chrome metadata for the v2 modules (type icon + display name). */
+const MODULE_META: ReadonlyMap<string, { readonly name: string; readonly icon: string }> = new Map([
+  ['text', { name: '文本', icon: 'M4 6h16M4 12h16M4 18h10' }],
+  ['points', { name: '要点', icon: 'M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11' }],
+  ['stat', { name: '统计', icon: 'M3 3v18h18M8 17V9m5 8V5m5 12v-6' }],
+  ['progress', { name: '进度', icon: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2' }],
+  ['flow', { name: '流程', icon: 'M6 3v12m0 0a3 3 0 103 3M6 15a3 3 0 00-3 3m15-12a3 3 0 10-3-3M9 6h6m0 0a3 3 0 003 3v6' }],
+  ['code', { name: '代码', icon: 'M8 6l-6 6 6 6m8-12l6 6-6 6' }],
+  ['html', { name: 'HTML', icon: 'M8 6l-6 6 6 6m8-12l6 6-6 6M14 4l-4 16' }],
+])
+
+function ModuleCard({ name, icon, badge, children }: {
+  name: string
+  icon: string
+  badge: 'live' | 'frozen' | undefined
+  children: ReactNode
+}): ReactNode {
+  return (
+    <section className={css.modCard}>
+      <div className={css.modHead}>
+        <span className={css.modIcon}>
+          <svg viewBox="0 0 24 24" aria-hidden className={css.icon}><path d={icon} /></svg>
+        </span>
+        <span className={css.modName}>{name}</span>
+        {badge === 'live' && (
+          <span className={css.modLive}><span className={css.modPulse} aria-hidden />实时同步中</span>
+        )}
+        {badge === 'frozen' && <span className={css.modFrozen}>已定格 · 任务结束</span>}
+      </div>
+      <div className={css.modBody}>{children}</div>
+    </section>
+  )
+}
+
+function renderEntry(
+  entry: UiEntry,
+  index: number,
+  dispatch: UiActionDispatch | undefined,
+  resolution: UiBindResolution | undefined,
+): ReactNode {
   const renderer = ENTRY_RENDERERS.get(entry.component)
   const source = JSON.stringify(entry, null, 2)
+  const body = renderer === undefined
+    ? (
+      <div className={css.entryFallback}>
+        <span className={css.fallbackBadge}>未注册的组件：{entry.component}</span>
+        <pre className={css.fallbackCode}>{source}</pre>
+      </div>
+    )
+    : renderer(entry, dispatch)
+  const meta = MODULE_META.get(entry.component)
+  const badge = resolution?.frozen === true ? 'frozen' as const
+    : resolution?.live === true ? 'live' as const
+      : undefined
   return (
     <UiErrorBoundary key={index} source={source}>
-      {renderer === undefined
-        ? (
-          <div className={css.entryFallback}>
-            <span className={css.fallbackBadge}>未注册的组件：{entry.component}</span>
-            <pre className={css.fallbackCode}>{source}</pre>
-          </div>
-        )
-        : renderer(entry, dispatch)}
+      {meta === undefined
+        ? body
+        : <ModuleCard name={meta.name} icon={meta.icon} badge={badge}>{body}</ModuleCard>}
     </UiErrorBoundary>
   )
 }
@@ -97,15 +147,15 @@ export function UiBlock({ code, dispatch, bindResolver }: UiBlockProps) {
   return (
     <div className={css.root}>
       {entries.map((entry, index) => {
-        // P1 hook: a bound entry's live data merges over its static props
-        // before the module renderer sees them.
-        const resolved = entry.bind !== undefined && bindResolver !== undefined
+        // P1: a bound entry's live data merges over its static props before
+        // the module renderer sees them; the badge rides the resolution.
+        const resolution = entry.bind !== undefined && bindResolver !== undefined
           ? bindResolver(entry)
           : undefined
-        const effective = resolved === undefined
+        const effective = resolution === undefined
           ? entry
-          : { ...entry, props: { ...entry.props, ...resolved } }
-        return renderEntry(effective, index, dispatch)
+          : { ...entry, props: { ...entry.props, ...resolution.props } }
+        return renderEntry(effective, index, dispatch, resolution)
       })}
     </div>
   )

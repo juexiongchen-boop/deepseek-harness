@@ -20,6 +20,8 @@ import { PendingSteeringBubble } from './MessageItem.tsx'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { formatRunDuration } from './message-chrome.ts'
 import { managedProcessTurns, planProcessDisplay, processNarrationKeys } from './process-display.ts'
+import { createBindResolver } from './module-bindings.ts'
+import type { BindSnapshots } from './module-bindings.ts'
 import { ProcessLiveRow, ProcessSummaryRow } from './ProcessSummaryRow.tsx'
 import { ProcessViewContext } from './process-view-context.ts'
 import type { ProcessViewState } from './process-view-context.ts'
@@ -149,7 +151,7 @@ function TurnStatus({ startTime, t }: {
  */
 export function ChatView({
   useSession, useSessions, useStore, renderSlot, sessionId, openFile, loadOlder, loadImage, loadVideo, inspectCall, chatScroll, forkAt,
-  fileMentions, sendPrompt, t,
+  fileMentions, sendPrompt, useProjection, t,
 }: ChatViewSlotProps) {
   const order = useSession(s => s.chat.order)
   const nodeStore = useSession(s => s.chat.nodes)
@@ -163,6 +165,31 @@ export function ChatView({
   const hasMore = useSession(s => s.hasMore)
   const loadingOlder = useSession(s => s.loadingOlder)
   const selectedCallId = useStore(s => s.selection?.callId)
+
+  // Modular answer P1 (工程文档 §4): one stable resolver per session reading
+  // fresh snapshots through a ref — projection subscriptions stay constant
+  // (four fixed keys), the closure never churns the node-owner memo.
+  const goalProjection = useProjection('goal')
+  const todosProjection = useProjection('todos')
+  const tokenUsageProjection = useProjection('tokenUsage')
+  const contextPressureProjection = useProjection('contextPressure')
+  const jobsForSession = useSessions(s => s.jobsBySession[sessionId])
+  const bindSnapshotsRef = useRef<BindSnapshots>({
+    goal: undefined, todos: undefined, tokenUsage: undefined, contextPressure: undefined,
+    jobs: undefined, timeline: undefined,
+  })
+  bindSnapshotsRef.current = {
+    goal: goalProjection,
+    todos: todosProjection,
+    tokenUsage: tokenUsageProjection,
+    contextPressure: contextPressureProjection,
+    jobs: jobsForSession,
+    timeline,
+  }
+  const bindResolver = useMemo(
+    () => createBindResolver(String(sessionId), bindSnapshotsRef),
+    [sessionId],
+  )
 
   const pendingSteering = useMemo(
     () => inbox.filter(item => item.placement === 'steering'),
@@ -458,6 +485,7 @@ export function ChatView({
                   loadVideo={loadVideo}
                   fileMentions={fileMentions}
                   sendPrompt={sendPrompt}
+                  bindResolver={bindResolver}
                   renderSlot={renderSlot}
                   t={t}
                 />

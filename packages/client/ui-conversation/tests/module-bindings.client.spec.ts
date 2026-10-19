@@ -1,0 +1,168 @@
+// @vitest-environment jsdom
+// module-bindings (modular answer P1): per-source resolution mappings, the
+// live/frozen badge states, and the session freeze registry (需求 §3:
+// 关联存活 → 跨轮持续 → 结束定格). Pure functions over plain snapshots.
+
+import { describe, expect, it } from 'vitest'
+import { createBindResolver } from '../src/client/chat/module-bindings.ts'
+import type { BindSnapshots } from '../src/client/chat/module-bindings.ts'
+import type { UiEntry } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { ConversationTimelineSnapshot, JobView } from '@deepseek-ai/dsh-client-runtime/client'
+
+function entry(component: string, bind?: UiEntry['bind'], props: Record<string, unknown> = {}): UiEntry {
+  return bind === undefined ? { component, props } : { component, props, bind }
+}
+
+function snapshots(over?: Partial<BindSnapshots>): BindSnapshots {
+  return {
+    goal: undefined,
+    todos: undefined,
+    tokenUsage: undefined,
+    contextPressure: undefined,
+    jobs: undefined,
+    timeline: undefined,
+    ...over,
+  }
+}
+
+function resolverFor(snap: BindSnapshots, sessionId = 's-test'): (entry: UiEntry) => ReturnType<ReturnType<typeof createBindResolver>> {
+  return createBindResolver(sessionId, { current: snap })
+}
+
+const GOAL = { goal: { objective: '收集游戏数据', phase: 'active', roundsStarted: 2, maxGoalRounds: 8 } }
+const GOAL_DONE = { goal: { objective: '收集游戏数据', phase: 'completed', roundsStarted: 8, maxGoalRounds: 8 } }
+
+function job(id: string, status: JobView['status'], label = id): JobView {
+  return { id: id as JobView['id'], kind: 'pwsh', label, status, startedAt: 1 }
+}
+
+describe('goal bindings', () => {
+  it('progress module shows the rounds/cap percentage with the live badge while active', () => {
+    const resolve = resolverFor(snapshots({ goal: GOAL }))
+    const out = resolve(entry('progress', { source: 'goal', live: true, topic: 'g1' }, { label: '收集进度' }))
+    expect(out?.props).toEqual({ items: [{ label: '收集进度', value: 25 }] })
+    expect(out?.live).toBe(true)
+    expect(out?.frozen).toBeUndefined()
+  })
+
+  it('stat module shows rounds and cap', () => {
+    const out = resolverFor(snapshots({ goal: GOAL }))(entry('stat', { source: 'goal' }))
+    expect(out?.props).toEqual({ items: [{ label: '已完成轮次', value: 2 }, { label: '轮次上限', value: 8 }] })
+  })
+
+  it('a completed goal freezes the module (结束定格) and later reads hit the registry', () => {
+    const resolve = resolverFor(snapshots({ goal: GOAL_DONE }), 's-freeze-goal')
+    const first = resolve(entry('progress', { source: 'goal', live: true, topic: 'freeze-topic' }))
+    expect(first?.frozen).toBe(true)
+    expect(first?.props).toEqual({ items: [{ label: '目标进度', value: 100 }] })
+    // Registry hit: a DIFFERENT resolver instance (e.g. history replay) gets the frozen snapshot.
+    const replay = resolverFor(snapshots({}), 's-freeze-goal')
+    const again = replay(entry('progress', { source: 'goal', live: true, topic: 'freeze-topic' }))
+    expect(again).toEqual({ props: { items: [{ label: '目标进度', value: 100 }] }, frozen: true })
+  })
+
+  it('no goal means no resolution (static render)', () => {
+    expect(resolverFor(snapshots({}))(entry('progress', { source: 'goal' }))).toBeUndefined()
+  })
+})
+
+describe('todo bindings', () => {
+  const TODOS = [
+    { content: 'a', status: 'completed' },
+    { content: 'b', status: 'completed' },
+    { content: 'c', status: 'pending' },
+    { content: 'd', status: 'pending' },
+  ]
+
+  it('progress module counts completed/total', () => {
+    const out = resolverFor(snapshots({ todos: TODOS }))(entry('progress', { source: 'todo' }))
+    expect(out?.props).toEqual({ items: [{ label: '待办完成', value: 50 }] })
+    expect(out?.live).toBe(true)
+  })
+
+  it('stat module splits done and open', () => {
+    const out = resolverFor(snapshots({ todos: TODOS }))(entry('stat', { source: 'todo' }))
+    expect(out?.props).toEqual({ items: [{ label: '已完成', value: 2 }, { label: '待办', value: 2 }] })
+  })
+})
+
+describe('usage bindings', () => {
+  it('stat module maps token buckets and stays live forever (meter, not a task)', () => {
+    const out = resolverFor(snapshots({
+      tokenUsage: { outputTokens: 1200, cacheReadTokens: 34000, uncachedInputTokens: 800, cacheWriteTokens: 0 },
+      contextPressure: { projectedTokens: 51200, contextWindow: 200000 },
+    }))(entry('stat', { source: 'usage' }))
+    expect(out?.props).toEqual({
+      items: [
+        { label: '输出 Token', value: 1200 },
+        { label: '缓存读取', value: 34000 },
+        { label: '上下文', value: 51200 },
+      ],
+    })
+    expect(out?.live).toBe(true)
+    expect(out?.frozen).toBeUndefined()
+  })
+})
+
+describe('jobs bindings', () => {
+  it('stat module splits live and settled jobs', () => {
+    const out = resolverFor(snapshots({ jobs: [job('pwsh-1', 'running'), job('pwsh-2', 'completed'), job('pwsh-3', 'failed')] }))(
+      entry('stat', { source: 'jobs' }),
+    )
+    expect(out?.props).toEqual({ items: [{ label: '运行中', value: 1 }, { label: '已结束', value: 2 }] })
+    expect(out?.live).toBe(true)
+  })
+
+  it('flow module renders each job as a state node', () => {
+    const out = resolverFor(snapshots({ jobs: [job('pwsh-1', 'completed', '列目录'), job('pwsh-2', 'running', '拉数据')] }))(
+      entry('flow', { source: 'jobs' }),
+    )
+    expect(out?.props).toEqual({
+      items: [
+        { time: '已完成', title: '列目录', state: 'done' },
+        { time: '运行中', title: '拉数据', state: 'current' },
+      ],
+    })
+  })
+
+  it('all-settled jobs freeze the module', () => {
+    const resolve = resolverFor(snapshots({ jobs: [job('pwsh-9', 'completed')] }), 's-freeze-jobs')
+    const out = resolve(entry('stat', { source: 'jobs', live: true, topic: 'jobs-freeze' }))
+    expect(out?.frozen).toBe(true)
+  })
+})
+
+describe('turn bindings', () => {
+  function timeline(open: boolean): ConversationTimelineSnapshot {
+    return {
+      turns: new Map([
+        [1, { turn: 1, status: 'closed' }],
+        [2, { turn: 2, status: open ? 'open' : 'closed' }],
+      ]),
+    } as unknown as ConversationTimelineSnapshot
+  }
+
+  it('flow module lists recent turns with done/current states', () => {
+    const out = resolverFor(snapshots({ timeline: timeline(true) }))(entry('flow', { source: 'turn' }))
+    expect(out?.props).toEqual({
+      items: [
+        { time: '第 1 轮', title: '已完成', state: 'done' },
+        { time: '第 2 轮', title: '进行中', state: 'current' },
+      ],
+    })
+    expect(out?.live).toBe(true)
+  })
+
+  it('an all-closed timeline freezes', () => {
+    const out = resolverFor(snapshots({ timeline: timeline(false) }), 's-turn-frozen')(entry('flow', { source: 'turn', live: true, topic: 'turn-f' }))
+    expect(out?.frozen).toBe(true)
+  })
+})
+
+describe('resolver contract', () => {
+  it('unbound entries and unknown modules return undefined (static render)', () => {
+    const resolve = resolverFor(snapshots({ goal: GOAL }))
+    expect(resolve(entry('points'))).toBeUndefined()
+    expect(resolve(entry('text', { source: 'goal' }))).toBeUndefined()
+  })
+})

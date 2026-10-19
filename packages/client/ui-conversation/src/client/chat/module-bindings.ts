@@ -1,0 +1,232 @@
+// Module live-binding adapter (modular answer P1, 工程文档 §4): resolves a
+// ui fence entry's `bind` descriptor into live module data from the session's
+// projection/store snapshots, with the session-level freeze registry that
+// gives every bound module its lifecycle (需求文档 §3: 关联存活 → 跨轮持续
+// → 结束定格). Pure functions over plain snapshots — the React subscription
+// lives in ChatView; this file never touches hooks.
+
+import type { ConversationTimelineSnapshot, JobView } from '@deepseek-ai/dsh-client-runtime/client'
+import type { UiBind, UiBindResolution, UiBindResolver, UiEntry } from '@deepseek-ai/dsh-client-ui-primitives'
+
+export type { UiBindResolution, UiBindResolver }
+
+/** Snapshot bundle ChatView subscribes once and hands over by ref. */
+export interface BindSnapshots {
+  /** goal projection: { goal: {objective, phase, roundsStarted, maxGoalRounds} | null }. */
+  readonly goal: unknown
+  /** todos projection: readonly todo items or null. */
+  readonly todos: unknown
+  /** tokenUsage projection: {outputTokens, cacheReadTokens, uncachedInputTokens, cacheWriteTokens}. */
+  readonly tokenUsage: unknown
+  /** contextPressure projection: {projectedTokens, contextWindow}. */
+  readonly contextPressure: unknown
+  /** jobs list mirror for this session. */
+  readonly jobs: readonly JobView[] | undefined
+  /** Chat timeline (turn source). */
+  readonly timeline: ConversationTimelineSnapshot | undefined
+}
+
+// ---- structural readers (domain payloads read without importing domain packages) ----
+
+interface GoalShape {
+  goal: {
+    objective: string
+    phase: string
+    roundsStarted: number
+    maxGoalRounds: number
+  } | null
+}
+
+interface TodoShape {
+  content?: string
+  status?: string
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined
+}
+
+function goalOf(value: unknown): GoalShape['goal'] {
+  const goal = asRecord(value)?.goal
+  return (typeof goal === 'object' ? goal : null) as GoalShape['goal']
+}
+
+function todosOf(value: unknown): readonly TodoShape[] {
+  return Array.isArray(value) ? value as readonly TodoShape[] : []
+}
+
+function numOf(record: Record<string, unknown> | undefined, key: string): number {
+  const value = record?.[key]
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+function pctOf(done: number, total: number): number {
+  return total <= 0 ? 0 : Math.min(100, Math.round((done / total) * 100))
+}
+
+function jobLive(job: JobView): boolean {
+  return job.status === 'running' || job.status === 'stopping'
+}
+
+function todoDone(item: TodoShape): boolean {
+  return item.status === 'completed' || item.status === 'done'
+}
+
+// ---- freeze registry (session-scoped, process-lifetime; 需求 §3) ----
+
+const frozenRegistry = new Map<string, Readonly<Record<string, unknown>>>()
+
+function freezeKey(sessionId: string, bind: UiBind): string {
+  return `${sessionId}:${bind.source}:${bind.topic ?? bind.id ?? ''}`
+}
+
+function readFrozen(sessionId: string, bind: UiBind): UiBindResolution | undefined {
+  const props = frozenRegistry.get(freezeKey(sessionId, bind))
+  return props === undefined ? undefined : { props, frozen: true }
+}
+
+function writeFrozen(sessionId: string, bind: UiBind, props: Record<string, unknown>): UiBindResolution {
+  frozenRegistry.set(freezeKey(sessionId, bind), props)
+  return { props, frozen: true }
+}
+
+// ---- per-source resolution ----
+
+function resolveGoal(entry: UiEntry, snapshots: BindSnapshots): UiBindResolution | undefined {
+  const goal = goalOf(snapshots.goal)
+  if (goal === null) return undefined
+  const cap = goal.maxGoalRounds
+  const ended = goal.phase === 'completed' || goal.phase === 'blocked'
+  if (entry.component === 'progress') {
+    const value = cap > 0 ? pctOf(goal.roundsStarted, cap) : 0
+    const label = typeof entry.props.label === 'string' && entry.props.label !== '' ? entry.props.label : '目标进度'
+    return { props: { items: [{ label, value }] }, live: !ended || undefined, frozen: ended || undefined }
+  }
+  if (entry.component === 'stat') {
+    return {
+      props: {
+        items: [
+          { label: '已完成轮次', value: goal.roundsStarted },
+          { label: '轮次上限', value: cap > 0 ? cap : '不限' },
+        ],
+      },
+      live: !ended || undefined,
+      frozen: ended || undefined,
+    }
+  }
+  return undefined
+}
+
+function resolveTodos(entry: UiEntry, snapshots: BindSnapshots): UiBindResolution | undefined {
+  const list = todosOf(snapshots.todos)
+  if (list.length === 0) return undefined
+  const done = list.filter(todoDone).length
+  const ended = done === list.length
+  if (entry.component === 'progress') {
+    const label = typeof entry.props.label === 'string' && entry.props.label !== '' ? entry.props.label : '待办完成'
+    return { props: { items: [{ label, value: pctOf(done, list.length) }] }, live: !ended || undefined, frozen: ended || undefined }
+  }
+  if (entry.component === 'stat') {
+    return {
+      props: { items: [{ label: '已完成', value: done }, { label: '待办', value: list.length - done }] },
+      live: !ended || undefined,
+      frozen: ended || undefined,
+    }
+  }
+  return undefined
+}
+
+function resolveUsage(entry: UiEntry, snapshots: BindSnapshots): UiBindResolution | undefined {
+  if (entry.component !== 'stat') return undefined
+  const usage = asRecord(snapshots.tokenUsage)
+  const pressure = asRecord(snapshots.contextPressure)
+  if (usage === undefined && pressure === undefined) return undefined
+  const items: Record<string, unknown>[] = [
+    { label: '输出 Token', value: numOf(usage, 'outputTokens') },
+    { label: '缓存读取', value: numOf(usage, 'cacheReadTokens') },
+  ]
+  const projected = numOf(pressure, 'projectedTokens')
+  if (projected > 0) items.push({ label: '上下文', value: projected })
+  // Usage is a meter, not a task: always live, never freezes (工程文档 §4).
+  return { props: { items }, live: true }
+}
+
+const JOB_STATE_LABELS: Readonly<Record<JobView['status'], string>> = {
+  running: '运行中',
+  stopping: '停止中',
+  completed: '已完成',
+  killed: '已终止',
+  failed: '已失败',
+}
+
+function resolveJobs(entry: UiEntry, snapshots: BindSnapshots): UiBindResolution | undefined {
+  const jobs = snapshots.jobs ?? []
+  if (jobs.length === 0) return undefined
+  const live = jobs.filter(jobLive).length
+  const ended = live === 0
+  if (entry.component === 'stat') {
+    return {
+      props: { items: [{ label: '运行中', value: live }, { label: '已结束', value: jobs.length - live }] },
+      live: !ended || undefined,
+      frozen: ended || undefined,
+    }
+  }
+  if (entry.component === 'flow') {
+    return {
+      props: {
+        items: jobs.map(job => ({
+          time: JOB_STATE_LABELS[job.status],
+          title: job.label,
+          state: jobLive(job) ? 'current' : 'done',
+        })),
+      },
+      live: !ended || undefined,
+      frozen: ended || undefined,
+    }
+  }
+  return undefined
+}
+
+function resolveTurn(entry: UiEntry, snapshots: BindSnapshots): UiBindResolution | undefined {
+  if (entry.component !== 'flow') return undefined
+  const timeline = snapshots.timeline
+  if (timeline === undefined) return undefined
+  const turns = [...timeline.turns.values()].slice(-6)
+  if (turns.length === 0) return undefined
+  const anyOpen = turns.some(turn => turn.status === 'open')
+  return {
+    props: {
+      items: turns.map(turn => ({
+        time: `第 ${turn.turn} 轮`,
+        title: turn.status === 'closed' ? '已完成' : '进行中',
+        state: turn.status === 'closed' ? 'done' : 'current',
+      })),
+    },
+    live: anyOpen || undefined,
+    frozen: !anyOpen || undefined,
+  }
+}
+
+/**
+ * Build the session's bind resolver over a snapshots ref (identity-stable:
+ * callers memo it once per session and read fresh values through the ref).
+ * Registry order: frozen snapshot first (历史回放定格), then live resolution,
+ * freezing on the spot when the bound task just ended (需求 §3).
+ */
+export function createBindResolver(sessionId: string, snapshotsRef: { readonly current: BindSnapshots }): UiBindResolver {
+  return (entry) => {
+    const bind = entry.bind
+    if (bind === undefined) return undefined
+    const frozen = readFrozen(sessionId, bind)
+    if (frozen !== undefined) return frozen
+    const snapshots = snapshotsRef.current
+    const resolution = bind.source === 'goal' ? resolveGoal(entry, snapshots)
+      : bind.source === 'todo' ? resolveTodos(entry, snapshots)
+        : bind.source === 'usage' ? resolveUsage(entry, snapshots)
+          : bind.source === 'jobs' ? resolveJobs(entry, snapshots)
+            : resolveTurn(entry, snapshots)
+    if (resolution === undefined) return undefined
+    if (resolution.frozen === true) return writeFrozen(sessionId, bind, resolution.props)
+    return resolution
+  }
+}

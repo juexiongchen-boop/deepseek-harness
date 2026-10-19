@@ -6,6 +6,7 @@
 // state-success / business-primary) so all six follow the active skin —
 // no hardcoded palette. Zero emoji; icons are inline stroke SVGs.
 
+import { Fragment } from 'react'
 import type { ReactNode } from 'react'
 import css from './UiBlock.module.css'
 import {
@@ -141,6 +142,35 @@ export function Timeline({ items }: TimelineProps): ReactNode {
   )
 }
 
+/** Flow module (M5): a state-aware node chain — done / current / todo. */
+export interface FlowItem {
+  readonly time?: string | undefined
+  readonly title: string
+  readonly desc?: string | undefined
+  readonly state?: 'done' | 'current' | 'todo' | undefined
+}
+
+export interface FlowProps {
+  readonly items: readonly FlowItem[]
+}
+
+export function FlowView({ items }: FlowProps): ReactNode {
+  return (
+    <div className={css.flow}>
+      {items.map((item, index) => (
+        <Fragment key={index}>
+          {index > 0 && <span className={css.flowArrow} aria-hidden>→</span>}
+          <span className={`${css.flowStep} ${item.state === 'done' ? css.flowDone : ''} ${item.state === 'current' ? css.flowCurrent : ''}`}>
+            <span className={css.flowTitle}>{item.title}</span>
+            {item.time !== undefined && item.time !== '' && <span className={css.flowTime}>{item.time}</span>}
+            {item.desc !== undefined && item.desc !== '' && <span className={css.flowDesc}>{item.desc}</span>}
+          </span>
+        </Fragment>
+      ))}
+    </div>
+  )
+}
+
 // ---- prop coercion: model-authored JSON → component props (defaults, never throws) ----
 
 export function verdictProps(raw: Record<string, unknown>): VerdictProps {
@@ -199,6 +229,17 @@ export function timelineProps(raw: Record<string, unknown>): TimelineProps {
       time: asString(item.time) || undefined,
       title: asString(item.title, '—'),
       desc: asString(item.desc) || undefined,
+    })),
+  }
+}
+
+export function flowProps(raw: Record<string, unknown>): FlowProps {
+  return {
+    items: asRecordArray(raw.items).map(item => ({
+      time: asString(item.time) || undefined,
+      title: asString(item.title, '—'),
+      desc: asString(item.desc) || undefined,
+      state: asTone(item.state, ['done', 'current', 'todo'] as const, 'todo' as const),
     })),
   }
 }

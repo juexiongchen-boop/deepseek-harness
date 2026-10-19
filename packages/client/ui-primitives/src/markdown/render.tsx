@@ -27,6 +27,7 @@ import { LoadingBlock, loadingLabelOf } from './LoadingBlock.tsx'
 import { MermaidBlock } from './MermaidBlock.tsx'
 import { UiBlock } from './ui-block/UiBlock.tsx'
 import { renderTexToReact } from './katex.tsx'
+import type { UiBindResolver } from './ui-block/protocol.ts'
 import type { PositionedBlock } from './incremental.ts'
 import css from './MarkdownText.module.css'
 
@@ -131,6 +132,8 @@ export interface MarkdownRenderContext {
   readonly fileMentions: MarkdownFileMentions | undefined
   /** ```ui action dispatch (host-injected; action buttons stay disabled where absent). */
   readonly uiAction?: ((prompt: string) => void) | undefined
+  /** ```ui live-binding resolver (host-injected; absent = every bound entry renders statically, badges hidden). */
+  readonly bindResolver?: UiBindResolver | undefined
   /** Inside an anchor's children: interactive mentions must not nest there. */
   readonly inLink?: boolean
   /** Reference targets visible to this pass. */
@@ -322,7 +325,7 @@ const FENCE_BLOCK_RENDERERS: ReadonlyMap<string, FenceBlockRenderer> = new Map([
   // its text extraction saw the code block's trailing newline.
   ['math', (node, key) => <Fragment key={key}>{renderTexToReact(`${node.value}\n`, true)}</Fragment>],
   ['artifact', (node, key) => <HtmlArtifactBlock key={key} code={node.value} />],
-  ['ui', (node, key, context) => <UiBlock key={key} code={node.value} dispatch={context.uiAction} />],
+  ['ui', (node, key, context) => <UiBlock key={key} code={node.value} dispatch={context.uiAction} bindResolver={context.bindResolver} />],
 ])
 
 function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): ReactNode {
