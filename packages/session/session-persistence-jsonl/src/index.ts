@@ -31,7 +31,7 @@ import {
   compressZstdFrame, createZstdFrameDecoder, decompressZstdFrame, decompressZstdPrefix, scanZstdFrames,
 } from './zstd.ts'
 import { ensureDurableDirectoryWin32, publishNewFileWin32 } from './win32.ts'
-import { acquireWriterLock, releaseWriterLock } from './writer-lock.ts'
+import { acquireWriterLock, reclaimDeadWriterLocksAcrossRoot, releaseWriterLock } from './writer-lock.ts'
 
 export type { JsonlCompression } from './format.ts'
 
@@ -177,6 +177,15 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     this.packChunks = config.packChunks ?? DEFAULT_PACK_CHUNKS
     this.compression = config.compression ?? DEFAULT_COMPRESSION
     this.assertUsableRoot()
+    // Boot-time reclamation: any `.writer.lock` left behind by an instance that
+    // died, crashed, or had its pid recycled on Windows is unlink'd and
+    // re-issued by this process. Fire-and-forget so a deep root (millions of
+    // sessions, slow wmic) cannot stall plugin ready; first durable write
+    // still races on demand via acquireWriterLock and will either succeed
+    // here or fall back to its own takeover path. Without this sweep a
+    // holder that died between restarts but whose lock age < LOCK_TTL_MS
+    // would block writes for up to one hour on next boot.
+    void reclaimDeadWriterLocksAcrossRoot(this.root).catch(() => {})
     this.coordinator = new PersistenceCoordinator<JsonlTornMarker>(this.ctx, this, {
       preparedSessionCacheSize,
       writeBatchMaxDelayMs,

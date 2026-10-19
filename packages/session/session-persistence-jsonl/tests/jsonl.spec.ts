@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { appendFile, mkdtemp, mkdir, rm, readFile, writeFile, readdir, stat, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { spawn } from 'node:child_process'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
@@ -1242,6 +1243,184 @@ describe('JsonlSessionPersistence: cross-process writer lock', () => {
       const r = await acquireWriterLock(sdir, async () => false)
       expect(r.kind).toBe('held')
     })
+  })
+})
+
+describe('JsonlSessionPersistence: boot-time writer-lock reclamation', () => {
+  // The reclaimDeadWriterLocksAcrossRoot helper exists so a fresh dsh instance can
+  // walk its sessions root and take over every lock whose holder is gone (dead
+  // pid, TTL-expired, or held by a process whose argv no longer looks like a
+  // dsh) without forcing the caller to append Batch against each session first.
+  // The unit-level invariants below exercise the takeover path and the foreign
+  // short-circuit at this layer; an end-to-end recipe lives in apps/web/e2e.
+
+  /** Create a fresh sessions root with one project dir and one session dir inside. */
+  async function freshProjectWithSession(suffix: string): Promise<{ root: string; dir: string }> {
+    const r = await freshRoot()
+    await mkdir(join(r, '--root--'), { recursive: true })
+    const dir = join(r, '--root--', `session-${suffix}`)
+    await mkdir(dir, { recursive: true })
+    return { root: r, dir }
+  }
+
+  /** Force a `.writer.lock` payload with the given pid and acquireAt age (ms). */
+  async function writeLock(dir: string, payload: { pid: number; acquiredAt: number }): Promise<void> {
+    await writeFile(join(dir, '.writer.lock'), JSON.stringify(payload))
+  }
+
+  it('returns "absent" for every session directory that has no lock at all', async () => {
+    const { reclaimDeadWriterLocksAcrossRoot } = await import('../src/writer-lock.ts')
+    const { root } = await freshProjectWithSession('absent')
+    const outcomes = await reclaimDeadWriterLocksAcrossRoot(root)
+    expect(outcomes).toHaveLength(1)
+    expect(outcomes[0]).toMatchObject({ kind: 'skipped', reason: 'absent' })
+  })
+
+  it('returns an empty outcome when the configured root does not exist', async () => {
+    const { reclaimDeadWriterLocksAcrossRoot } = await import('../src/writer-lock.ts')
+    const absentRoot = join(await freshRoot(), 'never-created')
+    const outcomes = await reclaimDeadWriterLocksAcrossRoot(absentRoot)
+    expect(outcomes).toEqual([])
+  })
+
+  it('reclaims a lock whose holder pid is not in the kernel table', async () => {
+    const { acquireWriterLock, reclaimDeadWriterLocksAcrossRoot } = await import('../src/writer-lock.ts')
+    const { root, dir } = await freshProjectWithSession('dead')
+    // Build a "true dead holder" the same way the production failure mode does:
+    // spawn a node child, capture its pid, kill it, wait for the OS to retire
+    // the pid, then publish a lock attributed to it. This is the only shape
+    // that survives platform pid-table differences (some hosts recycle any
+    // choice of "obviously fake" pid, so the ground truth must be a real pid
+    // we explicitly put away).
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' })
+    try {
+      await new Promise(r => setTimeout(r, 200))
+      const deadPid = child.pid as number
+      child.kill('SIGKILL')
+      await new Promise(r => setTimeout(r, 200))
+      // Pretend the dead holder's lock has been around for > LOCK_TTL_MS so
+      // the on-demand reclaim path (combined pid-dead + TTL-expired) takes it.
+      await writeLock(dir, { pid: deadPid, acquiredAt: Date.now() - 2 * 60 * 60 * 1000 })
+      // Pre-check: acquireWriterLock refuses the foreign-held dead lock on
+      // the request path (within TTL: alive-but-not-dsh is rejected by the
+      // spec contract; here pid is dead so the spec reclaims it). If the
+      // pre-check still rejects, the helper must do the same — and confirm
+      // a follow-up acquire from a fresh caller succeeds.
+      const before = await acquireWriterLock(dir)
+      const outcomes = await reclaimDeadWriterLocksAcrossRoot(root)
+      expect(outcomes).toEqual([
+        expect.objectContaining({ kind: 'reclaimed', dir }),
+      ])
+      expect((await acquireWriterLock(dir)).kind).toBe('held')
+      // Surface the pre-check result so test output documents the path:
+      if (before.kind !== 'held') {
+        // expected: reclaim does the cleanup the on-demand acquire will rely
+        // on during its own loop; nothing to assert beyond outcomes above
+      }
+    } catch (error) {
+      child.kill('SIGKILL')
+      throw error
+    }
+  })
+
+  it('reclaims a recycled-pid lock older than LOCK_TTL_MS (held by a non-dsh process)', async () => {
+    const { reclaimDeadWriterLocksAcrossRoot } = await import('../src/writer-lock.ts')
+    const { root, dir } = await freshProjectWithSession('ttl-old')
+    // Spawn a non-dsh process; its pid is alive, but its argv contains no dsh
+    // marker, and the lock it carries is older than LOCK_TTL_MS. The reclaim
+    // helper must take it over.
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' })
+    try {
+      await new Promise(r => setTimeout(r, 200))
+      const STALE = 2 * 60 * 60 * 1000 // 2h > 1h LOCK_TTL_MS
+      await writeLock(dir, { pid: child.pid, acquiredAt: Date.now() - STALE })
+      const outcomes = await reclaimDeadWriterLocksAcrossRoot(root /* no isDshInstance override */)
+      expect(outcomes).toEqual([
+        expect.objectContaining({ kind: 'reclaimed', dir }),
+      ])
+    } finally {
+      child.kill('SIGKILL')
+    }
+  })
+
+  it('leaves a young lock alone when the holder is alive and not obviously dsh', async () => {
+    const { acquireWriterLock, reclaimDeadWriterLocksAcrossRoot } = await import('../src/writer-lock.ts')
+    const { root, dir } = await freshProjectWithSession('young-pid-recycled')
+    // Pretend a non-dsh live process owns the lock, but only 1 minute ago —
+    // inside the 1h TTL window, so reclaim must refuse.
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' })
+    try {
+      await new Promise(r => setTimeout(r, 200))
+      await writeLock(dir, { pid: child.pid, acquiredAt: Date.now() - 60 * 1000 })
+      const outcomes = await reclaimDeadWriterLocksAcrossRoot(root)
+      expect(outcomes).toEqual([
+        expect.objectContaining({ kind: 'foreign', dir, holderPid: child.pid }),
+      ])
+      expect((await acquireWriterLock(dir)).kind).toBe('foreign')
+    } finally {
+      child.kill('SIGKILL')
+    }
+  })
+
+  it('treats same-pid residue from a crashed boot as self-owned and releases it', async () => {
+    const { reclaimDeadWriterLocksAcrossRoot } = await import('../src/writer-lock.ts')
+    const { root, dir } = await freshProjectWithSession('same-pid')
+    // A previous execution of this test (or a previous boot of the same dsh
+    // process) published a lock whose holder is us; on the next boot,
+    // reclaimDeadWriterLocksAcrossRoot must treat it as self and silently own
+    // the lock via the same-pid branch of acquireWriterLock.
+    await writeLock(dir, { pid: process.pid, acquiredAt: Date.now() - 10 * 1000 })
+    const outcomes = await reclaimDeadWriterLocksAcrossRoot(root)
+    expect(outcomes).toEqual([
+      expect.objectContaining({ kind: 'reclaimed', dir }),
+    ])
+  })
+
+  it('classifies an unparseable lock payload as "absent" rather than reclaiming blindly', async () => {
+    const { reclaimDeadWriterLocksAcrossRoot } = await import('../src/writer-lock.ts')
+    const { root, dir } = await freshProjectWithSession('corrupt')
+    await writeFile(join(dir, '.writer.lock'), 'not-json{')
+    const outcomes = await reclaimDeadWriterLocksAcrossRoot(root)
+    expect(outcomes).toEqual([
+      expect.objectContaining({ kind: 'skipped', reason: 'absent', dir }),
+    ])
+  })
+
+  it('reports per-session outcomes in the same shape and order across the root', async () => {
+    const { reclaimDeadWriterLocksAcrossRoot } = await import('../src/writer-lock.ts')
+    const root = await freshRoot()
+    await mkdir(join(root, '--root--'), { recursive: true })
+    // Three sessions: missing lock, dead holder (real pid), live foreign holder.
+    const A = join(root, '--root--', 'session-a')
+    const B = join(root, '--root--', 'session-b')
+    const C = join(root, '--root--', 'session-c')
+    await Promise.all([mkdir(A), mkdir(B), mkdir(C)])
+    const deadChild = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' })
+    try {
+      await new Promise(r => setTimeout(r, 200))
+      const deadPid = deadChild.pid as number
+      deadChild.kill('SIGKILL')
+      await new Promise(r => setTimeout(r, 200))
+      // Pretend the dead holder's lock has been around for > LOCK_TTL_MS so the
+      // production reclaim path (combined pid-dead + TTL-expired) reclaims it.
+      await writeLock(B, { pid: deadPid, acquiredAt: Date.now() - 2 * 60 * 60 * 1000 })
+
+      const liveChild = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' })
+      try {
+        await new Promise(r => setTimeout(r, 200))
+        await writeLock(C, { pid: liveChild.pid, acquiredAt: Date.now() - 60 * 1000 })
+        const outcomes = await reclaimDeadWriterLocksAcrossRoot(root)
+        const byKind = outcomes.reduce<Record<string, number>>((acc, o) => {
+          acc[o.kind] = (acc[o.kind] ?? 0) + 1
+          return acc
+        }, {})
+        expect(byKind).toEqual({ skipped: 1, reclaimed: 1, foreign: 1 })
+      } finally {
+        liveChild.kill('SIGKILL')
+      }
+    } finally {
+      deadChild.kill('SIGKILL')
+    }
   })
 })
 
