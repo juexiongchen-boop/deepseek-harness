@@ -60,4 +60,36 @@ describe('tails', () => {
     expect(blank.container.firstChild).toBeNull()
   })
 
+  it('AssistantMarkdown skips the shell for whitespace-only text blocks (the empty-seat gap bug)', () => {
+    // A whitespace text block paints nothing, but the old hasVisible counted it
+    // as visible, so the seat kept a shell and consumed the column's 16px gap
+    // — a run of these stacked into the blank band between process card and
+    // answer. The seat must now come back truly childless.
+    const view = render(
+      <AssistantMarkdown
+        t={t}
+        blocks={[
+          { kind: 'text', text: '   \n  ' },
+          { kind: 'tool-call', callId: 'c', name: 'read', argsRaw: '{}' },
+        ]}
+        streaming={false}
+      />,
+    )
+    expect(view.container.firstChild).toBeNull()
+    // Reasoning hidden by the collapsed process area plus a whitespace note
+    // paints nothing either.
+    const hidden = render(
+      <AssistantMarkdown
+        t={t}
+        blocks={[
+          { kind: 'reasoning', text: 'real thinking' },
+          { kind: 'text', text: '  ' },
+        ]}
+        streaming={false}
+        hideReasoning
+      />,
+    )
+    expect(hidden.container.firstChild).toBeNull()
+  })
+
 })

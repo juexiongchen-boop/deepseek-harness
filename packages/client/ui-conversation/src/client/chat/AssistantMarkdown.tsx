@@ -49,12 +49,23 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
   // per render would rebuild MarkdownText's component table every chunk.
   const codeLabels = useMemo(() => ({ copyLabel: t('copy'), copiedLabel: t('copied') }), [t])
   const last = blocks.length - 1
-  // Tool-call heads render as tool rows in the chat view's grouping pass, so
-  // a node that is only those heads (or empty) would paint an empty root
-  // between tool groups — skip the shell unless something visible remains.
+  // Tool-call heads render as tool rows in the chat view's grouping pass, and a
+  // whitespace-only text block paints nothing either: a node whose remaining
+  // blocks are only those would paint an empty shell between tool groups — an
+  // invisible shell still consumes the column's 16px gap (the :empty rule in
+  // ChatView.module.css only matches a TRULY childless flow item), so a run of
+  // these seats stacks into a blank band between the process card and the
+  // answer. Skip the shell unless something visible remains; the post-loop
+  // guard below is the structural half of the same rule.
+  const isVisibleBlock = (block: AssistantBlock): boolean => {
+    if (block.kind === 'tool-call') return false
+    if (hideReasoning && block.kind === 'reasoning') return false
+    if (block.kind === 'text' && block.text.trim() === '') return false
+    return true
+  }
   const hasVisible = streaming
     || interrupted === true
-    || blocks.some(block => block.kind !== 'tool-call' && !(hideReasoning && block.kind === 'reasoning'))
+    || blocks.some(isVisibleBlock)
   if (!hasVisible) return null
   const rendered: ReactNode[] = []
   for (let i = 0; i < blocks.length; i++) {
@@ -122,6 +133,10 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
         )
     }
   }
+  // Structural backstop: whatever the blocks claimed, if every renderer
+  // declined, the shell itself must go — a childless flow item is the only
+  // form the column's :empty rule can take out of the gap.
+  if (rendered.length === 0 && !streaming && interrupted !== true) return null
   return (
     <div className={css.root} data-streaming={streaming || undefined}>
       <div className={css.body}>

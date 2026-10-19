@@ -57,6 +57,15 @@
   display: none;
 }
 
+/* Same rule, one level down: the slot machinery wraps every node in a
+   display:contents [data-slot] div, so a declined renderer leaves the seat
+   with a CHILDLESS wrapper instead of being :empty itself. Those seats are
+   invisible but still stack the 16px column gap into a blank band between
+   the process card and the answer (实测: 10 seats ≈ 160px+). */
+.flowItem:has(> [data-slot]:empty) {
+  display: none;
+}
+
 .callRow {
   border-radius: 6px;
 }
