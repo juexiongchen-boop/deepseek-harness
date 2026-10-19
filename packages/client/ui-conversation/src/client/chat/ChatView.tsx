@@ -19,7 +19,7 @@ import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { PendingSteeringBubble } from './MessageItem.tsx'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { formatRunDuration } from './message-chrome.ts'
-import { managedProcessTurns, planProcessDisplay } from './process-display.ts'
+import { managedProcessTurns, planProcessDisplay, processNarrationKeys } from './process-display.ts'
 import { ProcessLiveRow, ProcessSummaryRow } from './ProcessSummaryRow.tsx'
 import { ProcessViewContext } from './process-view-context.ts'
 import type { ProcessViewState } from './process-view-context.ts'
@@ -192,9 +192,16 @@ export function ChatView({
     () => managedProcessTurns(order, nodeStore as never),
     [order, nodeStore],
   )
+  // Mid-turn narration (assistant text between tools, i.e. 过程性结论) folds
+  // into the same card: every assistant-step except the turn's answer step.
+  const narrationKeys = useMemo(
+    () => processNarrationKeys(order, nodeStore as never),
+    [order, nodeStore],
+  )
   const processView = useMemo<ProcessViewState>(() => ({
     isTurnCollapsed: turn => managedTurns.has(turn) && !expandedTurns.has(turn),
-  }), [managedTurns, expandedTurns])
+    isNarrationStep: key => narrationKeys.has(key),
+  }), [managedTurns, expandedTurns, narrationKeys])
 
   const listRef = useRef<HTMLDivElement | null>(null)
   const columnRef = useRef<HTMLDivElement | null>(null)

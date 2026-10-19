@@ -33,15 +33,22 @@ export interface AssistantMarkdownProps {
   mentions?: MarkdownFileMentions | undefined
   /** ```ui action dispatch: sends the action prompt into this session. */
   onUiAction?: ((prompt: string) => void) | undefined
-  /** RichBlocks process area: a closed, collapsed turn hides its reasoning rows. */
+  /** RichBlocks process area: a collapsed managed turn hides its reasoning rows. */
   hideReasoning?: boolean | undefined
+  /**
+   * Narration fold (v3, user 拍板 2026-10-18): a collapsed managed turn also
+   * hides the TEXT of its non-answer steps — mid-turn 过程性结论 belongs
+   * inside the process card, not loose in the flow. Media blocks stay
+   * visible: they are deliverables, not narration.
+   */
+  hideText?: boolean | undefined
   /** The owning view's locale seat, passed down as a plain prop. */
   t: ChatViewSlotProps['t']
 }
 
 /** Reasoning block as the Think variant summary row (figma 39:28304). */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
-  blocks, streaming, interrupted, loadImage, loadVideo, mentions, onUiAction, hideReasoning = false, t,
+  blocks, streaming, interrupted, loadImage, loadVideo, mentions, onUiAction, hideReasoning = false, hideText = false, t,
 }: AssistantMarkdownProps) {
   const imageLoader = loadImage ?? (() => Promise.reject(new Error(t('image.serviceUnavailable'))))
   const videoLoader = loadVideo ?? (() => Promise.reject(new Error(t('video.serviceUnavailable'))))
@@ -60,6 +67,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
   const isVisibleBlock = (block: AssistantBlock): boolean => {
     if (block.kind === 'tool-call') return false
     if (hideReasoning && block.kind === 'reasoning') return false
+    if (hideText && block.kind === 'text') return false
     if (block.kind === 'text' && block.text.trim() === '') return false
     return true
   }
@@ -73,6 +81,8 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
     if (block === undefined) continue
     switch (block.kind) {
       case 'text':
+        // Narration fold: the whole block hides; media stays (deliverables).
+        if (hideText) break
         rendered.push(
           <MarkdownText
             key={i}

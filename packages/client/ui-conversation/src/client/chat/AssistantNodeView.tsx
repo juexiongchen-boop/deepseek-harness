@@ -17,6 +17,12 @@ export const AssistantNodeView = memo(function AssistantNodeView({
   // the single door into the whole process. Tool-free turns are unmanaged
   // (isTurnCollapsed false), so their reasoning rows stay visible.
   const hideReasoning = turn !== undefined && processView.isTurnCollapsed(turn.turn)
+  // Narration fold (v3, user 拍板 2026-10-18): a collapsed managed turn also
+  // hides the TEXT of its non-answer steps — mid-turn narration (过程性结论)
+  // belongs inside the process card, not loose in the flow. The answer step
+  // (closing content step; provisionally the latest while running) keeps
+  // its text visible.
+  const hideText = hideReasoning && processView.isNarrationStep(node.key)
   const tail = useTurnData('turn-tail')
   const owner = useMemo<TurnTailOwnerProps | undefined>(() => {
     if (turn?.status !== 'closed' || data.finalNode === undefined) return undefined
@@ -37,6 +43,7 @@ export const AssistantNodeView = memo(function AssistantNodeView({
       mentions={mentions}
       onUiAction={sendPrompt}
       hideReasoning={hideReasoning}
+      hideText={hideText}
       t={t}
     />
   )

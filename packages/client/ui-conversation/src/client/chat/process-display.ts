@@ -129,6 +129,63 @@ function liveCurrentOf(tools: readonly string[], nodes: ReadonlyMap<string, Chat
   return { kind: 'tool', name: toolNameOf(last), running: toolRunningOf(last) }
 }
 
+/** An assistant-step's own settled-node seq (it carries finalNode only once settled). */
+function finalSeqOf(node: ChatNode): number | undefined {
+  if (node.kind !== 'assistant-step') return undefined
+  const data = node.data as { finalNode?: { seq: number } }
+  return data.finalNode?.seq
+}
+
+/** A turn-tail's closing content-step seq (last finalized content-bearing Assistant of the turn). */
+function closingSeqOf(node: ChatNode): { turn: number; seq: number } | undefined {
+  if (node.kind !== 'turn-tail') return undefined
+  const data = node.data as { turn: number; closing: { finalNode: { seq: number } } | null }
+  return data.closing === null ? undefined : { turn: data.turn, seq: data.closing.finalNode.seq }
+}
+
+/**
+ * Assistant-step keys whose text is mid-turn narration, not the turn's
+ * answer (user 拍板 2026-10-18: 中间过程性结论并入过程卡). Per turn, the
+ * answer step is the closing content step named by the turn-tail when that
+ * is materialized; otherwise the provisionally LAST assistant-step (an open
+ * turn cannot know its answer yet, so the latest step's text stays visible
+ * until a later step proves it was narration). Every other assistant-step of
+ * the turn is narration. Single-step turns narrate nothing.
+ */
+export function processNarrationKeys(
+  order: readonly string[],
+  nodes: ReadonlyMap<string, ChatNode>,
+): ReadonlySet<string> {
+  const stepsByTurn = new Map<number, string[]>()
+  const closingSeqByTurn = new Map<number, number>()
+  for (const key of order) {
+    const node = nodes.get(key)
+    if (node === undefined) continue
+    if (node.kind === 'assistant-step') {
+      const turnId = turnIdOf(node)
+      if (turnId === null) continue
+      const list = stepsByTurn.get(turnId) ?? []
+      list.push(key)
+      stepsByTurn.set(turnId, list)
+      continue
+    }
+    const closing = closingSeqOf(node)
+    if (closing !== undefined) closingSeqByTurn.set(closing.turn, closing.seq)
+  }
+  const narration = new Set<string>()
+  for (const [turnId, keys] of stepsByTurn) {
+    if (keys.length < 2) continue
+    const closingSeq = closingSeqByTurn.get(turnId)
+    const answerKey = closingSeq !== undefined
+      ? keys.find(key => finalSeqOf(nodes.get(key) as ChatNode) === closingSeq) ?? keys[keys.length - 1]
+      : keys[keys.length - 1]
+    for (const key of keys) {
+      if (key !== answerKey) narration.add(key)
+    }
+  }
+  return narration
+}
+
 /**
  * Plan the chat flow's display items: the original node order with closed
  * turns' process rows replaced by a summary bar, and open turns' process rows

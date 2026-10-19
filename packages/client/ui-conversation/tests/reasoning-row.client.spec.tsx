@@ -122,4 +122,36 @@ describe('ReasoningRow', () => {
     expect(view.queryByText('思考')).toBeNull()
     expect(view.getByText('visible answer')).toBeTruthy()
   })
+
+  it('hideText folds narration text while reasoning and non-text blocks stay', () => {
+    const view = render(
+      <AssistantMarkdown
+        t={t}
+        hideText
+        blocks={[
+          { kind: 'reasoning', text: 'chain outline' },
+          { kind: 'text', text: 'mid-turn narration' },
+          { kind: 'other', block: { type: 'mystery' } },
+        ]}
+        streaming={false}
+      />,
+    )
+    // The narration text folds; the reasoning row and the unknown block stay.
+    expect(view.queryByText('mid-turn narration')).toBeNull()
+    expect(view.getByText('思考')).toBeTruthy()
+    expect(view.getByText(/未知内容块/)).toBeTruthy()
+  })
+
+  it('hideText on a text-only narration step collapses the whole shell', () => {
+    const view = render(
+      <AssistantMarkdown
+        t={t}
+        hideText
+        blocks={[{ kind: 'text', text: 'mid-turn narration' }]}
+        streaming={false}
+      />,
+    )
+    expect(view.queryByText('mid-turn narration')).toBeNull()
+    expect(view.container.textContent).toBe('')
+  })
 })

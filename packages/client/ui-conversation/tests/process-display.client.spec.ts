@@ -8,7 +8,7 @@
 // to turns that actually have a bar/card door.
 
 import { describe, expect, it } from 'vitest'
-import { computeTurnStats, managedProcessTurns, planProcessDisplay } from '../src/client/chat/process-display.ts'
+import { computeTurnStats, managedProcessTurns, planProcessDisplay, processNarrationKeys } from '../src/client/chat/process-display.ts'
 import type { ChatNode } from '../src/client/contract/chat-nodes.ts'
 import type { TurnLocation } from '@deepseek-ai/dsh-client-runtime/client'
 
@@ -34,11 +34,26 @@ function toolNode(key: string, turnId: number, status: 'open' | 'closed', name: 
   } as unknown as ChatNode
 }
 
-function textNode(key: string, turnId: number, status: 'open' | 'closed'): ChatNode {
+function textNode(key: string, turnId: number, status: 'open' | 'closed', finalSeq?: number): ChatNode {
   const location = { kind: 'step', turn: turn(turnId, status), step: {} } as never
   return {
     key, kind: 'assistant-step', id: key, target: 'chat', anchorSeq: 0, visibility: 'visible', location,
-    data: { status: 'settled', turn: turnId, step: 0, blocks: [], time: 0 },
+    data: {
+      status: 'settled', turn: turnId, step: 0, blocks: [], time: 0,
+      ...finalSeq === undefined ? {} : { finalNode: { seq: finalSeq } },
+    },
+  } as unknown as ChatNode
+}
+
+function turnTailNode(key: string, turnId: number, closingSeq: number | null): ChatNode {
+  const location = { kind: 'turn', turn: turn(turnId, 'closed') } as never
+  return {
+    key, kind: 'turn-tail', id: key, target: 'chat', anchorSeq: 0, visibility: 'visible', location,
+    data: {
+      turn: turnId, seq: 0, time: 0,
+      closing: closingSeq === null ? null : { finalNode: { seq: closingSeq } },
+      branchUnavailable: false,
+    },
   } as unknown as ChatNode
 }
 
@@ -224,5 +239,53 @@ describe('planProcessDisplay', () => {
     } as unknown as ChatNode
     const items = planProcessDisplay(['s1'], mapOf(sessionRow), new Set())
     expect(items).toEqual([{ type: 'node', key: 's1' }])
+  })
+})
+
+describe('processNarrationKeys', () => {
+  it('marks every assistant-step except the provisional last of an open turn', () => {
+    const nodes = mapOf(
+      textNode('a1', 1, 'open'),
+      toolNode('t1', 1, 'open', 'grep'),
+      textNode('a2', 1, 'open'),
+      textNode('a3', 1, 'open'),
+    )
+    const narration = processNarrationKeys(['a1', 't1', 'a2', 'a3'], nodes)
+    expect([...narration].sort()).toEqual(['a1', 'a2'])
+  })
+
+  it('honors the turn-tail closing step over mere recency (text-less last step)', () => {
+    // The closing content step can be EARLIER than the last assistant-step:
+    // closing = last text-bearing step. The closing step keeps its text; the
+    // text-less last step is narration (hiding its empty text changes
+    // nothing visually, and its reasoning is card-folded anyway).
+    const nodes = mapOf(
+      textNode('a1', 1, 'closed', 101),
+      toolNode('t1', 1, 'closed', 'grep'),
+      textNode('a2', 1, 'closed', 102),
+      turnTailNode('tail', 1, 101),
+    )
+    const narration = processNarrationKeys(['a1', 't1', 'a2', 'tail'], nodes)
+    expect([...narration]).toEqual(['a2'])
+  })
+
+  it('narrates nothing for single-step turns, and skips session-scoped steps', () => {
+    const nodes = mapOf(textNode('a1', 1, 'closed'), textNode('a2', 2, 'open'))
+    expect(processNarrationKeys(['a1', 'a2'], nodes).size).toBe(0)
+    const sessionStep = {
+      key: 's1', kind: 'assistant-step', id: 's1', target: 'chat', anchorSeq: 0, visibility: 'visible',
+      location: { kind: 'session' }, data: { status: 'settled', blocks: [] },
+    } as unknown as ChatNode
+    expect(processNarrationKeys(['s1'], mapOf(sessionStep)).size).toBe(0)
+  })
+
+  it('falls back to the last step when the turn-tail has no closing (interrupted turn)', () => {
+    const nodes = mapOf(
+      textNode('a1', 1, 'closed', 101),
+      textNode('a2', 1, 'closed'),
+      turnTailNode('tail', 1, null),
+    )
+    const narration = processNarrationKeys(['a1', 'a2', 'tail'], nodes)
+    expect([...narration]).toEqual(['a1'])
   })
 })
