@@ -6,6 +6,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownText } from '../src/markdown/MarkdownText.tsx'
+import { UiBlock } from '../src/markdown/ui-block/UiBlock.tsx'
 import { UiErrorBoundary } from '../src/markdown/ui-block/UiErrorBoundary.tsx'
 
 function doc(payload: string): string {
@@ -58,12 +59,14 @@ describe('ui fence block', () => {
     expect(container.textContent).toContain('旁边的组件还活着')
   })
 
-  it('keeps the fence as a plain code block while streaming', () => {
+  it('shows ONLY the LoadingBlock while streaming — never raw JSON', () => {
     const payload = JSON.stringify([{ component: 'Verdict', props: { title: '流式不该渲染' } }])
     const { container } = render(<MarkdownText text={doc(payload)} streaming />)
-    expect(container.textContent).not.toContain('ui 组件解析失败')
-    // Streaming shows the raw JSON as code, not the rendered Verdict bar.
     expect(container.querySelector('[class*="verdict"]')).toBeNull()
+    // 需求文档 §5: typed loading card instead of the streaming payload.
+    expect(container.textContent).toContain('模块卡加载中')
+    expect(container.textContent).not.toContain('流式不该渲染')
+    expect(container.textContent).not.toContain('component')
   })
 
   it('fires the action prompt through the injected dispatch on click', () => {
@@ -81,7 +84,7 @@ describe('ui fence block', () => {
       { component: 'Alert', props: { title: '待跟进', action: { label: '去跟进', prompt: '列出待跟进会话' } } },
     ])
     render(<MarkdownText text={doc(payload)} />)
-    expect((screen.getByRole('button', { name: '去跟进' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: '去跟进' }).hasAttribute('disabled')).toBe(true)
   })
 
   it('missing props fall back to defaults instead of throwing', () => {
@@ -92,6 +95,71 @@ describe('ui fence block', () => {
     ]))} />)
     expect(container.textContent).not.toContain('组件渲染失败')
     expect(container.textContent).toContain('42')
+  })
+})
+
+describe('modular-answer modules (M1-M7 协议)', () => {
+  it('reads the module name from `module` (alias of component)', () => {
+    const { container } = render(<MarkdownText text={doc(JSON.stringify([
+      { module: 'points', props: { title: '总结', points: ['module 键生效'] } },
+    ]))} />)
+    expect(container.textContent).toContain('module 键生效')
+  })
+
+  it('renders the text module as markdown (M1, incl. 散文内容)', () => {
+    const { container } = render(<MarkdownText text={doc(JSON.stringify([
+      { module: 'text', props: { md: '正文里的**加粗**与[链接](https://example.com)' } },
+    ]))} />)
+    expect(container.querySelector('strong')?.textContent).toBe('加粗')
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.com')
+  })
+
+  it('renders stat / progress module aliases onto the v1 components', () => {
+    const { container } = render(<MarkdownText text={doc(JSON.stringify([
+      { module: 'stat', props: { items: [{ label: '条目', value: 1240 }] } },
+      { module: 'progress', props: { items: [{ label: '入库', value: 45 }] } },
+    ]))} />)
+    expect(container.textContent).toContain('1240')
+    expect(container.textContent).toContain('45')
+  })
+
+  it('renders the code module through CodeBlock (M7)', () => {
+    const { container } = render(<MarkdownText text={doc(JSON.stringify([
+      { module: 'code', props: { lang: 'typescript', code: 'const a = 1' } },
+    ]))} />)
+    expect(container.textContent).toContain('const a = 1')
+  })
+
+  it('renders the html module as a sandboxed iframe (M6)', () => {
+    const { container } = render(<MarkdownText text={doc(JSON.stringify([
+      { module: 'html', props: { html: '<!DOCTYPE html><html><body>m6 body</body></html>' } },
+    ]))} />)
+    const frame = container.querySelector('iframe')
+    expect(frame).not.toBeNull()
+    expect(frame!.getAttribute('sandbox')).toBe('allow-scripts')
+    expect(frame!.getAttribute('srcdoc')).toContain('m6 body')
+  })
+
+  it('parses bind and merges resolver data OVER static props (P1 hook)', () => {
+    const payload = JSON.stringify([
+      { module: 'stat', props: { items: [{ label: '静态', value: 0 }] }, bind: { source: 'usage', live: true } },
+    ])
+    const { container } = render(
+      <UiBlock
+        code={payload}
+        bindResolver={() => ({ items: [{ label: '实时', value: 99 }] })}
+      />,
+    )
+    expect(container.textContent).toContain('实时')
+    expect(container.textContent).toContain('99')
+    expect(container.textContent).not.toContain('静态')
+  })
+
+  it('drops an invalid bind silently and still renders the entry', () => {
+    const { container } = render(<MarkdownText text={doc(JSON.stringify([
+      { module: 'points', props: { points: ['bind 坏了也要渲染'] }, bind: { source: 'not-a-source' } },
+    ]))} />)
+    expect(container.textContent).toContain('bind 坏了也要渲染')
   })
 })
 

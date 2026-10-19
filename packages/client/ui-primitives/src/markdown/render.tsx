@@ -23,6 +23,7 @@ import type {} from 'mdast-util-math'
 import { normalizeUri } from 'micromark-util-sanitize-uri'
 import { CodeBlock } from './CodeBlock.tsx'
 import { HtmlArtifactBlock } from './HtmlArtifactBlock.tsx'
+import { LoadingBlock, loadingLabelOf } from './LoadingBlock.tsx'
 import { MermaidBlock } from './MermaidBlock.tsx'
 import { UiBlock } from './ui-block/UiBlock.tsx'
 import { renderTexToReact } from './katex.tsx'
@@ -337,6 +338,13 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
   // The replaced pipeline recovered the grammar id from the hast class with
   // /language-([\w-]+)/, which truncates at the first non-word character.
   const lang = language === undefined ? undefined : /^[\w-]+/.exec(language)?.[0]
+  // Modular answer (需求文档 §5): a rich fence being authored shows ONLY the
+  // LoadingBlock — a type announcement, never the streaming code/JSON. The
+  // settled block swaps in atomically once streaming ends.
+  if (context.streaming) {
+    const loadingLabel = loadingLabelOf(lang)
+    if (loadingLabel !== null) return <LoadingBlock key={key} label={loadingLabel} />
+  }
   if (!context.streaming && lang !== undefined) {
     const block = FENCE_BLOCK_RENDERERS.get(lang)
     if (block !== undefined) return block(node, key, context)

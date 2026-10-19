@@ -27,10 +27,14 @@ describe('artifact fence block', () => {
     expect(frame!.getAttribute('srcdoc')).toContain('hello artifact')
   })
 
-  it('keeps the fence as a plain code block while streaming', () => {
+  it('shows ONLY the LoadingBlock while streaming — never the raw payload', () => {
     const { container } = render(<MarkdownText text={doc()} streaming />)
     expect(container.querySelector('iframe')).toBeNull()
-    expect(container.textContent).toContain('hello artifact')
+    // 需求文档 §5: the reader never watches code/JSON stream by — only a
+    // typed loading card with the indeterminate bar.
+    expect(container.textContent).not.toContain('hello artifact')
+    expect(container.textContent).toContain('HTML 页面加载中')
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull()
   })
 
   it('leaves ordinary language fences on the CodeBlock path', () => {

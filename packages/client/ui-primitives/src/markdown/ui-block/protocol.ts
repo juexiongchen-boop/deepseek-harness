@@ -10,6 +10,21 @@ export interface UiAction {
   readonly prompt: string
 }
 
+/**
+ * Live-binding descriptor for functional modules (stat / progress / flow):
+ * the module's data comes from this source, not from model-authored props
+ * (需求文档 R5: 禁止手填静态值冒充实时). `topic`/`id` key the session-level
+ * module registry for cross-turn instance reuse and end-of-task freezing.
+ */
+export interface UiBind {
+  readonly source: 'jobs' | 'goal' | 'todo' | 'usage' | 'turn'
+  readonly live?: boolean | undefined
+  readonly topic?: string | undefined
+  readonly id?: string | undefined
+}
+
+const BIND_SOURCES = ['jobs', 'goal', 'todo', 'usage', 'turn'] as const
+
 export interface VerdictProps {
   readonly tone?: 'dark' | 'red'
   readonly title: string
@@ -64,6 +79,7 @@ export interface TimelineProps {
 export interface UiEntry {
   readonly component: string
   readonly props: Record<string, unknown>
+  readonly bind?: UiBind | undefined
 }
 
 export function asString(value: unknown, fallback = ''): string {
@@ -96,10 +112,26 @@ export function asAction(value: unknown): UiAction | undefined {
   return label !== '' && prompt !== '' ? { label, prompt } : undefined
 }
 
+/** Guard the optional live-binding field; an invalid bind is dropped, never fatal. */
+export function asBind(value: unknown): UiBind | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const record = value as Record<string, unknown>
+  const source = asTone(record.source, BIND_SOURCES, '' as const)
+  if (source === '') return undefined
+  return {
+    source,
+    ...(record.live === true ? { live: true } : {}),
+    ...typeof record.topic === 'string' && record.topic !== '' ? { topic: record.topic } : {},
+    ...typeof record.id === 'string' && record.id !== '' ? { id: record.id } : {},
+  }
+}
+
 /**
  * Parse the fence payload into loose entries. Bare objects wrap into a
  * one-element list; anything else (non-JSON, arrays of scalars) yields null
- * so the caller shows the raw source instead.
+ * so the caller shows the raw source instead. The module name is read from
+ * `module` first (modular-answer protocol), falling back to `component`
+ * (RichBlocks v1 protocol) — one fence, two vocabularies.
  */
 export function parseUiEntries(code: string): readonly UiEntry[] | null {
   let payload: unknown
@@ -113,11 +145,15 @@ export function parseUiEntries(code: string): readonly UiEntry[] | null {
   for (const item of list) {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) return null
     const record = item as Record<string, unknown>
-    if (typeof record.component !== 'string' || record.component === '') return null
+    const name = typeof record.module === 'string' && record.module !== ''
+      ? record.module
+      : record.component
+    if (typeof name !== 'string' || name === '') return null
     const props = typeof record.props === 'object' && record.props !== null && !Array.isArray(record.props)
       ? record.props as Record<string, unknown>
       : {}
-    entries.push({ component: record.component, props })
+    const bind = asBind(record.bind)
+    entries.push(bind === undefined ? { component: name, props } : { component: name, props, bind })
   }
   return entries
 }
