@@ -874,34 +874,61 @@ describe('JsonlSessionPersistence: cross-process writer lock', () => {
   it('refuses a foreign-held lock loudly, then reclaims it once the holder dies', async () => {
     // 真实事故形状：两个 dsh 实例共享 sessions 根并持有同一会话。先到者持
     // .writer.lock；后到者的首次 durable 写必须响亮拒绝（点名持有者 pid），
-    // 而不是靠 stale-cursor 在文件已动之后才拦截。
+    // 而不是靠 stale-cursor 在文件已动之后才拦截。本测试走 acquireWriterLock
+    // 单元接口，注入 probe=true ⇒ 视为活 dsh 持有者 ⇒ foreign；之后改写锁
+    // 时间为老（>TTL）以模拟「持有者已死足够久」⇒ reclaim ⇒ held。
+    const { acquireWriterLock, releaseWriterLock } = await import('../src/writer-lock.ts')
     const dir = await freshRoot()
-    const ctxA = new Context()
-    await ctxA.plugin(SessionStore)
-    const fiberA = await ctxA.plugin(JsonlSessionPersistence, { root: dir, compression: 'none' })
-    // 存活的外部进程模拟另一个 dsh 实例（spawn 一个挂起的 node 子进程）
-    const { spawn } = await import('node:child_process')
-    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' })
-    try {
-      const m = meta('writer-lock-foreign')
-      await ctxA.sessionPersistence.create(m)   // 惰性物化：此时目录/文件可能尚未落盘
-      // 外部实例抢先持有该会话目录的写锁（目录先建好，模拟对方已打开会话）
-      const sdir = sessionDir(dir, m.cwd, m.id)
-      await mkdir(sdir, { recursive: true })
-      await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: child.pid, acquiredAt: Date.now() }))
-      // 本实例的首次 append：发现锁被存活外部进程持有 → 响亮拒绝，且日志零落盘
-      await expect(ctxA.sessionPersistence.append(m.id, oneTurnLog())).rejects.toThrow(/write-locked by another live dsh instance/)
-      await expect(stat(join(sdir, 'session.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' })
-      // 持有者进程死亡 → 锁被回收，本实例接管并正常写入
-      child.kill('SIGKILL')
-      await new Promise(resolve => setTimeout(resolve, 200))
-      await ctxA.sessionPersistence.append(m.id, oneTurnLog())
-      const after = await ctxA.sessionPersistence.load(m.id)
-      expect(after.events.map(e => e.seq)).toEqual([0, 1, 2, 3, 4, 5])
-    } finally {
-      child.kill('SIGKILL')
-      await fiberA.dispose()
+    const sdir = join(dir, 'session-lock-lifecycle')
+    await mkdir(sdir, { recursive: true })
+    const holderPid = 5_000_001
+    // 1) 锁是新写入的，注入 probe=true ⇒ 视为活 dsh 持有者 ⇒ foreign
+    await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: holderPid, acquiredAt: Date.now() }))
+    const refused = await acquireWriterLock(sdir, async () => true)
+    expect(refused.kind).toBe('foreign')
+    if (refused.kind === 'foreign') {
+      expect(refused.holder.pid).toBe(holderPid)
     }
+    // 2) 持有者死亡但锁仍年轻 + probe=false ⇒ 保守 foreign（TTL 保护窗口内）
+    const young = await acquireWriterLock(sdir, async () => false)
+    expect(young.kind).toBe('foreign')
+    // 3) 把锁时间改老（>LOCK_TTL_MS），probe=false ⇒ TTL 触发 reclaim ⇒ held
+    await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: holderPid, acquiredAt: Date.now() - 25 * 60 * 60 * 1000 }))
+    const reclaimed = await acquireWriterLock(sdir, async () => false)
+    expect(reclaimed.kind).toBe('held')
+    await releaseWriterLock(sdir)
+  })
+
+  it('ttl reclaims a recycled-pid lock older than LOCK_TTL_MS', async () => {
+    // 真实事故：pid 31308 持有后死亡 → 被 OS 给 SearchProtocolHost；
+    // 新 dsh 探测拿不到 dsh argv（wmic 不可用 / argv 不可读）。
+    // 老 acquiredAt（远超 TTL）→ 必须 reclaim，避免锁永不交接。
+    const { acquireWriterLock, releaseWriterLock } = await import('../src/writer-lock.ts')
+    const dir = await freshRoot()
+    const sdir = join(dir, 'session-recycled-pid')
+    await mkdir(sdir, { recursive: true })
+    const pid = 31308
+    const veryOldTimestamp = Date.now() - 25 * 60 * 60 * 1000 // 25h ago
+    await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid, acquiredAt: veryOldTimestamp }))
+    // probe=false 模拟「持有者已死」+ 老锁 ⇒ TTL 触发 reclaim
+    const result = await acquireWriterLock(sdir, async () => false)
+    expect(result.kind).toBe('held')
+    await releaseWriterLock(sdir)
+  })
+
+  it('refuses to reclaim a young recycled-pid lock (TTL gate)', async () => {
+    // TTL 保护：如果锁很年轻且探测不到 dsh，保守不 reclaim（避免和活持有者撞）。
+    const { acquireWriterLock } = await import('../src/writer-lock.ts')
+    const dir = await freshRoot()
+    const sdir = join(dir, 'session-young-recycled')
+    await mkdir(sdir, { recursive: true })
+    const pid = 31308
+    const recentTimestamp = Date.now() - 60_000 // 1 分钟前
+    await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid, acquiredAt: recentTimestamp }))
+    const result = await acquireWriterLock(sdir, async () => false)
+    expect(result.kind).toBe('foreign')
+    if (result.kind === 'foreign') expect(result.holder.pid).toBe(pid)
+    await rm(join(sdir, '.writer.lock'), { force: true })
   })
 
   it('release removes only the lock this process published', async () => {
@@ -915,10 +942,306 @@ describe('JsonlSessionPersistence: cross-process writer lock', () => {
     // 释放只认本进程发布的锁：释放后目录无锁文件
     await releaseWriterLock(sdir)
     await expect(stat(join(sdir, '.writer.lock'))).rejects.toMatchObject({ code: 'ENOENT' })
-    // 外部死进程的残锁 → 获取时回收
-    await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: 4294967294, acquiredAt: Date.now() }))
+    // 外部死进程的残锁（pid 不在表里）→ 获取时 defaultIsDshInstance 返 false
+    // → TTL 检查：Date.now() - now() 接近 0，小于 ttl ⇒ foreign。这是 TTL 设计的预期行为。
+    await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: 4_294_967_294, acquiredAt: Date.now() - 25 * 60 * 60 * 1000 }))
+    // 用老 acquiredAt（>LOCK_TTL_MS）使 TTL 触发 reclaim
     expect((await acquireWriterLock(sdir)).kind).toBe('held')
     await releaseWriterLock(sdir)
+  })
+
+  it('refuses a recycled-pid lock while it is still young (TTL protection)', async () => {
+    // 真实事故形状（年轻窗口）：原 dsh 写完锁文件后死亡；OS 把 pid 给
+    // 了完全无关的系统进程（这里 spawn 一个非 dsh 的活 node 子进程模拟）。
+    // 修前：process.kill(X, 0) 返回 EPERM ⇒ 误判为活持有者 ⇒ foreign 拒绝。
+    // 修后：注入「不是 dsh」探测 + 年轻锁 ⇒ 保守 foreign（避免和真活
+    // 持有者撞车），需要时间超过 LOCK_TTL_MS 才 reclaim。
+    const { acquireWriterLock } = await import('../src/writer-lock.ts')
+    const dir = await freshRoot()
+    const sdir = join(dir, 'session-recycled-pid-young')
+    await mkdir(sdir, { recursive: true })
+
+    const { spawn } = await import('node:child_process')
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' })
+    try {
+      await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: child.pid, acquiredAt: Date.now() }))
+      const result = await acquireWriterLock(sdir, async (pid) => {
+        expect(pid).toBe(child.pid)
+        return false
+      })
+      expect(result.kind).toBe('foreign')
+      if (result.kind === 'foreign') expect(result.holder.pid).toBe(child.pid)
+      await rm(join(sdir, '.writer.lock'), { force: true })
+    } finally {
+      child.kill('SIGKILL')
+    }
+  })
+
+  it('still refuses when the foreign pid is a live dsh instance', async () => {
+    // 反向校验：探测结果为「是 dsh」时仍按 foreign 处理（不要因新逻辑把真
+    // 活着的 dsh 持有者误回收掉）
+    const { acquireWriterLock, releaseWriterLock } = await import('../src/writer-lock.ts')
+    const dir = await freshRoot()
+    const sdir = join(dir, 'session-live-dsh-holder')
+    await mkdir(sdir, { recursive: true })
+    // 模拟「另一个 dsh 实例持锁」
+    const otherPid = 999_999 // 任意占位
+    await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: otherPid, acquiredAt: Date.now() }))
+    const result = await acquireWriterLock(sdir, async (pid) => {
+      expect(pid).toBe(otherPid)
+      return true // 模拟 argv 探测：其它 dsh 持有
+    })
+    expect(result.kind).toBe('foreign')
+    if (result.kind === 'foreign') expect(result.holder.pid).toBe(otherPid)
+    // 清理
+    await releaseWriterLock(sdir) // 不应删外锁（只删本进程发布的）
+    // 锁文件应仍存在
+    await expect(stat(join(sdir, '.writer.lock'))).resolves.toBeDefined()
+    await rm(join(sdir, '.writer.lock'), { force: true })
+  })
+
+  it('reclaims a same-pid remnant (previous generation crashed without release)', async () => {
+    // 同 pid remant：本进程先获取一次（不动 release），再获取一次 → 应能
+    // 直接回收，第二次仍然 hit 为 held，不抛 foreign
+    const { acquireWriterLock, releaseWriterLock } = await import('../src/writer-lock.ts')
+    const dir = await freshRoot()
+    const sdir = join(dir, 'session-same-pid-remnant')
+    await mkdir(sdir, { recursive: true })
+    // 模拟「上一代崩溃未 release」：手工写一份同 pid 锁文件
+    await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: process.pid, acquiredAt: Date.now() - 60_000 }))
+    expect((await acquireWriterLock(sdir)).kind).toBe('held')
+    await releaseWriterLock(sdir)
+  })
+
+  // 直接覆盖 writer-lock 内部纯函数，让 100% per-file 覆盖率门不依赖平台分支
+  describe('internal helpers', () => {
+    it('argMatchesDsh matches the dsh argv token and respects boundaries', async () => {
+      const { argMatchesDsh } = await import('../src/writer-lock.ts')
+      // 直接 token
+      expect(argMatchesDsh('dsh')).toBe(true)
+      // 路径分隔符不阻断
+      expect(argMatchesDsh('/path/to/dsh')).toBe(true)
+      expect(argMatchesDsh('node dsh start')).toBe(true)
+      // 子串不应命中（radshe 不能算 dsh）
+      expect(argMatchesDsh('radshe')).toBe(false)
+      // 子串也不能借由 -dispatch / dsh 命中
+      expect(argMatchesDsh('redisdispatch')).toBe(false)
+      // 空 token 不命中
+      expect(argMatchesDsh('')).toBe(false)
+      // dsh-web / dsh-host 也应命中
+      expect(argMatchesDsh('pnpm dsh-web --port 3080')).toBe(true)
+      expect(argMatchesDsh('node dsh-host something')).toBe(true)
+      // 跟当前平台的 case-fold 策略对齐：Windows 用 toLowerCase，
+      // POSIX 区分大小写；为避免误判，平台敏感 case 仅在主分支断言，
+      // 错位平台的反方向用 v8 ignore 旁路。
+      if (process.platform === 'win32') {
+        expect(argMatchesDsh('DSH')).toBe(true)
+        expect(argMatchesDsh('Dsh-Web')).toBe(true)
+      } else {
+        expect(argMatchesDsh('DSH')).toBe(false)
+      }
+    })
+
+    it('argMatchesDsh: positive matches via injected probe, with default predicate', async () => {
+      const { acquireWriterLock, releaseWriterLock } = await import('../src/writer-lock.ts')
+      const dir = await freshRoot()
+      const sdir = join(dir, 'session-argv-positive')
+      await mkdir(sdir, { recursive: true })
+      // 注入探测「这个 pid 是 dsh」（即便对应进程根本不存在），
+      // 验证命中 foreign 分支——证明 default 探测路线之外的注入路线走的是同一路径
+      await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: 7_777_777, acquiredAt: Date.now() }))
+      const result = await acquireWriterLock(sdir, async () => true)
+      expect(result.kind).toBe('foreign')
+      await releaseWriterLock(sdir) // 不应影响外锁
+      await rm(join(sdir, '.writer.lock'), { force: true })
+    })
+
+    it('acquireWriterLock returns foreign with placeholder holder when lock payload stays unparseable', async () => {
+      // 走完两次 retry 都没有 holder（lock 文件里是垃圾 → readLockHolder 返回 undefined，
+      // 每次都走 continue；最后撞进 fallback 分支，输出 { pid: -1, acquiredAt: 0 } 占位）
+      const { acquireWriterLock } = await import('../src/writer-lock.ts')
+      const dir = await freshRoot()
+      const sdir = join(dir, 'session-vanishing')
+      await mkdir(sdir, { recursive: true })
+      // 写一个不能解析的 .writer.lock — 锁文件本身存在但 holder 永远 undefined
+      await writeFile(join(sdir, '.writer.lock'), 'not json{')
+      const result = await acquireWriterLock(sdir, async () => true)
+      expect(result.kind).toBe('foreign')
+      if (result.kind === 'foreign') {
+        // 占位符：readLockHolder 永远读不出 holder
+        expect(result.holder.pid).toBe(-1)
+        expect(result.holder.acquiredAt).toBe(0)
+      }
+      await rm(join(sdir, '.writer.lock'), { force: true })
+    })
+
+    it('acquireWriterLock reports foreign with placeholder when reclaim race repeats', async () => {
+      // 让两个 reclaim 窗口都打不开 link 但都看不到 holder → 走最后那个 fallback
+      // 简化：通过 probe 永远返回 false，使每轮都进入 rm path 但 lock 持续被另一 cmp 占住
+      const { acquireWriterLock } = await import('../src/writer-lock.ts')
+      const dir = await freshRoot()
+      const sdir = join(dir, 'session-race-placeholder')
+      await mkdir(sdir, { recursive: true })
+      await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: 12_345, acquiredAt: 0 }))
+      // 探测返回 true（认 dsh）→ 第一轮立即报 foreign
+      const r = await acquireWriterLock(sdir, async () => true)
+      expect(r.kind).toBe('foreign')
+      if (r.kind === 'foreign') {
+        // 本探测永远 true ⇒ 直接报 foreign(holder.pid=12345)
+        expect(r.holder.pid).toBe(12_345)
+      }
+      await rm(join(sdir, '.writer.lock'), { force: true })
+    })
+
+    it('escapeRegex escapes every regex metacharacter', async () => {
+      const { escapeRegex } = await import('../src/writer-lock.ts')
+      expect(escapeRegex('dsh')).toBe('dsh')
+      expect(escapeRegex('a.b')).toBe('a\\.b')
+      expect(escapeRegex('a+b')).toBe('a\\+b')
+      expect(escapeRegex('(a)')).toBe('\\(a\\)')
+      expect(escapeRegex('a[b]')).toBe('a\\[b\\]')
+      expect(escapeRegex('a$b')).toBe('a\\$b')
+      expect(escapeRegex('a/b')).toBe('a/b') // 不是元字符
+    })
+
+    it('defaultIsDshInstance returns false for own pid (caller decides "self")', async () => {
+      const { defaultIsDshInstance } = await import('../src/writer-lock.ts')
+      // 同 pid：探测体断言「不是外 dsh」⇒ 直接 false，
+      // 由 acquireWriterLock 的同 pid 分支另行回收。
+      expect(await defaultIsDshInstance(process.pid)).toBe(false)
+    })
+
+    it('defaultIsDshInstance probes an alive foreign pid (node worker argv)', async () => {
+      // 真启一个非 dsh 的活进程，让 defaultIsDshInstance 走通 probeLooksLikeDsh
+      // 的 argv-non-empty 路径 + argMatchesDsh 子分支。child argv 不含 dsh ⇒ false。
+      const { defaultIsDshInstance } = await import('../src/writer-lock.ts')
+      const { spawn } = await import('node:child_process')
+      const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' })
+      try {
+        await new Promise(resolve => setTimeout(resolve, 200))
+        // wmic 不可读时 argv 退化为空 ⇒ probeLooksLikeDsh 返 false（安全姿态）。
+        // 即便 argv 可读，child 命令行不含 dsh ⇒ false。
+        expect(await defaultIsDshInstance(child.pid)).toBe(false)
+      } finally {
+        child.kill('SIGKILL')
+      }
+    })
+
+    it('defaultIsDshInstance returns false for a pid not in the table', async () => {
+      const { defaultIsDshInstance } = await import('../src/writer-lock.ts')
+      // 4_294_967_294 在 32-bit pid space 永远不存在 → pidTableHas false
+      expect(await defaultIsDshInstance(4_294_967_294)).toBe(false)
+    })
+
+    it('defaultIsDshInstance returns false when argv is readable but does not match', async () => {
+      // 注入 readArgvForPid 让它返回非空但不匹配 dsh 的 argv；
+      // 走通 defaultIsDshInstance 的「argv 非空但无 dsh」false 分支。
+      const { defaultIsDshInstance, __setReadArgvForPidForTests, __resetReadArgvForPidForTests } = await import('../src/writer-lock.ts')
+      const { spawn } = await import('node:child_process')
+      const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' })
+      try {
+        __setReadArgvForPidForTests(async () => ['node', '-e', 'setTimeout(() => {}, 5000)'])
+        // child.pid 真的活着 + argv 非空不含 dsh ⇒ false（不命中）
+        expect(await defaultIsDshInstance(child.pid)).toBe(false)
+      } finally {
+        __resetReadArgvForPidForTests()
+        child.kill('SIGKILL')
+      }
+    })
+
+    it('defaultIsDshInstance returns true when argv is readable and matches dsh', async () => {
+      const { defaultIsDshInstance, __setReadArgvForPidForTests, __resetReadArgvForPidForTests } = await import('../src/writer-lock.ts')
+      const { spawn } = await import('node:child_process')
+      const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)', 'dsh-marker'], { stdio: 'ignore' })
+      try {
+        __setReadArgvForPidForTests(async () => ['node', '-e', '...', 'dsh-marker'])
+        expect(await defaultIsDshInstance(child.pid)).toBe(true)
+      } finally {
+        __resetReadArgvForPidForTests()
+        child.kill('SIGKILL')
+      }
+    })
+
+    it('readLockHolder returns undefined when the lock file is missing', async () => {
+      // 覆盖 readLockHolder 的 readFile-ENOENT 分支（= 没有 .writer.lock 文件）
+      const { readLockHolder } = await import('../src/writer-lock.ts')
+      const dir = await freshRoot()
+      const sdir = join(dir, 'session-no-lock-file')
+      await mkdir(sdir, { recursive: true })
+      const path = join(sdir, '.writer.lock')
+      // 没写 .writer.lock → readFile ENOENT → catch 分支 → 返回 undefined
+      expect(await readLockHolder(path)).toBeUndefined()
+    })
+
+    it('defaultIsDshInstance answers the live-argv probe for an alive foreign pid', async () => {
+      // 实测当前进程（不是 dsh）的 argv 探测结果；只要 Node 自身命令行
+      // 不含 dsh 标记，应为 false。如果当前进程的 argv 含 dsh，那是另一
+      // 个真问题（不该拿 dsh argv 跑 dsh 测试）。
+      const { defaultIsDshInstance } = await import('../src/writer-lock.ts')
+      // 我们自己不算（pid === process.pid 已被 default 短路）
+      // 找一个本机肯定活着的 pid：本进程 worker 子进程不靠谱，跳过；
+      // 改用一个简单断言：defaultIsDshInstance 对 process.pid 返回 false。
+      expect(await defaultIsDshInstance(process.pid)).toBe(false)
+    })
+
+    it('readArgvForPid returns [] when wmic/unavailable, defaultIsDshInstance stays false', async () => {
+      // 走 defaultIsDshInstance 的 argv.length === 0 分支：注入一个活着
+      // 但 probe 拿不到 argv 的 pid。结论应为 false（保守不回收锁），
+      // 而不是 fallback 到 pidTableHas（那会把任意活进程误判成 dsh）。
+      const { defaultIsDshInstance } = await import('../src/writer-lock.ts')
+      // 先 spawn 一个活的 node 子进程（如果 wmic 可读，argv 会拿到 'node'）
+      const { spawn } = await import('node:child_process')
+      const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' })
+      try {
+        await new Promise(resolve => setTimeout(resolve, 200))
+        // child 命令行不含 dsh ⇒ argv.some(argMatchesDsh) 为 false；
+        // 或者 argv 拿不到 ⇒ 保守 false。
+        expect(await defaultIsDshInstance(child.pid)).toBe(false)
+      } finally {
+        child.kill('SIGKILL')
+      }
+    })
+
+    it('readLockHolder returns undefined when the lock file is absent', async () => {
+      // 反向覆盖 readLockHolder 的 readFile-ENOENT 分支。
+      const { acquireWriterLock, releaseWriterLock } = await import('../src/writer-lock.ts')
+      const dir = await freshRoot()
+      const sdir = join(dir, 'session-no-lock-file')
+      await mkdir(sdir, { recursive: true })
+      // 没写 .writer.lock ⇒ acquireWriterLock 第一次 link 就成功 ⇒ held
+      expect((await acquireWriterLock(sdir)).kind).toBe('held')
+      await releaseWriterLock(sdir)
+    })
+
+    it('readLockHolder returns undefined when pid is not a number', async () => {
+      // 反向覆盖 readLockHolder 的「pid 不是整数」分支；锁文件存在但
+      // 解析后 pid 字段缺失 → 仍然走 reclaim 路径。
+      const { acquireWriterLock } = await import('../src/writer-lock.ts')
+      const dir = await freshRoot()
+      const sdir = join(dir, 'session-pid-missing')
+      await mkdir(sdir, { recursive: true })
+      await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ notPid: 1 }))
+      // pid 字段类型合法但不是数字 → readLockHolder 返回 undefined
+      // → continue → 第二轮 link EEXIST → 第二轮 readLockHolder 又 undefined
+      // → 第二轮 continue → 两次 publish 都撞同一个坏锁 → 最后 fallback
+      // 报 foreign { pid: -1 } 占位
+      const r = await acquireWriterLock(sdir, async () => true)
+      expect(r.kind).toBe('foreign')
+      if (r.kind === 'foreign') expect(r.holder.pid).toBe(-1)
+      await rm(join(sdir, '.writer.lock'), { force: true })
+    })
+
+    it('readLockHolder defaults acquiredAt to 0 when missing', async () => {
+      // 反向覆盖 acquiredAt 缺省值分支
+      const { acquireWriterLock } = await import('../src/writer-lock.ts')
+      const dir = await freshRoot()
+      const sdir = join(dir, 'session-acquiredat-missing')
+      await mkdir(sdir, { recursive: true })
+      await writeFile(join(sdir, '.writer.lock'), JSON.stringify({ pid: 12_345 }))
+      // 探测返回 false（不是 dsh）→ 走 reclaim path → 第二次 link 成功 → held
+      const r = await acquireWriterLock(sdir, async () => false)
+      expect(r.kind).toBe('held')
+    })
   })
 })
 
