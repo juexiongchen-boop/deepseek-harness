@@ -179,6 +179,18 @@ describe('modular-answer modules (M1-M7 协议)', () => {
     ]))} />)
     expect(container.textContent).toContain('bind 坏了也要渲染')
   })
+
+  it('tolerates case-drifted names (model writes "alert"/"Stat"/"KeyPoints" variants)', () => {
+    const { container } = render(<MarkdownText text={doc(JSON.stringify([
+      { component: 'alert', props: { title: '小写 alert 也要渲染' } },
+      { component: 'KEYPOINTS', props: { points: ['全大写也能中'] } },
+      { module: 'Stat', props: { items: [{ label: '大小写漂移', value: 7 }] } },
+    ]))} />)
+    expect(container.textContent).not.toContain('未注册的组件')
+    expect(container.textContent).toContain('小写 alert 也要渲染')
+    expect(container.textContent).toContain('全大写也能中')
+    expect(container.textContent).toContain('大小写漂移')
+  })
 })
 
 describe('UiErrorBoundary', () => {

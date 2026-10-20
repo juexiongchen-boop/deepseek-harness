@@ -83,6 +83,31 @@ const MODULE_META: ReadonlyMap<string, { readonly name: string; readonly icon: s
   ['html', { name: 'HTML', icon: 'M8 6l-6 6 6 6m8-12l6 6-6 6M14 4l-4 16' }],
 ])
 
+// Model-authored names drift in case ("alert", "Verdict", "KeyPoints" as
+// "keypoints"): the lookup normalizes through a lowercase alias table before
+// declaring a name unregistered (degradation rule — a case slip must never
+// break the card). v2 module names are already lowercase and pass through.
+const NAME_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['verdict', 'Verdict'],
+  ['alert', 'Alert'],
+  ['keypoints', 'KeyPoints'],
+  ['statrow', 'StatRow'],
+  ['timeline', 'Timeline'],
+  // v2 module names: case variants ("Stat", "Points", "Flow") resolve to the module.
+  ['text', 'text'],
+  ['points', 'points'],
+  ['stat', 'stat'],
+  ['flow', 'flow'],
+  ['code', 'code'],
+  ['html', 'html'],
+])
+
+/** Resolve the registered name for a model-authored component/module name. */
+export function normalizeModuleName(name: string): string {
+  if (ENTRY_RENDERERS.has(name)) return name
+  return NAME_ALIASES.get(name.toLowerCase()) ?? name
+}
+
 function ModuleCard({ name, icon, badge, children }: {
   name: string
   icon: string
@@ -112,8 +137,10 @@ function renderEntry(
   dispatch: UiActionDispatch | undefined,
   resolution: UiBindResolution | undefined,
 ): ReactNode {
-  const renderer = ENTRY_RENDERERS.get(entry.component)
+  const name = normalizeModuleName(entry.component)
+  const renderer = ENTRY_RENDERERS.get(name)
   const source = JSON.stringify(entry, null, 2)
+  const effective = name === entry.component ? entry : { ...entry, component: name }
   const body = renderer === undefined
     ? (
       <div className={css.entryFallback}>
@@ -121,8 +148,8 @@ function renderEntry(
         <pre className={css.fallbackCode}>{source}</pre>
       </div>
     )
-    : renderer(entry, dispatch)
-  const meta = MODULE_META.get(entry.component)
+    : renderer(effective, dispatch)
+  const meta = MODULE_META.get(name)
   const badge = resolution?.frozen === true ? 'frozen' as const
     : resolution?.live === true ? 'live' as const
       : undefined
