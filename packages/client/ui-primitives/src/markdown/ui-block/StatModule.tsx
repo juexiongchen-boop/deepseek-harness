@@ -145,10 +145,10 @@ function ChartPane({ view, pairs }: { view: 'bar' | 'pie'; pairs: readonly { lab
         const ink = token('--dsw-alias-label-primary', '#1c1917')
         try {
           chart = api.init(hostRef.current)
-          // 设计规范：柱体单色相透明度渐变——底部 100% 实、顶部 0% 透。
+          // 设计规范（用户拍板 2026-10-20）：柱体倒挂式渐变——底部 100% 透明、顶部 80% 不透明。
           const barColor = new api.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: toAlpha(accent, 0) },
-            { offset: 1, color: accent },
+            { offset: 0, color: toAlpha(accent, 0.8) },
+            { offset: 1, color: toAlpha(accent, 0) },
           ])
           chart.setOption(view === 'bar'
             ? {
