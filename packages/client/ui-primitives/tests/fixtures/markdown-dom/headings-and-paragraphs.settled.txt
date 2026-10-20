@@ -3,31 +3,37 @@
     #text "H1 with "
     <code>
       #text "code"
-  <h2>
-    #text "H2"
-  <h3>
-    #text "H3"
-  <h4>
-    #text "H4"
-  <h5>
-    #text "H5"
-  <h6>
-    #text "H6"
-  <p>
-    #text "Paragraph one with "
-    <strong>
-      #text "strong"
-    #text ", "
-    <em>
-      #text "emphasis"
-    #text ", "
-    <del>
-      #text "strike"
-    #text ", and "
-    <code>
-      #text "inline"
-    #text "."
-  <h1>
-    #text "Setext title"
+  <section class="_modCard_99e73c">
+    <div class="_modHead_99e73c">
+      <span class="_modIcon_99e73c">
+        <svg aria-hidden="true" class="_icon_99e73c" viewBox="0 0 24 24">
+          <path d="M4 6h16M4 12h16M4 18h10">
+      <span class="_modName_99e73c">
+        #text "H2"
+    <div class="_modBody_99e73c">
+      <h3>
+        #text "H3"
+      <h4>
+        #text "H4"
+      <h5>
+        #text "H5"
+      <h6>
+        #text "H6"
+      <p>
+        #text "Paragraph one with "
+        <strong>
+          #text "strong"
+        #text ", "
+        <em>
+          #text "emphasis"
+        #text ", "
+        <del>
+          #text "strike"
+        #text ", and "
+        <code>
+          #text "inline"
+        #text "."
+      <h1>
+        #text "Setext title"
   <h2>
     #text "Second setext"

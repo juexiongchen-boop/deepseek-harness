@@ -5,7 +5,7 @@ import { useProcessView } from './process-view-context.ts'
 
 /** Streaming, settled, and interrupted Assistant states share one keyed renderer instance. */
 export const AssistantNodeView = memo(function AssistantNodeView({
-  node, useTurnData, openFile, loadImage, loadVideo, fileMentions, sendPrompt, bindResolver, bindTick, t,
+  node, useTurnData, openFile, loadImage, loadVideo, fileMentions, sendPrompt, bindResolver, bindTick, autoBindEntries, t,
 }: ChatNodeViewProps<'assistant-step'>) {
   const data = node.data
   const turn = node.location.kind === 'turn' || node.location.kind === 'step'
@@ -44,6 +44,9 @@ export const AssistantNodeView = memo(function AssistantNodeView({
       onUiAction={sendPrompt}
       bindResolver={bindResolver}
       bindTick={bindTick}
+      // B 通道门控: 只有「轮次收尾的内容节点」(owner 匹配)拿到注入实例,
+      // 中途步骤与进行中的临时态不注入, 防止进度卡在每个步骤后重复出现。
+      autoBindEntries={owner !== undefined ? autoBindEntries : undefined}
       hideReasoning={hideReasoning}
       hideText={hideText}
       t={t}

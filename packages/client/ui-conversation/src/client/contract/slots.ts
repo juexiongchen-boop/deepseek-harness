@@ -10,7 +10,7 @@ import type {
   ObservableSnapshot, PendingInteraction, PendingWait, SessionId, ToolCallBlock,
   TurnLocation, WorkspaceId,
 } from '@deepseek-ai/dsh-client-runtime/client'
-import type { MarkdownFileMentions, UiBindResolver } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MarkdownFileMentions, UiBindResolver, UiEntry } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { MessageId } from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { ComposerBlock } from '../input/blocks.ts'
@@ -372,6 +372,8 @@ export interface ChatNodeOwnerProps {
   bindResolver?: UiBindResolver | undefined
   /** Bumped when any bound projection source changes; repaints live modules in settled messages. */
   bindTick?: number | undefined
+  /** B 通道 auto progress/flow entries for the active goal/jobs (渲染端二次加工; only forwarded to the turn-closing node). */
+  autoBindEntries?: readonly UiEntry[] | undefined
 }
 
 /** Full props of one registered keyed Chat business renderer. */

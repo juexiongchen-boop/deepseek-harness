@@ -73,7 +73,7 @@ const ENTRY_RENDERERS: ReadonlyMap<string, EntryRenderer> = new Map<string, Entr
 ])
 
 /** Module-card chrome metadata for the v2 modules (type icon + display name). */
-const MODULE_META: ReadonlyMap<string, { readonly name: string; readonly icon: string }> = new Map([
+export const MODULE_META: ReadonlyMap<string, { readonly name: string; readonly icon: string }> = new Map([
   ['text', { name: '文本', icon: 'M4 6h16M4 12h16M4 18h10' }],
   ['points', { name: '要点', icon: 'M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11' }],
   ['stat', { name: '统计', icon: 'M3 3v18h18M8 17V9m5 8V5m5 12v-6' }],
@@ -108,10 +108,11 @@ export function normalizeModuleName(name: string): string {
   return NAME_ALIASES.get(name.toLowerCase()) ?? name
 }
 
-function ModuleCard({ name, icon, badge, children }: {
+/** Module-card chrome (shared by declared entries and the modularize extraction path). */
+export function ModuleCard({ name, icon, badge, children }: {
   name: string
   icon: string
-  badge: 'live' | 'frozen' | undefined
+  badge?: 'live' | 'frozen' | undefined
   children: ReactNode
 }): ReactNode {
   return (

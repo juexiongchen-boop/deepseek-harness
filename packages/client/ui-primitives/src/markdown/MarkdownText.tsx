@@ -15,12 +15,14 @@ import { memo, useMemo, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { IncrementalMarkdownParser } from './incremental.ts'
 import { parseGfm, parseGfmWithMath } from './parse.ts'
+import { renderModularParts } from './ModularAnswer.tsx'
+import { modularize } from './modularize.ts'
 import {
   collectReferenceTargets, createReferenceTargets, renderBlocks, renderFootnoteSection,
   wrapBlockChildren,
 } from './render.tsx'
 import type { MarkdownCodeLabels, MarkdownFileMentions, MarkdownRenderContext, ReferenceTargets } from './render.tsx'
-import type { UiBindResolver } from './ui-block/protocol.ts'
+import type { UiBindResolver, UiEntry } from './ui-block/protocol.ts'
 import 'katex/dist/katex.min.css'
 import css from './MarkdownText.module.css'
 
@@ -33,6 +35,7 @@ function renderSettled(
   fileMentions: MarkdownFileMentions | undefined,
   onUiAction: ((prompt: string) => void) | undefined,
   bindResolver: UiBindResolver | undefined,
+  autoBindEntries: readonly UiEntry[] | undefined,
 ): ReactNode[] {
   const root = parseGfmWithMath(text)
   const targets = createReferenceTargets()
@@ -46,6 +49,15 @@ function renderSettled(
     targets,
     footnoteOrder: [],
     footnoteCounts: new Map(),
+  }
+  // 渲染端二次加工（需求 R1-R8 + B 通道）: 确定性 regroup——标题即卡 /
+  // 无分组提卡 / 短回答放行(null)。加工只在 settle 的完整树上执行;
+  // renderModularParts 急切执行 renderBlocks(脚注状态在此落地), 之后再算脚注区。
+  const plan = modularize(root.children, autoBindEntries ?? [])
+  if (plan !== null) {
+    const modular = renderModularParts(plan, context)
+    const section = renderFootnoteSection(context)
+    return section === null ? modular : [...modular, '\n', section]
   }
   const blocks = wrapBlockChildren(
     renderBlocks(root.children.map((node, index) => ({ node, key: index })), context),
@@ -174,14 +186,21 @@ export const MarkdownText = memo(function MarkdownText(props: {
    * itself reads snapshots by ref, so its identity stays stable).
    */
   bindTick?: number | undefined
+  /**
+   * B 通道 (渲染端二次加工 §4.5): host-supplied live progress/flow instances
+   * for the active goal/jobs, appended to the modularized card stack on
+   * settle (deduped against declared binds inside the text). Only the
+   * turn-closing block receives these (host-side gating).
+   */
+  autoBindEntries?: readonly UiEntry[] | undefined
 }) {
-  const { text, streaming = false, codeLabels, fileMentions, onUiAction, bindResolver, bindTick } = props
+  const { text, streaming = false, codeLabels, fileMentions, onUiAction, bindResolver, bindTick, autoBindEntries } = props
   const streamRef = useRef<StreamingRenderer | null>(null)
   const streamLabelsRef = useRef<MarkdownCodeLabels | undefined>(codeLabels)
   const children = useMemo(() => {
     if (!streaming) {
       streamRef.current = null
-      return renderSettled(text, codeLabels, fileMentions, onUiAction, bindResolver)
+      return renderSettled(text, codeLabels, fileMentions, onUiAction, bindResolver, autoBindEntries)
     }
     if (streamRef.current === null || streamLabelsRef.current !== codeLabels) {
       streamRef.current = new StreamingRenderer(codeLabels)
@@ -190,6 +209,6 @@ export const MarkdownText = memo(function MarkdownText(props: {
     return streamRef.current.render(text)
     // bindTick is intentionally a dep, not an input: bumping it re-runs the
     // settled render with the resolver's fresh ref snapshots (live modules).
-  }, [text, streaming, codeLabels, fileMentions, onUiAction, bindResolver, bindTick])
+  }, [text, streaming, codeLabels, fileMentions, onUiAction, bindResolver, bindTick, autoBindEntries])
   return <div className={css.markdown}>{children}</div>
 })

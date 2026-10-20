@@ -13,7 +13,7 @@ import { memo, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import type { AssistantBlock } from '@deepseek-ai/dsh-client-runtime/client'
 import { JsonBlock, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { MarkdownFileMentions, UiBindResolver } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MarkdownFileMentions, UiBindResolver, UiEntry } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ImageGallery, type ImageLoader, VideoGallery, type VideoLoader } from '@deepseek-ai/dsh-client-ui-attachment'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { messageImageLabels, messageVideoLabels } from '../image-labels.ts'
@@ -37,6 +37,8 @@ export interface AssistantMarkdownProps {
   bindResolver?: UiBindResolver | undefined
   /** Bumped when any bound projection source changes; re-executes the settled render so live modules repaint. */
   bindTick?: number | undefined
+  /** B 通道 auto progress/flow entries; forwarded to the LAST text block only (one progress card per closing answer). */
+  autoBindEntries?: readonly UiEntry[] | undefined
   /** RichBlocks process area: a collapsed managed turn hides its reasoning rows. */
   hideReasoning?: boolean | undefined
   /**
@@ -52,7 +54,7 @@ export interface AssistantMarkdownProps {
 
 /** Reasoning block as the Think variant summary row (figma 39:28304). */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
-  blocks, streaming, interrupted, loadImage, loadVideo, mentions, onUiAction, bindResolver, bindTick,
+  blocks, streaming, interrupted, loadImage, loadVideo, mentions, onUiAction, bindResolver, bindTick, autoBindEntries,
   hideReasoning = false, hideText = false, t,
 }: AssistantMarkdownProps) {
   const imageLoader = loadImage ?? (() => Promise.reject(new Error(t('image.serviceUnavailable'))))
@@ -61,6 +63,12 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
   // per render would rebuild MarkdownText's component table every chunk.
   const codeLabels = useMemo(() => ({ copyLabel: t('copy'), copiedLabel: t('copied') }), [t])
   const last = blocks.length - 1
+  // B 通道: 注入实例只给最后一个可见文本块(收尾答案的末尾一张进度卡)。
+  let lastTextIndex = -1
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]
+    if (block?.kind === 'text' && block.text.trim() !== '') lastTextIndex = i
+  }
   // Tool-call heads render as tool rows in the chat view's grouping pass, and a
   // whitespace-only text block paints nothing either: a node whose remaining
   // blocks are only those would paint an empty shell between tool groups — an
@@ -98,6 +106,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
             onUiAction={onUiAction}
             bindResolver={bindResolver}
             bindTick={bindTick}
+            autoBindEntries={i === lastTextIndex ? autoBindEntries : undefined}
           />,
         )
         break

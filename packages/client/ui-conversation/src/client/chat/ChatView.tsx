@@ -15,6 +15,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ConversationTimelineSnapshot } from '@deepseek-ai/dsh-client-runtime/client'
 import { IconChevronDownOutline14 } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { UiEntry } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { PendingSteeringBubble } from './MessageItem.tsx'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
@@ -190,6 +191,20 @@ export function ChatView({
     () => createBindResolver(String(sessionId), bindSnapshotsRef),
     [sessionId],
   )
+  // B 通道（渲染端二次加工 §4.5，拍板无条件注入）：活跃 goal/jobs 的实时
+  // 进度实例。仅注入到「轮次收尾的内容节点」（AssistantNodeView 门控），
+  // modularize 内部与 ui 围栏声明的同 source bind 去重。
+  const autoBindEntries = useMemo(() => {
+    const entries: UiEntry[] = []
+    const goal = (goalProjection as { goal?: { objective?: unknown } | null } | null | undefined)?.goal
+    if (goal != null && typeof goal.objective === 'string' && goal.objective !== '') {
+      entries.push({ component: 'progress', props: { label: goal.objective }, bind: { source: 'goal', live: true, topic: 'auto:goal' } })
+    }
+    if ((jobsForSession ?? []).length > 0) {
+      entries.push({ component: 'flow', props: {}, bind: { source: 'jobs', live: true, topic: 'auto:jobs' } })
+    }
+    return entries
+  }, [goalProjection, jobsForSession])
   // Live-module repaint tick: bump when any bound source's projection value
   // changes (identity-stable whole payloads), so settled messages holding
   // bound modules re-execute their render with the fresh ref snapshots.
@@ -497,6 +512,7 @@ export function ChatView({
                   sendPrompt={sendPrompt}
                   bindResolver={bindResolver}
                   bindTick={bindTick}
+                  autoBindEntries={autoBindEntries}
                   renderSlot={renderSlot}
                   t={t}
                 />

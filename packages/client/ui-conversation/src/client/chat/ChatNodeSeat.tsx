@@ -18,7 +18,7 @@ type RoutedChatNodeOwner = {
 /** Subscribe and dispatch one stable Context key without observing sibling Nodes. */
 export const ChatNodeSeat = memo(function ChatNodeSeat({
   nodeKey, selectedCallId, cwd, openFile, inspectCall, forkAt,
-  loadImage, loadVideo, fileMentions, sendPrompt, bindResolver, bindTick, useSession, renderSlot, t,
+  loadImage, loadVideo, fileMentions, sendPrompt, bindResolver, bindTick, autoBindEntries, useSession, renderSlot, t,
 }: ChatNodeSeatProps) {
   const node = useSession(snapshot => snapshot.chat.nodes.get(nodeKey))
   const routedNode = node as ChatNode | undefined
@@ -36,7 +36,11 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       sendPrompt,
       bindResolver,
       bindTick,
-    }, [node, selectedCallId, cwd, openFile, inspectCall, forkAt, loadImage, loadVideo, fileMentions, sendPrompt, bindResolver, bindTick])
+      autoBindEntries,
+    }, [
+    node, selectedCallId, cwd, openFile, inspectCall, forkAt,
+    loadImage, loadVideo, fileMentions, sendPrompt, bindResolver, bindTick, autoBindEntries,
+  ])
   if (routedNode === undefined || owner === null) return null
   // Runtime dispatch owns the correlation: every Node's discriminant is the
   // keyed-slot entry passed alongside that same Node. TypeScript does not
