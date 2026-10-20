@@ -29,8 +29,8 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.toggleOn {
-  color: #fff;
+.toggle .toggleChip.toggleOn {
+  color: #fff !important;
   background: linear-gradient(
     135deg,
     color-mix(in srgb, var(--dsw-alias-state-business-primary) 30%, transparent),
@@ -38,8 +38,8 @@
   );
 }
 
-.toggleOn:hover {
-  color: #fff;
+.toggle .toggleChip.toggleOn:hover {
+  color: #fff !important;
 }
 
 .table {
