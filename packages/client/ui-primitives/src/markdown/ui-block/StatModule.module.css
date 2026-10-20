@@ -1,0 +1,118 @@
+/* StatModule (M3): multi-view data module. dsw tokens throughout. */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.toggle {
+  display: inline-flex;
+  align-self: flex-end;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.toggleChip {
+  border: 0;
+  background: transparent;
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.toggleChip:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+.toggleOn {
+  color: #fff;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent),
+    var(--dsw-alias-state-business-primary)
+  );
+}
+
+.toggleOn:hover {
+  color: #fff;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.table th {
+  text-align: left;
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 600;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 55%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+
+.chartHost {
+  width: 100%;
+  height: 200px;
+}
+
+.chartFallback {
+  padding: 12px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.gantt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.ganttRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+}
+
+.ganttLabel {
+  width: 96px;
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ganttTrack {
+  position: relative;
+  flex: 1;
+  height: 7px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  overflow: hidden;
+}
+
+.ganttBar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent),
+    var(--dsw-alias-state-business-primary)
+  );
+}

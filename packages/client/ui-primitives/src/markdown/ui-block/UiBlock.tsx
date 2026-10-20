@@ -24,6 +24,7 @@ import {
   alertProps, flowProps, keyPointsProps, progressProps, statRowProps, timelineProps, verdictProps,
 } from './components.tsx'
 import type { UiActionDispatch } from './components.tsx'
+import { StatModule, statModuleProps } from './StatModule.tsx'
 import { UiErrorBoundary } from './UiErrorBoundary.tsx'
 
 export interface UiBlockProps {
@@ -59,7 +60,7 @@ const ENTRY_RENDERERS: ReadonlyMap<string, EntryRenderer> = new Map<string, Entr
     />
   )],
   ['points', entry => <KeyPoints {...keyPointsProps(entry.props)} />],
-  ['stat', entry => <StatRow {...statRowProps(entry.props)} />],
+  ['stat', entry => <StatModule {...statModuleProps(entry.props)} />],
   ['progress', entry => <Progress {...progressProps(entry.props)} />],
   ['flow', entry => <FlowView {...flowProps(entry.props)} />],
   ['code', entry => (
