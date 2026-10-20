@@ -31,7 +31,8 @@ describe('ui fence block', () => {
     expect(text).toContain('白名单是安全底线')
     expect(text).toContain('改动文件')
     expect(text).toContain('38')
-    expect(text).toContain('100')
+    // 100% progress now reads 已完成 (bare 100 不再出现).
+    expect(text).toContain('已完成')
     expect(text).toContain('55')
     expect(text).toContain('渲染器开口')
     expect(text).toContain('3 个会话未跟进')
@@ -190,6 +191,15 @@ describe('modular-answer modules (M1-M7 协议)', () => {
     expect(container.textContent).toContain('小写 alert 也要渲染')
     expect(container.textContent).toContain('全大写也能中')
     expect(container.textContent).toContain('大小写漂移')
+  })
+
+  it('shows 已完成 instead of a bare 100 when progress is complete', () => {
+    const { container } = render(<MarkdownText text={doc(JSON.stringify([
+      { module: 'progress', props: { items: [{ label: '入库', value: 100 }, { label: '清洗', value: 45 }] } },
+    ]))} />)
+    expect(container.textContent).toContain('已完成')
+    expect(container.textContent).toContain('45')
+    expect(container.textContent).not.toMatch(/>\s*100\s*</)
   })
 })
 

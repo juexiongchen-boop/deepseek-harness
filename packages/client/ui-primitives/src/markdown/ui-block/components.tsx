@@ -120,7 +120,8 @@ export function Progress({ items }: ProgressProps): ReactNode {
             <span className={css.progressTrack}>
               <span className={css.progressFill} style={{ width: `${pct}%` }} />
             </span>
-            <span className={css.progressPct}>{Math.round(pct)}</span>
+            {/* 100% 完成的任务读「已完成」，不留一个裸的 100（用户拍板 2026-10-20）。 */}
+            <span className={css.progressPct}>{pct >= 100 ? '已完成' : Math.round(pct)}</span>
           </div>
         )
       })}
