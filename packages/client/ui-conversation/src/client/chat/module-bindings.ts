@@ -76,17 +76,20 @@ function todoDone(item: TodoShape): boolean {
 
 const frozenRegistry = new Map<string, Readonly<Record<string, unknown>>>()
 
-function freezeKey(sessionId: string, bind: UiBind): string {
-  return `${sessionId}:${bind.source}:${bind.topic ?? bind.id ?? ''}`
+// Key granularity: session + source + topic/id + MODULE — two modules bound
+// to the same task freeze their own shapes independently (进度条的 props
+// 不能喂给统计行).
+function freezeKey(sessionId: string, entry: UiEntry, bind: UiBind): string {
+  return `${sessionId}:${bind.source}:${bind.topic ?? bind.id ?? ''}:${entry.component}`
 }
 
-function readFrozen(sessionId: string, bind: UiBind): UiBindResolution | undefined {
-  const props = frozenRegistry.get(freezeKey(sessionId, bind))
+function readFrozen(sessionId: string, entry: UiEntry, bind: UiBind): UiBindResolution | undefined {
+  const props = frozenRegistry.get(freezeKey(sessionId, entry, bind))
   return props === undefined ? undefined : { props, frozen: true }
 }
 
-function writeFrozen(sessionId: string, bind: UiBind, props: Record<string, unknown>): UiBindResolution {
-  frozenRegistry.set(freezeKey(sessionId, bind), props)
+function writeFrozen(sessionId: string, entry: UiEntry, bind: UiBind, props: Record<string, unknown>): UiBindResolution {
+  frozenRegistry.set(freezeKey(sessionId, entry, bind), props)
   return { props, frozen: true }
 }
 
@@ -96,7 +99,8 @@ function resolveGoal(entry: UiEntry, snapshots: BindSnapshots): UiBindResolution
   const goal = goalOf(snapshots.goal)
   if (goal === null) return undefined
   const cap = goal.maxGoalRounds
-  const ended = goal.phase === 'completed' || goal.phase === 'blocked'
+  // Goal lifecycle phases on the wire: active / paused / complete / blocked.
+  const ended = goal.phase === 'complete' || goal.phase === 'completed' || goal.phase === 'blocked'
   if (entry.component === 'progress') {
     const value = cap > 0 ? pctOf(goal.roundsStarted, cap) : 0
     const label = typeof entry.props.label === 'string' && entry.props.label !== '' ? entry.props.label : '目标进度'
@@ -217,7 +221,7 @@ export function createBindResolver(sessionId: string, snapshotsRef: { readonly c
   return (entry) => {
     const bind = entry.bind
     if (bind === undefined) return undefined
-    const frozen = readFrozen(sessionId, bind)
+    const frozen = readFrozen(sessionId, entry, bind)
     if (frozen !== undefined) return frozen
     const snapshots = snapshotsRef.current
     const resolution = bind.source === 'goal' ? resolveGoal(entry, snapshots)
@@ -226,7 +230,7 @@ export function createBindResolver(sessionId: string, snapshotsRef: { readonly c
           : bind.source === 'jobs' ? resolveJobs(entry, snapshots)
             : resolveTurn(entry, snapshots)
     if (resolution === undefined) return undefined
-    if (resolution.frozen === true) return writeFrozen(sessionId, bind, resolution.props)
+    if (resolution.frozen === true) return writeFrozen(sessionId, entry, bind, resolution.props)
     return resolution
   }
 }

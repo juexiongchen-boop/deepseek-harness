@@ -30,7 +30,7 @@ function resolverFor(snap: BindSnapshots, sessionId = 's-test'): (entry: UiEntry
 }
 
 const GOAL = { goal: { objective: '收集游戏数据', phase: 'active', roundsStarted: 2, maxGoalRounds: 8 } }
-const GOAL_DONE = { goal: { objective: '收集游戏数据', phase: 'completed', roundsStarted: 8, maxGoalRounds: 8 } }
+const GOAL_DONE = { goal: { objective: '收集游戏数据', phase: 'complete', roundsStarted: 8, maxGoalRounds: 8 } }
 
 function job(id: string, status: JobView['status'], label = id): JobView {
   return { id: id as JobView['id'], kind: 'pwsh', label, status, startedAt: 1 }
@@ -59,6 +59,17 @@ describe('goal bindings', () => {
     const replay = resolverFor(snapshots({}), 's-freeze-goal')
     const again = replay(entry('progress', { source: 'goal', live: true, topic: 'freeze-topic' }))
     expect(again).toEqual({ props: { items: [{ label: '目标进度', value: 100 }] }, frozen: true })
+  })
+
+  it('two modules bound to the same task freeze independently (per-module keys)', () => {
+    const resolve = resolverFor(snapshots({ goal: GOAL_DONE }), 's-two-modules')
+    const progressOut = resolve(entry('progress', { source: 'goal', live: true, topic: 'shared' }))
+    const statOut = resolve(entry('stat', { source: 'goal', live: true, topic: 'shared' }))
+    expect(progressOut?.frozen).toBe(true)
+    expect(statOut?.frozen).toBe(true)
+    // Each keeps its own shape — the progress props must not leak into the stat card.
+    expect(progressOut?.props).toEqual({ items: [{ label: '目标进度', value: 100 }] })
+    expect(statOut?.props).toEqual({ items: [{ label: '已完成轮次', value: 8 }, { label: '轮次上限', value: 8 }] })
   })
 
   it('no goal means no resolution (static render)', () => {
