@@ -370,6 +370,8 @@ export interface ChatNodeOwnerProps {
   sendPrompt?: ((text: string) => void) | undefined
   /** ```ui live-binding resolver (modular answer P1; absent = static modules, badges hidden). */
   bindResolver?: UiBindResolver | undefined
+  /** Bumped when any bound projection source changes; repaints live modules in settled messages. */
+  bindTick?: number | undefined
 }
 
 /** Full props of one registered keyed Chat business renderer. */

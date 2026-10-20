@@ -158,7 +158,7 @@ class StreamingRenderer {
  * relative links, and unsafe protocols are disabled, while absolute HTTP(S)
  * images render directly.
  */
-export const MarkdownText = memo(function MarkdownText({ text, streaming = false, codeLabels, fileMentions, onUiAction, bindResolver }: {
+export const MarkdownText = memo(function MarkdownText(props: {
   text: string
   streaming?: boolean
   codeLabels?: MarkdownCodeLabels | undefined
@@ -167,7 +167,15 @@ export const MarkdownText = memo(function MarkdownText({ text, streaming = false
   onUiAction?: ((prompt: string) => void) | undefined
   /** ```ui live-binding resolver (modular answer P1; settled renders only — streaming fences show the LoadingBlock). */
   bindResolver?: UiBindResolver | undefined
+  /**
+   * ```ui live-binding refresh tick: the host bumps this value when any bound
+   * source (goal/todo/usage/jobs projections) changes, re-executing the
+   * settled render so live modules repaint with fresh data (the resolver
+   * itself reads snapshots by ref, so its identity stays stable).
+   */
+  bindTick?: number | undefined
 }) {
+  const { text, streaming = false, codeLabels, fileMentions, onUiAction, bindResolver, bindTick } = props
   const streamRef = useRef<StreamingRenderer | null>(null)
   const streamLabelsRef = useRef<MarkdownCodeLabels | undefined>(codeLabels)
   const children = useMemo(() => {
@@ -180,6 +188,8 @@ export const MarkdownText = memo(function MarkdownText({ text, streaming = false
       streamLabelsRef.current = codeLabels
     }
     return streamRef.current.render(text)
-  }, [text, streaming, codeLabels, fileMentions, onUiAction, bindResolver])
+    // bindTick is intentionally a dep, not an input: bumping it re-runs the
+    // settled render with the resolver's fresh ref snapshots (live modules).
+  }, [text, streaming, codeLabels, fileMentions, onUiAction, bindResolver, bindTick])
   return <div className={css.markdown}>{children}</div>
 })

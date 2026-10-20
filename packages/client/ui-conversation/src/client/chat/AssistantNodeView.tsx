@@ -5,7 +5,7 @@ import { useProcessView } from './process-view-context.ts'
 
 /** Streaming, settled, and interrupted Assistant states share one keyed renderer instance. */
 export const AssistantNodeView = memo(function AssistantNodeView({
-  node, useTurnData, openFile, loadImage, loadVideo, fileMentions, sendPrompt, bindResolver, t,
+  node, useTurnData, openFile, loadImage, loadVideo, fileMentions, sendPrompt, bindResolver, bindTick, t,
 }: ChatNodeViewProps<'assistant-step'>) {
   const data = node.data
   const turn = node.location.kind === 'turn' || node.location.kind === 'step'
@@ -43,6 +43,7 @@ export const AssistantNodeView = memo(function AssistantNodeView({
       mentions={mentions}
       onUiAction={sendPrompt}
       bindResolver={bindResolver}
+      bindTick={bindTick}
       hideReasoning={hideReasoning}
       hideText={hideText}
       t={t}

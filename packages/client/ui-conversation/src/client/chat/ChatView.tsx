@@ -190,6 +190,16 @@ export function ChatView({
     () => createBindResolver(String(sessionId), bindSnapshotsRef),
     [sessionId],
   )
+  // Live-module repaint tick: bump when any bound source's projection value
+  // changes (identity-stable whole payloads), so settled messages holding
+  // bound modules re-execute their render with the fresh ref snapshots.
+  // The timeline is excluded on purpose — it changes per event; turn-bound
+  // flow modules settle on the turn-close re-render instead.
+  const bindTickRef = useRef(0)
+  const bindTick = useMemo(
+    () => ++bindTickRef.current,
+    [goalProjection, todosProjection, tokenUsageProjection, contextPressureProjection, jobsForSession],
+  )
 
   const pendingSteering = useMemo(
     () => inbox.filter(item => item.placement === 'steering'),
@@ -486,6 +496,7 @@ export function ChatView({
                   fileMentions={fileMentions}
                   sendPrompt={sendPrompt}
                   bindResolver={bindResolver}
+                  bindTick={bindTick}
                   renderSlot={renderSlot}
                   t={t}
                 />

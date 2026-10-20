@@ -157,6 +157,22 @@ describe('modular-answer modules (M1-M7 协议)', () => {
     expect(container.textContent).toContain('实时同步中')
   })
 
+  it('re-executes the settled render when bindTick bumps (live repaint)', () => {
+    const payload = doc(JSON.stringify([
+      { module: 'stat', props: {}, bind: { source: 'usage', live: true } },
+    ]))
+    const data = { current: [{ label: 'v', value: 1 }] }
+    const resolver = () => ({ props: { items: data.current }, live: true })
+    const { container, rerender } = render(
+      <MarkdownText text={payload} bindResolver={resolver} bindTick={1} />,
+    )
+    expect(container.textContent).toContain('1')
+    data.current = [{ label: 'v', value: 2 }]
+    rerender(<MarkdownText text={payload} bindResolver={resolver} bindTick={2} />)
+    expect(container.textContent).toContain('2')
+    expect(container.textContent).not.toContain('1')
+  })
+
   it('drops an invalid bind silently and still renders the entry', () => {
     const { container } = render(<MarkdownText text={doc(JSON.stringify([
       { module: 'points', props: { points: ['bind 坏了也要渲染'] }, bind: { source: 'not-a-source' } },

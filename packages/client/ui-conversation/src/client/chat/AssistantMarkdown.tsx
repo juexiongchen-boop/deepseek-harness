@@ -35,6 +35,8 @@ export interface AssistantMarkdownProps {
   onUiAction?: ((prompt: string) => void) | undefined
   /** ```ui live-binding resolver (modular answer P1), built at ChatView level from session projections. */
   bindResolver?: UiBindResolver | undefined
+  /** Bumped when any bound projection source changes; re-executes the settled render so live modules repaint. */
+  bindTick?: number | undefined
   /** RichBlocks process area: a collapsed managed turn hides its reasoning rows. */
   hideReasoning?: boolean | undefined
   /**
@@ -50,7 +52,8 @@ export interface AssistantMarkdownProps {
 
 /** Reasoning block as the Think variant summary row (figma 39:28304). */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
-  blocks, streaming, interrupted, loadImage, loadVideo, mentions, onUiAction, bindResolver, hideReasoning = false, hideText = false, t,
+  blocks, streaming, interrupted, loadImage, loadVideo, mentions, onUiAction, bindResolver, bindTick,
+  hideReasoning = false, hideText = false, t,
 }: AssistantMarkdownProps) {
   const imageLoader = loadImage ?? (() => Promise.reject(new Error(t('image.serviceUnavailable'))))
   const videoLoader = loadVideo ?? (() => Promise.reject(new Error(t('video.serviceUnavailable'))))
@@ -94,6 +97,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
             fileMentions={mentions}
             onUiAction={onUiAction}
             bindResolver={bindResolver}
+            bindTick={bindTick}
           />,
         )
         break
