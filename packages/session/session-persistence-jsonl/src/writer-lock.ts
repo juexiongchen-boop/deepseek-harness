@@ -9,24 +9,31 @@
  * Publication mirrors materializePosix: tmp-write + sync + link()+unlink(), so
  * readers never observe a partial lock payload.
  *
- * Liveness policy (post-2026-10 fix): a holder pid is considered live iff
- *   (a) the pid resolves in the kernel's process table, AND
- *   (b) the platform's argv probe reports the pid's argv as containing a dsh
- *       marker.
- * When (a) holds but (b) does not (typically: wmic absent on Windows 11+,
- * /proc denied on POSIX, or — the original failure — the OS re-used the
- * holder's pid for an unrelated process), the lock is reclaimed when its
- * age exceeds LOCK_TTL_MS. Inside the window we refuse to reclaim so a slow
- * argv probe never causes a flapping steal. Same-pid residue is treated as
- * "self" and reclaimed on the spot.
+ * Liveness policy (post-2026-10 fix, dead-pid fast path added 2026-10-20):
+ * the holder probe answers one of three states —
+ *   'dead'    — the pid does not resolve in the kernel's process table. The
+ *               holder process is DEFINITIVELY gone (a recycled pid would
+ *               still resolve), so the lock is reclaimed immediately,
+ *               regardless of age. This is the common crash/kill shape.
+ *   'dsh'     — the pid resolves AND the platform's argv probe reports a dsh
+ *               marker: a live foreign instance owns the log; writes refuse.
+ *   'unknown' — the pid resolves but argv is unreadable or carries no dsh
+ *               marker (wmic absent on Windows 11+, /proc denied on POSIX, or
+ *               the OS re-used the holder's pid for an unrelated process).
+ *               The lock is reclaimed only once its age exceeds LOCK_TTL_MS;
+ *               inside the window we refuse so a slow argv probe never causes
+ *               a flapping steal.
+ * Same-pid residue is treated as "self" and reclaimed on the spot.
  *
- * Why TTL: the original bug was that process.kill(pid, 0) returns true on
- * Windows for any pid still in the table — including recycled ones — so the
- * lock was never reclaimed when the dsh instance died. Adding argv matching
- * alone would fix the bug on hosts where argv is readable (POSIX /proc is
- * always readable; on Windows it depends on wmic, which is deprecated and
- * absent on Windows 11). The TTL gate is a belt-and-braces guarantee that a
- * recycled pid cannot hold the lock forever, even when argv is unreadable.
+ * Why the split: the original bug was that process.kill(pid, 0) returns true
+ * on Windows for any pid still in the table — including recycled ones — so
+ * the lock was never reclaimed when the dsh instance died. The first fix
+ * added argv matching plus the TTL gate, but applied the TTL gate to the
+ * pid-absent case too: a killed instance's YOUNG lock still blocked writers
+ * for up to one hour even though the empty process-table slot is conclusive
+ * proof of death. The 'dead' fast path removes that window; the TTL gate
+ * remains only for the genuinely ambiguous 'unknown' case, where a recycled
+ * pid cannot hold the lock forever even when argv is unreadable.
  *
  * @module dsh-session-persistence-jsonl/writer-lock
  */
@@ -60,29 +67,40 @@ const LOCK_TTL_MS = 60 * 60 * 1000 // 1h — short enough to free dead locks wit
 const DSH_ARGV_MARKERS = ['dsh', 'dsh-web', 'dsh-host'] as const
 
 /**
- * Injectable liveness probe. Tests override this to inject deterministic
- * answers; the default probes argv via wmic on Windows and /proc on POSIX.
+ * Three-state answer about a lock holder's liveness:
+ *   'dead'    — pid absent from the kernel table: conclusively not running.
+ *   'dsh'     — pid alive and its argv carries a dsh marker.
+ *   'unknown' — pid alive but argv unreadable or not recognizably dsh; the
+ *               holder may be a live dsh we failed to identify, so only the
+ *               TTL gate may reclaim its lock.
  */
-export type IsDshInstance = (pid: number) => Promise<boolean>
+export type HolderLiveness = 'dead' | 'dsh' | 'unknown'
 
 /**
- * Default probe: returns true iff the pid resolves in the kernel table AND
- * the platform-specific argv probe says it is a dsh process. Falls back to
- * `false` when argv is unreadable, because mis-classifying a recycled pid
- * as a live dsh is the very failure we are fixing.
+ * Injectable liveness probe. Tests override this to inject deterministic
+ * answers; the default probes the kernel process table plus argv via wmic on
+ * Windows and /proc on POSIX.
  */
-export const defaultIsDshInstance: IsDshInstance = async (pid: number) => {
-  if (pid === process.pid) return false
-  if (!pidTableHas(pid)) return false
+export type ProbeHolderLiveness = (pid: number) => Promise<HolderLiveness>
+
+/**
+ * Default probe. 'dead' is returned only when the pid is absent from the
+ * kernel table — the one conclusive death signal. A live pid whose argv is
+ * unreadable or carries no dsh marker maps to 'unknown', never to 'dead',
+ * because mis-classifying a recycled pid as dead would steal a live lock.
+ */
+export const defaultProbeHolderLiveness: ProbeHolderLiveness = async (pid: number) => {
+  if (pid === process.pid) return 'unknown'
+  if (!pidTableHas(pid)) return 'dead'
   const argv = await readArgv(pid)
-  if (argv.length === 0) return false
-  return argv.some(argMatchesDsh)
+  if (argv.length === 0) return 'unknown'
+  return argv.some(argMatchesDsh) ? 'dsh' : 'unknown'
 }
 
 /**
  * Indirection so tests can swap the argv probe without re-implementing
- * defaultIsDshInstance's full branching. Production code never touches this;
- * only the unit tests for defaultIsDshInstance's argv path do.
+ * defaultProbeHolderLiveness's full branching. Production code never touches
+ * this; only the unit tests for the default probe's argv path do.
  */
 let readArgvForPidOverride: ((pid: number) => Promise<string[]>) | undefined
 async function readArgv(pid: number): Promise<string[]> {
@@ -180,12 +198,14 @@ export async function readLockHolder(path: string): Promise<WriterLockInfo | und
 
 /**
  * Try to become the writer of one session directory. A live foreign dsh
- * instance wins; a dead holder, a recycled-pid (non-dsh) holder older than
- * LOCK_TTL_MS, or a same-pid remnant is removed before we retry.
+ * instance wins; a dead holder (pid absent from the kernel table) is reclaimed
+ * immediately regardless of lock age; an alive-but-unidentifiable holder
+ * (recycled pid, unreadable argv) is reclaimed only past LOCK_TTL_MS; a
+ * same-pid remnant is removed before we retry.
  */
 export async function acquireWriterLock(
   dir: string,
-  isDshInstance: IsDshInstance = defaultIsDshInstance,
+  probeLiveness: ProbeHolderLiveness = defaultProbeHolderLiveness,
   now: () => number = Date.now,
 ): Promise<WriterLockOutcome> {
   const path = join(dir, LOCK_FILENAME)
@@ -215,13 +235,18 @@ export async function acquireWriterLock(
         await rm(path, { force: true })
         continue
       }
-      if (await isDshInstance(holder.pid)) {
+      const liveness = await probeLiveness(holder.pid)
+      if (liveness === 'dsh') {
         return { kind: 'foreign', holder }
       }
-      // Holder is dead OR alive-but-not-dsh. The TTL gate (1h) ensures a stuck
-      // "alive-but-not-dsh" state (wmic absent on Windows 11, permissions
-      // denied, /proc closed) cannot hold the lock forever.
-      if (now() - holder.acquiredAt >= LOCK_TTL_MS) {
+      // 'dead': the pid is absent from the kernel table — conclusive proof the
+      // holder is gone (a recycled pid would still resolve). Reclaim on the
+      // spot; making a crashed instance's fresh lock wait out the TTL was the
+      // residual failure this fast path removes.
+      // 'unknown': alive but we cannot prove dsh (wmic absent on Windows 11,
+      // permissions denied, /proc closed, pid recycled). The TTL gate (1h)
+      // ensures this ambiguous state cannot hold the lock forever.
+      if (liveness === 'dead' || now() - holder.acquiredAt >= LOCK_TTL_MS) {
         await rm(path, { force: true })
         continue
       }
@@ -256,8 +281,8 @@ export async function releaseWriterLock(dir: string): Promise<void> {
  * a fresh lock. 'skipped' covers two cases where we deliberately do nothing:
  *   (a) the lock payload is missing or unparseable (transient write-in-progress)
  *   (b) the holder is a live, recognizably-dsh process (another instance owns it).
- * 'foreign' means reclaim was not possible yet (lock < TTL and not dsh);
- * the caller may retry later once the TTL gate opens.
+ * 'foreign' means reclaim was not possible yet (lock < TTL and holder alive
+ * but not identifiably dsh); the caller may retry later once the TTL gate opens.
  */
 export type ReclaimOutcome =
   | { kind: 'reclaimed'; dir: string }
@@ -266,22 +291,24 @@ export type ReclaimOutcome =
 
 /**
  * Walk the configured sessions root and try to reclaim each `.writer.lock`
- * whose holder process is either missing from the kernel table or recognized
- * as a non-dsh process beyond LOCK_TTL_MS. Locks held by a live dsh process are
- * left in place — this function only opens the path for a dead holder.
+ * whose holder process is either missing from the kernel table (dead-pid fast
+ * path, any age) or recognized as a non-dsh process beyond LOCK_TTL_MS. Locks
+ * held by a live dsh process are left in place — this function only opens the
+ * path for a dead holder.
  *
  * Implementation note: this delegates to {@link acquireWriterLock} rather than
  * rm'ing dead payloads directly, so the takeover path (atomic rename, fsync,
- * same-pid branch, TTL branch) is exercised identically in production. That
- * keeps the recovery surface area a single function. A foreign-result from
- * acquireWriterLock here is returned as 'foreign' so callers can distinguish
- * "another dsh owns it" from "this process owns it now".
+ * same-pid branch, dead-pid fast path, TTL branch) is exercised identically in
+ * production. That keeps the recovery surface area a single function. A
+ * foreign-result from acquireWriterLock here is returned as 'foreign' so
+ * callers can distinguish "another dsh owns it" from "this process owns it
+ * now".
  *
  * Callers should invoke this once at boot of any process that plans to write
  * to this root. It does not block early writes: the awaited scan is sequential
  * but per-call I/O is bounded (one stat + at most one wmic probe per lock
- * older than the TTL gate). A 10000-session root takes well under a second on
- * local SSDs.
+ * whose pid is still in the table). A 10000-session root takes well under a
+ * second on local SSDs.
  */
 export async function reclaimDeadWriterLocksAcrossRoot(root: string): Promise<ReclaimOutcome[]> {
   const out: ReclaimOutcome[] = []

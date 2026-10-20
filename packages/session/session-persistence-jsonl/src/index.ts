@@ -181,10 +181,11 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     // died, crashed, or had its pid recycled on Windows is unlink'd and
     // re-issued by this process. Fire-and-forget so a deep root (millions of
     // sessions, slow wmic) cannot stall plugin ready; first durable write
-    // still races on demand via acquireWriterLock and will either succeed
-    // here or fall back to its own takeover path. Without this sweep a
-    // holder that died between restarts but whose lock age < LOCK_TTL_MS
-    // would block writes for up to one hour on next boot.
+    // still races on demand via acquireWriterLock, whose dead-pid fast path
+    // reclaims a crashed holder's lock immediately (any age) and whose TTL
+    // gate covers the alive-but-unidentifiable-holder case. The sweep exists
+    // so that even sessions this instance never touches get their dead locks
+    // garbage-collected promptly instead of lingering until the TTL opens.
     void reclaimDeadWriterLocksAcrossRoot(this.root).catch(() => {})
     this.coordinator = new PersistenceCoordinator<JsonlTornMarker>(this.ctx, this, {
       preparedSessionCacheSize,
