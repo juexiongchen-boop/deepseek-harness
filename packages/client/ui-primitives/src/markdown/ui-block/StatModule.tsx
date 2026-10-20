@@ -87,8 +87,28 @@ function token(name: string, fallback: string): string {
   return value === '' ? fallback : value
 }
 
+/** Alpha-ify a concrete color (hex or rgb/rgba()) for single-hue gradients. */
+function toAlpha(color: string, alpha: number): string {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim())
+  if (hex !== null) {
+    const raw = hex[1] ?? ''
+    const full = raw.length === 3 ? raw.split('').map(c => c + c).join('') : raw
+    const num = Number.parseInt(full, 16)
+    return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`
+  }
+  const rgb = /rgba?\(([^)]+)\)/.exec(color)
+  if (rgb !== null) {
+    const parts = (rgb[1] ?? '').split(',').map(part => part.trim())
+    return `rgba(${parts[0]}, ${parts[1]}, ${parts[2]}, ${alpha})`
+  }
+  return color
+}
+
+type EchartsGradientStop = { offset: number; color: string }
+
 type EchartsApi = {
   init: (el: HTMLElement) => { setOption: (option: unknown) => void; resize: () => void; dispose: () => void }
+  graphic: { LinearGradient: new (x: number, y: number, x2: number, y2: number, stops: readonly EchartsGradientStop[]) => unknown }
 }
 
 /** One-time dynamic echarts load (literal specifiers so the bundler splits the chunk); failures degrade to the table view. */
@@ -102,13 +122,14 @@ async function loadEcharts(): Promise<EchartsApi> {
   const echarts = core as unknown as {
     use: (mods: unknown[]) => void
     init: EchartsApi['init']
+    graphic: EchartsApi['graphic']
   }
   echarts.use([
     charts.BarChart, charts.PieChart,
     components.GridComponent, components.TooltipComponent, components.LegendComponent,
     renderers.CanvasRenderer,
   ])
-  return { init: el => echarts.init(el) }
+  return { init: el => echarts.init(el), graphic: echarts.graphic }
 }
 
 function ChartPane({ view, pairs }: { view: 'bar' | 'pie'; pairs: readonly { label: string; value: number }[] }): ReactNode {
@@ -124,13 +145,18 @@ function ChartPane({ view, pairs }: { view: 'bar' | 'pie'; pairs: readonly { lab
         const ink = token('--dsw-alias-label-primary', '#1c1917')
         try {
           chart = api.init(hostRef.current)
+          // 设计规范：柱体单色相透明度渐变——底部 100% 实、顶部 0% 透。
+          const barColor = new api.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: toAlpha(accent, 0) },
+            { offset: 1, color: accent },
+          ])
           chart.setOption(view === 'bar'
             ? {
               grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
               tooltip: {},
               xAxis: { type: 'category', data: pairs.map(p => p.label), axisLabel: { color: ink } },
               yAxis: { type: 'value', axisLabel: { color: ink }, splitLine: { lineStyle: { opacity: 0.2 } } },
-              series: [{ type: 'bar', data: pairs.map(p => p.value), itemStyle: { color: accent, borderRadius: [6, 6, 0, 0] } }],
+              series: [{ type: 'bar', data: pairs.map(p => p.value), itemStyle: { color: barColor, borderRadius: [6, 6, 0, 0] } }],
             }
             : {
               tooltip: {},

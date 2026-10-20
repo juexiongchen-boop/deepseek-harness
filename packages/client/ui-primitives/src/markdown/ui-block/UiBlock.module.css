@@ -5,7 +5,7 @@
 .root {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
   margin: 16px 0;
   font: var(--dsw-font-markdown-base);
   color: var(--dsw-alias-label-primary);
@@ -306,7 +306,7 @@
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--dsw-alias-state-warn-primary), var(--dsw-alias-state-business-primary));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 0%, transparent), var(--dsw-alias-state-business-primary));
 }
 
 .progressPct {
@@ -432,7 +432,7 @@
   justify-content: center;
   flex: none;
   color: var(--dsw-alias-state-business-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent), color-mix(in srgb, var(--dsw-alias-state-business-primary) 3%, transparent));
 }
 
 .modName {
@@ -448,14 +448,14 @@
   gap: 6px;
   font-size: 10px;
   font-weight: 600;
-  color: var(--dsw-alias-state-success-primary);
+  color: #06b6d4;
 }
 
 .modPulse {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--dsw-alias-state-success-primary);
+  background: #06b6d4;
   animation: dsh-mod-live-pulse 1.2s ease infinite;
 }
 
@@ -472,7 +472,7 @@
 }
 
 .modBody {
-  padding: 6px 6px;
+  padding: 14px 16px;
 }
 
 .modBody > * {
@@ -524,20 +524,20 @@
 }
 
 .flowDone {
-  color: var(--dsw-alias-state-business-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 35%, transparent);
-}
-
-.flowCurrent {
   color: #fff;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent), var(--dsw-alias-state-business-primary));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 30%, transparent), var(--dsw-alias-state-business-primary));
   border-color: var(--dsw-alias-state-business-primary);
 }
 
+.flowCurrent {
+  color: #0e7490;
+  background: linear-gradient(135deg, #e0f5fa, rgba(224, 245, 250, 0.2));
+  border-color: #06b6d4;
+}
+
 .flowCurrent .flowTime {
-  color: #fff;
-  opacity: 0.85;
+  color: #0e7490;
+  opacity: 0.8;
 }
 
 .flowArrow {

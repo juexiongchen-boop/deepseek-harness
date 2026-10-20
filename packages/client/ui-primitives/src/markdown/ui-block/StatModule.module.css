@@ -33,7 +33,7 @@
   color: #fff;
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent),
+    color-mix(in srgb, var(--dsw-alias-state-business-primary) 30%, transparent),
     var(--dsw-alias-state-business-primary)
   );
 }
@@ -112,7 +112,7 @@
   border-radius: 99px;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent),
+    color-mix(in srgb, var(--dsw-alias-state-business-primary) 30%, transparent),
     var(--dsw-alias-state-business-primary)
   );
 }

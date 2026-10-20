@@ -109,10 +109,13 @@ function resolveGoal(entry: UiEntry, snapshots: BindSnapshots): UiBindResolution
   if (entry.component === 'stat') {
     return {
       props: {
-        items: [
-          { label: '已完成轮次', value: goal.roundsStarted },
-          { label: '轮次上限', value: cap > 0 ? cap : '不限' },
-        ],
+        data: {
+          columns: ['指标', '数值'],
+          rows: [
+            ['已完成轮次', goal.roundsStarted],
+            ['轮次上限', cap > 0 ? cap : '不限'],
+          ],
+        },
       },
       live: !ended || undefined,
       frozen: ended || undefined,
@@ -132,7 +135,7 @@ function resolveTodos(entry: UiEntry, snapshots: BindSnapshots): UiBindResolutio
   }
   if (entry.component === 'stat') {
     return {
-      props: { items: [{ label: '已完成', value: done }, { label: '待办', value: list.length - done }] },
+      props: { data: { columns: ['指标', '数值'], rows: [['已完成', done], ['待办', list.length - done]] } },
       live: !ended || undefined,
       frozen: ended || undefined,
     }
@@ -145,14 +148,17 @@ function resolveUsage(entry: UiEntry, snapshots: BindSnapshots): UiBindResolutio
   const usage = asRecord(snapshots.tokenUsage)
   const pressure = asRecord(snapshots.contextPressure)
   if (usage === undefined && pressure === undefined) return undefined
-  const items: Record<string, unknown>[] = [
-    { label: '输出 Token', value: numOf(usage, 'outputTokens') },
-    { label: '缓存读取', value: numOf(usage, 'cacheReadTokens') },
+  const rows: (string | number)[][] = [
+    ['输出 Token', numOf(usage, 'outputTokens')],
+    ['缓存读取', numOf(usage, 'cacheReadTokens')],
   ]
   const projected = numOf(pressure, 'projectedTokens')
-  if (projected > 0) items.push({ label: '上下文', value: projected })
-  // Usage is a meter, not a task: always live, never freezes (工程文档 §4).
-  return { props: { items }, live: true }
+  if (projected > 0) rows.push(['上下文', projected])
+  // 协议 data 形态（R5：bind 数据覆盖静态 props.data）；usage 是计量表不是任务，永远 live（工程文档 §4）。
+  return {
+    props: { data: { columns: ['指标', '数值'], rows } },
+    live: true,
+  }
 }
 
 const JOB_STATE_LABELS: Readonly<Record<JobView['status'], string>> = {
@@ -170,7 +176,7 @@ function resolveJobs(entry: UiEntry, snapshots: BindSnapshots): UiBindResolution
   const ended = live === 0
   if (entry.component === 'stat') {
     return {
-      props: { items: [{ label: '运行中', value: live }, { label: '已结束', value: jobs.length - live }] },
+      props: { data: { columns: ['指标', '数值'], rows: [['运行中', live], ['已结束', jobs.length - live]] } },
       live: !ended || undefined,
       frozen: ended || undefined,
     }

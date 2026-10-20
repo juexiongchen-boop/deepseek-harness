@@ -47,7 +47,7 @@ describe('goal bindings', () => {
 
   it('stat module shows rounds and cap', () => {
     const out = resolverFor(snapshots({ goal: GOAL }))(entry('stat', { source: 'goal' }))
-    expect(out?.props).toEqual({ items: [{ label: '已完成轮次', value: 2 }, { label: '轮次上限', value: 8 }] })
+    expect(out?.props).toEqual({ data: { columns: ['指标', '数值'], rows: [['已完成轮次', 2], ['轮次上限', 8]] } })
   })
 
   it('a completed goal freezes the module (结束定格) and later reads hit the registry', () => {
@@ -69,7 +69,7 @@ describe('goal bindings', () => {
     expect(statOut?.frozen).toBe(true)
     // Each keeps its own shape — the progress props must not leak into the stat card.
     expect(progressOut?.props).toEqual({ items: [{ label: '目标进度', value: 100 }] })
-    expect(statOut?.props).toEqual({ items: [{ label: '已完成轮次', value: 8 }, { label: '轮次上限', value: 8 }] })
+    expect(statOut?.props).toEqual({ data: { columns: ['指标', '数值'], rows: [['已完成轮次', 8], ['轮次上限', 8]] } })
   })
 
   it('no goal means no resolution (static render)', () => {
@@ -93,7 +93,7 @@ describe('todo bindings', () => {
 
   it('stat module splits done and open', () => {
     const out = resolverFor(snapshots({ todos: TODOS }))(entry('stat', { source: 'todo' }))
-    expect(out?.props).toEqual({ items: [{ label: '已完成', value: 2 }, { label: '待办', value: 2 }] })
+    expect(out?.props).toEqual({ data: { columns: ['指标', '数值'], rows: [['已完成', 2], ['待办', 2]] } })
   })
 })
 
@@ -104,11 +104,10 @@ describe('usage bindings', () => {
       contextPressure: { projectedTokens: 51200, contextWindow: 200000 },
     }))(entry('stat', { source: 'usage' }))
     expect(out?.props).toEqual({
-      items: [
-        { label: '输出 Token', value: 1200 },
-        { label: '缓存读取', value: 34000 },
-        { label: '上下文', value: 51200 },
-      ],
+      data: {
+        columns: ['指标', '数值'],
+        rows: [['输出 Token', 1200], ['缓存读取', 34000], ['上下文', 51200]],
+      },
     })
     expect(out?.live).toBe(true)
     expect(out?.frozen).toBeUndefined()
@@ -120,7 +119,7 @@ describe('jobs bindings', () => {
     const out = resolverFor(snapshots({ jobs: [job('pwsh-1', 'running'), job('pwsh-2', 'completed'), job('pwsh-3', 'failed')] }))(
       entry('stat', { source: 'jobs' }),
     )
-    expect(out?.props).toEqual({ items: [{ label: '运行中', value: 1 }, { label: '已结束', value: 2 }] })
+    expect(out?.props).toEqual({ data: { columns: ['指标', '数值'], rows: [['运行中', 1], ['已结束', 2]] } })
     expect(out?.live).toBe(true)
   })
 
