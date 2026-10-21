@@ -191,20 +191,22 @@ export function ChatView({
     () => createBindResolver(String(sessionId), bindSnapshotsRef),
     [sessionId],
   )
-  // B 通道（渲染端二次加工 §4.5，拍板无条件注入）：活跃 goal/jobs 的实时
-  // 进度实例。仅注入到「轮次收尾的内容节点」（AssistantNodeView 门控），
-  // modularize 内部与 ui 围栏声明的同 source bind 去重。
+  // B 通道（渲染端二次加工 §4.5）：实时进度的两个载体——goal 整体完成度
+  // (progress) + 任务步骤拆解同步 (todo→flow，用户拍板 2026-10-21：流程=
+  // 步骤拆解当前步，不是后台任务列表；jobs 不再注入)。仅注入到「轮次
+  // 收尾的内容节点」（AssistantNodeView 门控），modularize 内部去重。
   const autoBindEntries = useMemo(() => {
     const entries: UiEntry[] = []
     const goal = (goalProjection as { goal?: { objective?: unknown } | null } | null | undefined)?.goal
     if (goal != null && typeof goal.objective === 'string' && goal.objective !== '') {
       entries.push({ component: 'progress', props: { label: goal.objective }, bind: { source: 'goal', live: true, topic: 'auto:goal' } })
     }
-    if ((jobsForSession ?? []).length > 0) {
-      entries.push({ component: 'flow', props: {}, bind: { source: 'jobs', live: true, topic: 'auto:jobs' } })
+    const todos = todosProjection
+    if (Array.isArray(todos) && todos.length > 0) {
+      entries.push({ component: 'flow', props: {}, bind: { source: 'todo', live: true, topic: 'auto:todo' } })
     }
     return entries
-  }, [goalProjection, jobsForSession])
+  }, [goalProjection, todosProjection])
   // Live-module repaint tick: bump when any bound source's projection value
   // changes (identity-stable whole payloads), so settled messages holding
   // bound modules re-execute their render with the fresh ref snapshots.

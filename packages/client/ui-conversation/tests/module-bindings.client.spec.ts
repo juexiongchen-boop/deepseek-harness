@@ -95,6 +95,30 @@ describe('todo bindings', () => {
     const out = resolverFor(snapshots({ todos: TODOS }))(entry('stat', { source: 'todo' }))
     expect(out?.props).toEqual({ data: { columns: ['指标', '数值'], rows: [['已完成', 2], ['待办', 2]] } })
   })
+
+  it('flow module renders todos as step nodes (completed→done, in_progress→current, pending→todo)', () => {
+    const steps = [
+      { content: '拉取数据', status: 'completed' },
+      { content: '清洗入库', status: 'in_progress' },
+      { content: '生成报告', status: 'pending' },
+    ]
+    const out = resolverFor(snapshots({ todos: steps }))(entry('flow', { source: 'todo' }))
+    expect(out?.props).toEqual({
+      items: [
+        { title: '拉取数据', state: 'done' },
+        { title: '清洗入库', state: 'current' },
+        { title: '生成报告', state: 'todo' },
+      ],
+    })
+    expect(out?.live).toBe(true)
+  })
+
+  it('all-completed todos freeze the flow module', () => {
+    const resolve = resolverFor(snapshots({ todos: [{ content: 'a', status: 'completed' }] }), 's-todo-flow-freeze')
+    const out = resolve(entry('flow', { source: 'todo', live: true, topic: 'todo-flow-f' }))
+    expect(out?.frozen).toBe(true)
+    expect(out?.live).toBeUndefined()
+  })
 })
 
 describe('usage bindings', () => {
@@ -123,16 +147,11 @@ describe('jobs bindings', () => {
     expect(out?.live).toBe(true)
   })
 
-  it('flow module renders each job as a state node', () => {
+  it('flow module is NOT bound to jobs (用户拍板 2026-10-21: 后台任务不是步骤流程, 载体是 todo)', () => {
     const out = resolverFor(snapshots({ jobs: [job('pwsh-1', 'completed', '列目录'), job('pwsh-2', 'running', '拉数据')] }))(
       entry('flow', { source: 'jobs' }),
     )
-    expect(out?.props).toEqual({
-      items: [
-        { time: '已完成', title: '列目录', state: 'done' },
-        { time: '运行中', title: '拉数据', state: 'current' },
-      ],
-    })
+    expect(out).toBeUndefined()
   })
 
   it('all-settled jobs freeze the module', () => {

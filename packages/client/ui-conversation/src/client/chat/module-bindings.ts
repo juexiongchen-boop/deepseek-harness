@@ -140,6 +140,20 @@ function resolveTodos(entry: UiEntry, snapshots: BindSnapshots): UiBindResolutio
       frozen: ended || undefined,
     }
   }
+  // flow = 任务步骤拆解同步（用户拍板 2026-10-21）：步骤即待办项，
+  // completed→done / in_progress→current / pending→todo——当前步一眼可见。
+  if (entry.component === 'flow') {
+    return {
+      props: {
+        items: list.map(todo => ({
+          title: typeof todo.content === 'string' && todo.content !== '' ? todo.content : '未命名步骤',
+          state: todoDone(todo) ? 'done' : todo.status === 'in_progress' ? 'current' : 'todo',
+        })),
+      },
+      live: !ended || undefined,
+      frozen: ended || undefined,
+    }
+  }
   return undefined
 }
 
@@ -161,35 +175,16 @@ function resolveUsage(entry: UiEntry, snapshots: BindSnapshots): UiBindResolutio
   }
 }
 
-const JOB_STATE_LABELS: Readonly<Record<JobView['status'], string>> = {
-  running: '运行中',
-  stopping: '停止中',
-  completed: '已完成',
-  killed: '已终止',
-  failed: '已失败',
-}
-
 function resolveJobs(entry: UiEntry, snapshots: BindSnapshots): UiBindResolution | undefined {
   const jobs = snapshots.jobs ?? []
   if (jobs.length === 0) return undefined
   const live = jobs.filter(jobLive).length
   const ended = live === 0
+  // jobs 只做状态统计（用户拍板 2026-10-21）：后台任务不是「步骤流程」，
+  // flow 模块的正确载体是 todo 步骤拆解，jobs→flow 映射已移除。
   if (entry.component === 'stat') {
     return {
       props: { data: { columns: ['指标', '数值'], rows: [['运行中', live], ['已结束', jobs.length - live]] } },
-      live: !ended || undefined,
-      frozen: ended || undefined,
-    }
-  }
-  if (entry.component === 'flow') {
-    return {
-      props: {
-        items: jobs.map(job => ({
-          time: JOB_STATE_LABELS[job.status],
-          title: job.label,
-          state: jobLive(job) ? 'current' : 'done',
-        })),
-      },
       live: !ended || undefined,
       frozen: ended || undefined,
     }
