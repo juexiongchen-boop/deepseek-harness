@@ -2751,6 +2751,37 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         agent.cancel({ kind: 'user' }, { keepInbox: true })
         return Promise.resolve(ok(request, { accepted: true as const }))
       },
+
+      resume(request) {
+        const { sessionId } = request.payload
+        const agent = ctx.agents.get(sessionId)
+        if (agent === undefined) {
+          return Promise.resolve(err(request, {
+            code: 'session-not-found',
+            message: `session "${sessionId}" not found (not attached)`,
+            details: { sessionId },
+          }))
+        }
+        if (hasSubagentOwner(agent.session, agent)) {
+          return Promise.resolve(err(request, subagentOwnershipError(sessionId)))
+        }
+        // Capability check: only a driving agent can reopen a turn.
+        if (agent.resumeTurn === undefined) {
+          return Promise.resolve(err(request, {
+            code: 'resume-unsupported',
+            message: `session "${sessionId}" agent cannot resume turns`,
+            details: { sessionId },
+          }))
+        }
+        if (!agent.resumeTurn()) {
+          return Promise.resolve(err(request, {
+            code: 'turn-not-resumable',
+            message: `session "${sessionId}" has no resumable turn (busy, already running, or the latest turn completed)`,
+            details: { sessionId },
+          }))
+        }
+        return Promise.resolve(ok(request, { resumed: true as const }))
+      },
     },
 
     subagents: {

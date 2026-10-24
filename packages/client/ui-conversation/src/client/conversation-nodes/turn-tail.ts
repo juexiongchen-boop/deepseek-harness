@@ -27,6 +27,8 @@ declare module '@deepseek-ai/dsh-client-runtime/client' {
 interface TurnTailState {
   readonly turn: number
   readonly end?: ConversationMatch
+  /** Latest `turn/resume` time: the breakpoint that restarted this turn's steps. */
+  readonly resumedAt?: number
 }
 
 interface StepEvidence {
@@ -143,6 +145,7 @@ function tailData(context: ConversationNodeContext<TurnTailState>): TurnTailChat
     time: end.event.time,
     closing,
     branchUnavailable: closing === null || latestTranscriptSeq !== closing.finalNode.seq,
+    ...context.state?.resumedAt === undefined ? {} : { resumedAt: context.state.resumedAt },
     ...metrics?.ttftMs === undefined ? {} : { ttftMs: metrics.ttftMs },
     ...metrics?.tokensPerSecond === undefined ? {} : { tokensPerSecond: metrics.tokensPerSecond },
   }
@@ -155,6 +158,9 @@ export const turnTailDefinition: ConversationNodeDefinition<TurnTailState> = {
   match: (event) => {
     if (event.type === 'turn/start') return { id: String(event.data.turn), role: 'start' }
     if (event.type === 'turn/end') return { id: String(event.data.turn), role: 'update' }
+    // A breakpoint continuation reopens the SAME turn: its time bounds the
+    // measured segment (elapsed time excludes the interruption gap).
+    if (event.type === 'turn/resume') return { id: String(event.data.turn), role: 'update' }
     if (event.type === 'tool/call' || event.type === 'tool/result') {
       return { id: String(event.data.turn), role: 'update' }
     }
@@ -166,9 +172,11 @@ export const turnTailDefinition: ConversationNodeDefinition<TurnTailState> = {
     if (match.event.type !== 'turn/start') throw new Error('turn-tail start requires turn/start')
     return { turn: match.event.data.turn }
   },
-  update: (context, match) => match.event.type === 'turn/end'
-    ? { ...context.state, end: match }
-    : context.state,
+  update: (context, match) => {
+    if (match.event.type === 'turn/end') return { ...context.state, end: match }
+    if (match.event.type === 'turn/resume') return { ...context.state, resumedAt: match.event.time }
+    return context.state
+  },
   publication: match => match.event.type === 'turn/end' ? 'immediate' : 'none',
   buildLocationData: (context, scope) => {
     if (scope !== 'turn') return null

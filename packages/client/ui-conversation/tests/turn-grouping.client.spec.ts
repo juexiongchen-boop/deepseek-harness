@@ -26,10 +26,11 @@ interface NodeOpts {
   readonly finalSeq?: number
   readonly closingSeq?: number | null
   readonly anchorSeq?: number
+  readonly resumedAt?: number
 }
 
 function nodeOf(key: string, kind: string, turnId: number | null, opts: NodeOpts = {}): ChatNode {
-  const { status = 'closed', endKind, finalSeq, closingSeq, anchorSeq = 0 } = opts
+  const { status = 'closed', endKind, finalSeq, closingSeq, anchorSeq = 0, resumedAt } = opts
   const location = turnId === null
     ? { kind: 'session' }
     : { kind: 'step', turn: turnLoc(turnId, status, endKind), step: {} }
@@ -44,6 +45,7 @@ function nodeOf(key: string, kind: string, turnId: number | null, opts: NodeOpts
       turn: turnId, seq: 0, time: 0,
       closing: closingSeq === undefined || closingSeq === null ? null : { finalNode: { seq: closingSeq } },
       branchUnavailable: false,
+      ...(resumedAt === undefined ? {} : { resumedAt }),
     }
   } else if (kind === 'tool-call') {
     data = { root: { kind: 'tool-result', callId: key, name: 'bash', argsRaw: '{}' } }
@@ -173,6 +175,31 @@ describe('groupChatTurns', () => {
     expect(group.processKeys).toEqual(['a1', 't1'])
     expect(group.memberKeys).toEqual(order)
     expect(group.resumable).toBe(false)
+  })
+
+  it('measures only the post-breakpoint segment on a resumed turn', () => {
+    // Same turn reopened hours later: the interruption gap is not turn work.
+    const nodes = mapOf(
+      nodeOf('u1', 'user', 3, { endKind: 'error' }),
+      nodeOf('a1', 'assistant-step', 3, { endKind: 'error', finalSeq: 11 }),
+      nodeOf('tail1', 'turn-tail', 3, { endKind: 'error', closingSeq: 11, resumedAt: 41000 }),
+    )
+    const { turns } = groupChatTurns(['u1', 'a1', 'tail1'], nodes)
+    const group = turns[0]!
+    expect(group.resumedAt).toBe(41000)
+    // Boundary span 1000..43000, but only 41000..43000 belongs to this segment.
+    expect(group.seconds).toBe(2)
+  })
+
+  it('leaves resumedAt null and the full boundary span on an un-resumed turn', () => {
+    const nodes = mapOf(
+      nodeOf('u1', 'user', 4, { endKind: 'completed' }),
+      nodeOf('a1', 'assistant-step', 4, { endKind: 'completed', finalSeq: 11 }),
+      nodeOf('tail1', 'turn-tail', 4, { endKind: 'completed', closingSeq: 11 }),
+    )
+    const { turns } = groupChatTurns(['u1', 'a1', 'tail1'], nodes)
+    expect(turns[0]!.resumedAt).toBeNull()
+    expect(turns[0]!.seconds).toBe(42)
   })
 
   it('groups a turn whose start is outside the loaded window (status unknown, no question)', () => {

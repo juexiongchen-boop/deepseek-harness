@@ -12,7 +12,8 @@ import type { RequestPayload, ResponseValue } from './rpc-map.ts'
 import type { Wire } from './rpc.schema.ts'
 import type {
   HistoryEntry, ModelCatalogFailure, ModelCatalogModel, ModelProviderGroup, ModelReasoning,
-  ModelReasoningEffort, ModelSelection, SessionArtifactFile, SessionArtifacts, SessionListMetadata, SessionProjectionsBlock, SessionSearchItem, SessionSummary,
+  ModelReasoningEffort, ModelSelection, SessionArtifactFile, SessionArtifacts, SessionListMetadata,
+  SessionProjectionsBlock, SessionSearchItem, SessionSummary,
 } from './sessions.ts'
 import type { ToolEventView } from './events.ts'
 import type { AttachmentIdType, ImageAttachmentLimits, ImageAttachmentRef, MediaAttachmentRef, VideoAttachmentLimits, VideoAttachmentRef } from '@deepseek-ai/dsh-attachment'
@@ -407,3 +408,13 @@ export const sessionCancelRequestSchema = z.object({
 export const sessionCancelValueSchema = z.object({
   accepted: z.literal(true),
 }) satisfies z.ZodType<Wire<ResponseValue<'session.cancel'>>>
+
+/** session.resume request payload. */
+export const sessionResumeRequestSchema = z.object({
+  sessionId: sessionIdSchema,
+}) satisfies z.ZodType<Wire<RequestPayload<'session.resume'>>>
+
+/** session.resume response value. */
+export const sessionResumeValueSchema = z.object({
+  resumed: z.literal(true),
+}) satisfies z.ZodType<Wire<ResponseValue<'session.resume'>>>

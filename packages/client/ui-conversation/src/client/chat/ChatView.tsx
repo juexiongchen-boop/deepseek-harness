@@ -170,7 +170,7 @@ function TurnStatus({ startTime, t }: {
  */
 export function ChatView({
   useSession, useSessions, useStore, renderSlot, sessionId, openFile, loadOlder, loadImage, loadVideo, inspectCall, chatScroll, forkAt,
-  fileMentions, sendPrompt, useProjection, t,
+  fileMentions, sendPrompt, resumeTurn, useProjection, t,
 }: ChatViewSlotProps) {
   const order = useSession(s => s.chat.order)
   const nodeStore = useSession(s => s.chat.nodes)
@@ -298,7 +298,7 @@ export function ChatView({
   // open (its process section); otherwise — the running turn owns no container
   // in this window — it keeps its pre-P1 place at the flow tail.
   const lastTurnGroup = turnGrouping.turns[turnGrouping.turns.length - 1]
-  const activityInContainer = running === true && lastTurnGroup?.status === 'open'
+  const activityInContainer = running && lastTurnGroup?.status === 'open'
   // Turn rail (对话体验重构 P3): scrollspy + whole-log navigation. totalTurns
   // rides the durable sessionStats projection (paging- and compaction-proof);
   // the loaded range comes from the grouping. A click on an unloaded (older,
@@ -643,6 +643,7 @@ export function ChatView({
                     loadVideo={loadVideo}
                     fileMentions={fileMentions}
                     sendPrompt={sendPrompt}
+                    onResume={group.resumable && !running ? resumeTurn : undefined}
                     bindResolver={bindResolver}
                     bindTick={bindTick}
                     autoBindEntries={autoBindEntries}

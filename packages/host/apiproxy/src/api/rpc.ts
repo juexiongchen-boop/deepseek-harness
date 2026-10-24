@@ -51,6 +51,10 @@ export interface RpcErrorDetailsMap {
   'agent-preset-not-found': { agentPreset: string; available: string[] }
   'agent-preset-invalid': { agentPreset: string; reason: string }
   'agent-busy': { reason: string }
+  /** The addressed session's agent implementation exposes no turn resume capability. */
+  'resume-unsupported': { sessionId: SessionId }
+  /** The latest closed turn is not resumable (completed, still open, or no turn at all). */
+  'turn-not-resumable': { sessionId: SessionId }
   'attachment-error': { reason: string }
   'queue-item-not-found': { itemId: MessageId }
   'steer-unavailable': { itemId: MessageId }

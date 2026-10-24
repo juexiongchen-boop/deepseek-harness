@@ -713,6 +713,12 @@ export interface ChatViewInjected {
   /** Send a prompt into this session as a queued user message (```ui action buttons). */
   sendPrompt?: ((text: string) => void) | undefined
   /**
+   * Reopen this session's latest closed resumable turn under its own turn
+   * number and continue from the interrupted step (`turn/resume`). Absent when
+   * no resume target exists or a skin owns rendering.
+   */
+  resumeTurn?: (() => void) | undefined
+  /**
    * Prose file-mention vocabulary for one closing message, from the optional
    * {@link ChatFileMentions} service (resolved lazily per call, so composing
    * the provider in or out takes effect live). Undefined when the service is

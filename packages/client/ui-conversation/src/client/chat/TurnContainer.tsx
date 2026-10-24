@@ -31,6 +31,8 @@ export interface TurnContainerProps extends TurnContainerSeatProps {
   readonly onToggleProcess: (turn: number) => void
   /** Open-turn live status row (only the running turn receives one). */
   readonly activity: ReactNode
+  /** Breakpoint continuation entry (`turn/resume`); absent while running or when no target is resumable. */
+  readonly onResume?: (() => void) | undefined
 }
 
 type T = ChatViewSlotProps['t']
@@ -93,7 +95,7 @@ function TurnTail({ group, seat }: { readonly group: TurnGroup; readonly seat: T
 }
 
 export const TurnContainer = memo(function TurnContainer({
-  group, nodes, processItems, expandedProcess, onToggleProcess, activity, ...seat
+  group, nodes, processItems, expandedProcess, onToggleProcess, activity, onResume, ...seat
 }: TurnContainerProps): ReactNode {
   const excerpt = questionExcerpt(group, nodes)
   const label = stateLabel(group, seat.t)
@@ -118,6 +120,11 @@ export const TurnContainer = memo(function TurnContainer({
       {group.userKeys.length > 0 && (
         <div className={css.turnQuestion} data-turn-section="question">
           {group.userKeys.map(key => <ChatNodeSeat key={key} nodeKey={key} {...seat} />)}
+        </div>
+      )}
+      {group.resumedAt !== null && (
+        <div className={css.turnBreakpoint} data-turn-section="breakpoint" data-turn-resumed="">
+          <span>{seat.t('chat.turnBreakpoint')}</span>
         </div>
       )}
       {group.answerKeys.length > 0 && (
@@ -166,6 +173,13 @@ export const TurnContainer = memo(function TurnContainer({
           <span>{seat.t('chat.turnBreakpoint')}</span>
         </div>
       ))}
+      {group.resumable && onResume !== undefined && (
+        <div className={css.turnResume} data-turn-section="resume">
+          <button type="button" className={css.turnResumeButton} onClick={onResume}>
+            {seat.t('chat.turnResume')}
+          </button>
+        </div>
+      )}
       <TurnTail group={group} seat={seat} />
     </section>
   )

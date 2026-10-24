@@ -2554,6 +2554,13 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         }
         return ok(request, { accepted: true as const })
       },
+      // The fixture log scripts no resumable endings; a real host decides
+      // resumability from the durable turn/end kind.
+      resume: request => err(request, {
+        code: 'turn-not-resumable',
+        message: 'fixture sessions have no resumable turn',
+        details: { sessionId: request.payload.sessionId },
+      }),
     },
     subagents: {
       list: request => ok(request, { entries: [], parentAvailable: true }),
@@ -3138,6 +3145,7 @@ export class FixtureApiClient extends AbstractApiClient {
       case 'session.attachment': return this.api.sessions.attachment(request)
       case 'session.updateQueue': return this.api.sessions.updateQueue(request)
       case 'session.cancel': return this.api.sessions.cancel(request)
+      case 'session.resume': return this.api.sessions.resume(request)
       case 'subagent.list': return this.api.subagents.list(request)
       case 'subagent.history': return this.api.subagents.history(request)
       case 'subagent.prompt': return this.api.subagents.prompt(request, signal)

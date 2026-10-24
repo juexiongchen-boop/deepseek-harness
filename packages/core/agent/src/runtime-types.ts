@@ -104,6 +104,20 @@ export interface Agent {
   runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>
 
   /**
+   * CAPABILITY — optional so non-driving agent implementations (fixtures,
+   * remote proxies) keep compiling. Reopen the latest closed resumable turn
+   * under its original turn number and continue from the step that was
+   * interrupted (`turn/resume` + a step that re-runs it). Resumable endings:
+   * `aborted`, `error`, `interrupted`, `max-tokens`. Chains are allowed while
+   * each reopened turn ends resumably again. The durable log stays
+   * append-only, so the interrupted attempt and its continuation remain the
+   * SAME turn for every reader.
+   * @returns true when a resume driver started; false when the agent is busy
+   *   (running or in maintenance) or the latest turn is not resumable.
+   */
+  resumeTurn?(): boolean
+
+  /**
    * Route identified input to an inbox boundary and optionally wake the driver.
    * Waking input submitted after active cancellation is queued for the next
    * turn and runs when the aborted activity converges to idle; a `disposed`

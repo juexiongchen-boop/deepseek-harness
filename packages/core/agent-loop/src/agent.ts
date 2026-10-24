@@ -43,7 +43,33 @@ type Phase =
     lastTurn: number
     wakeRequested: boolean
   }
-  | { kind: 'running'; abort: AbortController; turn: number; step: number; wakeRequested: boolean }
+  | {
+    kind: 'running'
+    abort: AbortController
+    turn: number
+    step: number
+    wakeRequested: boolean
+    /** Set by {@link ReactLoopAgent.resumeTurn}: reopen THIS turn instead of opening turn + 1. */
+    resume: ResumableTurn | null
+  }
+
+/** A closed turn that may be reopened under its own turn number. */
+interface ResumableTurn {
+  turn: number
+  /** The interrupted step to re-run (1-based; the invariant rewinds `nextStep` here). */
+  fromStep: number
+}
+
+/**
+ * Turn endings a `turn/resume` may reopen. Mirrors the session invariant's
+ * `RESUMABLE_TURN_END_KINDS` — the session layer rejects anything outside it.
+ */
+const RESUMABLE_END_KINDS: ReadonlySet<TurnEndReason['kind']> = new Set([
+  'aborted',
+  'error',
+  'interrupted',
+  'max-tokens',
+])
 
 type StepEndReason = Extract<TurnEndReason, { kind: 'completed' | 'max-tokens' }>
 
@@ -188,8 +214,81 @@ export class ReactLoopAgent implements Agent {
       turn: this.phase.lastTurn,
       step: 0,
       wakeRequested: false,
+      resume: null,
     })
     this.loopCtx.agents.withInitiator(this, () => this.kick()).then(driver.resolve, driver.reject)
+  }
+
+  /**
+   * Reopen the latest closed resumable turn under its own turn number and
+   * continue from the step that was interrupted (`turn/resume`). The durable
+   * log stays append-only: the interrupted step is re-executed as the next
+   * step of the SAME turn, so the client folds both attempts into one turn
+   * container instead of inventing a new round.
+   * @returns true when a resume driver started; false when the agent is busy
+   *   (running or in maintenance) or the latest turn is not resumable.
+   */
+  resumeTurn(): boolean {
+    if (this.phase.kind !== 'idle') return false
+    const resume = this.resumableTurn()
+    if (resume === null) return false
+    const driver = Promise.withResolvers<void>()
+    this.activityDone = driver.promise
+    this.setPhase({
+      kind: 'running',
+      abort: new AbortController(),
+      turn: resume.turn,
+      // The turn loop takes `phase.step + 1`: land the first re-run on fromStep.
+      step: resume.fromStep - 1,
+      wakeRequested: false,
+      resume,
+    })
+    this.loopCtx.agents.withInitiator(this, () => this.kick()).then(driver.resolve, driver.reject)
+    return true
+  }
+
+  /**
+   * Find the latest closed turn when its ending kind is resumable; `fromStep`
+   * is the highest step that turn opened (the interrupted attempt).
+   */
+  private resumableTurn(): ResumableTurn | null {
+    const events = this.session.events
+    let endIndex = -1
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i]
+      if (event === undefined) continue
+      if (event.type === 'turn/end') {
+        endIndex = i
+        break
+      }
+    }
+    if (endIndex < 0) return null
+    const end = events[endIndex]
+    if (end === undefined || end.type !== 'turn/end') return null
+    if (!RESUMABLE_END_KINDS.has(end.data.reason.kind)) return null
+    const turn = end.data.turn
+    // The opening boundary sits to the left — a turn/start for a fresh turn or
+    // a turn/resume when this turn was itself already reopened once.
+    let openIndex = -1
+    for (let i = endIndex - 1; i >= 0; i--) {
+      const event = events[i]
+      if (event === undefined) continue
+      if ((event.type === 'turn/start' || event.type === 'turn/resume') && event.data.turn === turn) {
+        openIndex = i
+        break
+      }
+    }
+    if (openIndex < 0) return null
+    let fromStep = 0
+    for (let i = openIndex + 1; i < endIndex; i++) {
+      const event = events[i]
+      if (event === undefined) continue
+      if (event.type === 'step/start' && event.data.turn === turn && event.data.step > fromStep) {
+        fromStep = event.data.step
+      }
+    }
+    if (fromStep < 1) return null
+    return { turn, fromStep }
   }
 
   async whenIdle(): Promise<void> {
@@ -250,9 +349,14 @@ export class ReactLoopAgent implements Agent {
     const phase = this.phase
     const { signal } = phase.abort
     signal.throwIfAborted()
-    const turn = phase.turn + 1
+    // A resumed driver reopens its interrupted turn (same number); a fresh
+    // driver always opens the next one.
+    const resumed = phase.resume
+    phase.resume = null
+    const turn = resumed === null ? phase.turn + 1 : resumed.turn
     try {
-      this.session.append('turn/start', { turn })
+      if (resumed === null) this.session.append('turn/start', { turn })
+      else this.session.append('turn/resume', { turn, fromStep: resumed.fromStep })
     } catch (error: unknown) {
       this.throwError(error)
     }
@@ -271,7 +375,9 @@ export class ReactLoopAgent implements Agent {
         if (turnEnds && decision.messages.length === 0) break
         // A removed waking message or an enter decision rewritten to empty
         // still owns the initial turn boundary, but it spends no model call.
-        if (phase.step === 0 && decision.messages.length === 0) {
+        // A resumed turn has no waking message by design: it always re-runs
+        // its interrupted step against the log-derived history.
+        if (resumed === null && phase.step === 0 && decision.messages.length === 0) {
           turnEnds = { kind: 'completed' }
           return false
         }

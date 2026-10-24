@@ -798,4 +798,51 @@ describe('sessions.prompt synchronous rejection', () => {
       })
     }
   })
+
+  it('session.resume maps the three resume outcomes to accepted / not-resumable / unsupported', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(UserQuestionService)
+    const api = createApiProxy(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
+
+    // 1) capability absent → resume-unsupported
+    const plainSession = ctx.sessions.create(sid('resume-plain'), { meta: { cwd: '/proj' } })
+    const plain = { id: plainSession.id, session: plainSession, status: 'idle', ctx } as unknown as Agent
+    ctx.agents.register(plain)
+    const unsupported = await api.sessions.resume(request({ sessionId: plain.id }))
+    expect(unsupported.result).toMatchObject({
+      ok: false,
+      error: { code: 'resume-unsupported', details: { sessionId: plain.id } },
+    })
+
+    // 2) capability present but nothing resumable → turn-not-resumable
+    const idleSession = ctx.sessions.create(sid('resume-idle'), { meta: { cwd: '/proj' } })
+    const idle = {
+      id: idleSession.id,
+      session: idleSession,
+      status: 'idle',
+      ctx,
+      resumeTurn: () => false,
+    } as unknown as Agent
+    ctx.agents.register(idle)
+    const notResumable = await api.sessions.resume(request({ sessionId: idle.id }))
+    expect(notResumable.result).toMatchObject({
+      ok: false,
+      error: { code: 'turn-not-resumable', details: { sessionId: idle.id } },
+    })
+
+    // 3) accepted
+    const resumeTurn = vi.fn(() => true)
+    const readySession = ctx.sessions.create(sid('resume-ready'), { meta: { cwd: '/proj' } })
+    const ready = { id: readySession.id, session: readySession, status: 'idle', ctx, resumeTurn } as unknown as Agent
+    ctx.agents.register(ready)
+    const resumed = await api.sessions.resume(request({ sessionId: ready.id }))
+    expect(resumed.result).toMatchObject({ ok: true, value: { resumed: true } })
+    expect(resumeTurn).toHaveBeenCalledOnce()
+
+    // Unknown session stays session-not-found.
+    const missing = await api.sessions.resume(request({ sessionId: sid('resume-missing') }))
+    expect(missing.result).toMatchObject({ ok: false, error: { code: 'session-not-found' } })
+  })
 })

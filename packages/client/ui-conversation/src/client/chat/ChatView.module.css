@@ -316,6 +316,31 @@
   border-color: transparent;
 }
 
+/* Breakpoint continuation entry (P3 续跑): one ghost button at the card's
+   bottom, only on the latest closed resumable turn. */
+.turnResume {
+  display: flex;
+  justify-content: flex-start;
+  padding: 0 14px 12px;
+}
+
+.turnResumeButton {
+  padding: 5px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 100px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.turnResumeButton:hover {
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+  border-color: transparent;
+}
+
 /* Turn rail (对话体验重构 P3): zero-height sticky dock at the viewport top so
    the rail never extends scrollHeight; the rail floats in the right gutter
    beside the chat column (hugging the column edge like the to-bottom control,

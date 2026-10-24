@@ -103,7 +103,12 @@ export class FakeApiClient implements IApiClient {
     () => Promise.resolve(ok({ attachment: { attachmentId: 'a' as never, mediaType: 'image/png', bytes: 1, width: 1, height: 1 }, data: 'AA==' }))
   onUpdateQueue: (payload: unknown) => Promise<RpcResponse<{ accepted: true }>> = () => Promise.resolve(ok({ accepted: true as const }))
   onCancel: (payload: unknown) => Promise<RpcResponse<{ accepted: true }>> = () => Promise.resolve(ok({ accepted: true as const }))
-  onArtifacts: (payload: unknown) => Promise<RpcResponse<{ files: { path: string; op: string; time: number }[]; lastAssistantText?: string; lastProductiveAt?: number }>> =
+  onResume: (payload: unknown) => Promise<RpcResponse<{ resumed: true }>> = () => Promise.resolve(ok({ resumed: true as const }))
+  onArtifacts: (payload: unknown) => Promise<RpcResponse<{
+    files: { path: string; op: string; time: number }[]
+    lastAssistantText?: string
+    lastProductiveAt?: number
+  }>> =
     () => Promise.resolve(ok({ files: [] }))
 
   onDescribe: (payload: unknown) => Promise<RpcResponse<{
@@ -158,6 +163,7 @@ export class FakeApiClient implements IApiClient {
     attachment: (payload: unknown) => this.record('session.attachment', payload, this.onAttachment(payload)),
     updateQueue: (payload: unknown) => this.record('session.updateQueue', payload, this.onUpdateQueue(payload)),
     cancel: (payload: unknown) => this.record('session.cancel', payload, this.onCancel(payload)),
+    resume: (payload: unknown) => this.record('session.resume', payload, this.onResume(payload)),
   }
 
   onSubagentList: (payload: unknown) => Promise<RpcResponse<{ entries: never[]; parentAvailable: boolean }>>

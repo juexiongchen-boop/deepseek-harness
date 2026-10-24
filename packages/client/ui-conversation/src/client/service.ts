@@ -52,6 +52,12 @@ export interface IConversation {
    */
   cancel(): Promise<void>
   /**
+   * Reopen the scoped session's latest closed resumable turn under its own
+   * turn number (`turn/resume`), continuing from the interrupted step.
+   * @returns completion; failures reject with the host business code.
+   */
+  resume(): Promise<void>
+  /**
    * Pull one older history page for the scoped session.
    * @returns completion of the page pull.
    */
@@ -323,6 +329,13 @@ export class ConversationController extends Service implements IConversation {
   /** Pull one older history page for the scoped Session. */
   async loadOlder(): Promise<void> {
     await this.scopedSession('loadOlder').loadOlder()
+  }
+
+  /** Reopen the scoped session's latest closed resumable turn (same turn number). */
+  async resume(): Promise<void> {
+    const session = this.scopedSession('resume')
+    const result = await session.resumeTurn()
+    if (!result.ok) throw new Error(`conversation.resume failed: ${result.error.code}: ${result.error.message}`)
   }
 
   /** Resolve the caller scope's session face or throw on root contexts. */

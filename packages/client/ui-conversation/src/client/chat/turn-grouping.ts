@@ -22,6 +22,8 @@ export interface TurnGroup {
    * every earlier interruption).
    */
   readonly resumable: boolean
+  /** Latest `turn/resume` time when this turn was reopened at a breakpoint, else null. */
+  readonly resumedAt: number | null
   /** Question-area keys: user prompts, steering bubbles, manual commands. */
   readonly userKeys: readonly string[]
   /** Answer-area keys: the turn's closing assistant-step(s), narration excluded. */
@@ -37,7 +39,7 @@ export interface TurnGroup {
   readonly memberKeys: readonly string[]
   /** Anchor seq of the group's first member — orders groups against loose rows and compaction markers. */
   readonly firstAnchorSeq: number
-  /** Whole-turn seconds from the boundary events; null while open or when boundaries are outside the window. */
+  /** Active seconds: boundary span, or only the post-breakpoint segment on a resumed turn; null while open. */
   readonly seconds: number | null
 }
 
@@ -79,8 +81,11 @@ function turnLocationOf(node: ChatNode): TurnLocation | null {
 
 /** Closing reason kind of a closed turn, when its boundary end event is in the window. */
 function endKindOf(turn: TurnLocation | null): string | null {
-  const reason = turn?.end?.data?.reason
-  return reason !== undefined && typeof reason.kind === 'string' ? reason.kind : null
+  // Fixtures may carry a bare boundary without event data; read it defensively.
+  const reason = (turn?.end as { data?: { reason?: unknown } } | undefined)?.data?.reason
+  if (reason === null || typeof reason !== 'object') return null
+  const kind = (reason as { kind?: unknown }).kind
+  return typeof kind === 'string' ? kind : null
 }
 
 /** An assistant-step's own settled-node seq (it carries finalNode only once settled). */
@@ -192,11 +197,22 @@ export function groupChatTurns(
     const boundary = bucket.boundary
     const startTime = boundary?.start?.time
     const endTime = boundary?.end?.time
+    // Breakpoint continuation: the turn was reopened by `turn/resume`, so the
+    // elapsed figure counts only the post-breakpoint segment — the wait between
+    // the interruption and the resume is not turn work.
+    const lastTailKey = bucket.tailKeys[bucket.tailKeys.length - 1]
+    const resumedAt = lastTailKey === undefined
+      ? undefined
+      : (nodes.get(lastTailKey)?.data as { resumedAt?: number } | undefined)?.resumedAt
+    const segmentStart = startTime === undefined
+      ? undefined
+      : resumedAt === undefined ? startTime : Math.max(startTime, resumedAt)
     groups.push({
       turn: turnId,
       status: boundary?.status ?? 'unknown',
       endKind: endKindOf(boundary),
       resumable: false,
+      resumedAt: resumedAt ?? null,
       userKeys: bucket.userKeys,
       answerKeys,
       processKeys,
@@ -204,8 +220,8 @@ export function groupChatTurns(
       breakpointKeys: bucket.tailKeys.slice(0, -1),
       memberKeys: bucket.memberKeys,
       firstAnchorSeq: bucket.firstAnchorSeq,
-      seconds: boundary?.status === 'closed' && startTime !== undefined && endTime !== undefined
-        ? Math.max(0, Math.round((endTime - startTime) / 1000))
+      seconds: boundary?.status === 'closed' && segmentStart !== undefined && endTime !== undefined
+        ? Math.max(0, Math.round((endTime - segmentStart) / 1000))
         : null,
     })
   }

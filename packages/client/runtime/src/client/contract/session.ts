@@ -61,6 +61,13 @@ export interface ISession {
    */
   cancel(): Promise<RpcResult<{ accepted: true }>>
   /**
+   * Reopen the latest closed resumable turn under its own turn number and
+   * continue from the interrupted step (`turn/resume`), so a breakpoint
+   * continuation never becomes a new round.
+   * @returns acceptance, or the business error (busy / not resumable / unsupported).
+   */
+  resumeTurn(): Promise<RpcResult<{ resumed: true }>>
+  /**
    * Rename this session (explicit user title; pins it against automatic
    * regeneration).
    * @param title - raw title text (the host normalizes acceptance).

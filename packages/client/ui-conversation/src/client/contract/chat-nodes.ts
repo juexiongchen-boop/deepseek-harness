@@ -59,6 +59,8 @@ export interface TurnTailChatData {
   readonly closing: FinalAssistantChatData | null
   /** Whether non-rendered later evidence makes the closing seq non-tail. */
   readonly branchUnavailable: boolean
+  /** Latest `turn/resume` time: the breakpoint that restarted this turn's steps. */
+  readonly resumedAt?: number
   readonly ttftMs?: number
   readonly tokensPerSecond?: number
 }

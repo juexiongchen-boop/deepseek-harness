@@ -331,6 +331,20 @@ export class Session implements SessionFace {
   }
 
   /**
+   * Reopen the latest closed resumable turn under its own turn number
+   * (`turn/resume`). Unlike {@link cancel}, a failure here is surfaced to the
+   * caller only — it is a user-invoked action, not a view state.
+   * @returns the resume result.
+   */
+  async resumeTurn(): Promise<RpcResult<{ resumed: true }>> {
+    try {
+      return (await this.api.sessions.resume({ sessionId: this.sessionId })).result
+    } catch (error) {
+      return transportError(error)
+    }
+  }
+
+  /**
    * Rename: contract session.rename 1:1. On success settle the 'title'
    * projection cell from the response's `{title, seq}` under the store's
    * higher-seq-wins rule (the push frame arriving later is a no-op replay),

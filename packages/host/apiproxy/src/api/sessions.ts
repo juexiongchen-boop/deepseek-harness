@@ -421,4 +421,13 @@ export interface SessionsApi {
    */
   cancel(request: RpcRequest<{ sessionId: SessionId }>): Promise<RpcResponse<{ accepted: true }>>
 
+  /**
+   * Reopens the ordinary session's latest closed resumable turn under its own
+   * turn number and continues from the interrupted step (`turn/resume`), so a
+   * breakpoint continuation never becomes a new round. Rejects with `agent-busy`
+   * for session-backed subagents, and with `turn-not-resumable` when the latest
+   * turn completed, is still open, or the agent cannot resume at all.
+   */
+  resume(request: RpcRequest<{ sessionId: SessionId }>): Promise<RpcResponse<{ resumed: true }>>
+
 }
