@@ -36,6 +36,7 @@ function renderSettled(
   onUiAction: ((prompt: string) => void) | undefined,
   bindResolver: UiBindResolver | undefined,
   autoBindEntries: readonly UiEntry[] | undefined,
+  modularizePlan: boolean,
 ): ReactNode[] {
   const root = parseGfmWithMath(text)
   const targets = createReferenceTargets()
@@ -50,19 +51,28 @@ function renderSettled(
     footnoteOrder: [],
     footnoteCounts: new Map(),
   }
+  const autos = autoBindEntries ?? []
   // 渲染端二次加工（需求 R1-R8 + B 通道）: 确定性 regroup——标题即卡 /
   // 无分组提卡 / 短回答放行(null)。加工只在 settle 的完整树上执行;
   // renderModularParts 急切执行 renderBlocks(脚注状态在此落地), 之后再算脚注区。
-  const plan = modularize(root.children, autoBindEntries ?? [])
-  if (plan !== null) {
-    const modular = renderModularParts(plan, context)
-    const section = renderFootnoteSection(context)
-    return section === null ? modular : [...modular, '\n', section]
+  if (modularizePlan) {
+    const plan = modularize(root.children, autos)
+    if (plan !== null) {
+      const modular = renderModularParts(plan, context)
+      const section = renderFootnoteSection(context)
+      return section === null ? modular : [...modular, '\n', section]
+    }
   }
   const blocks = wrapBlockChildren(
     renderBlocks(root.children.map((node, index) => ({ node, key: index })), context),
     false,
   )
+  // Document mode (对话体验重构 P2 答案区): no card regrouping — but the
+  // B-channel live modules still append after the flowing document.
+  if (!modularizePlan && autos.length > 0) {
+    const autoPlan = modularize([], autos)
+    if (autoPlan !== null) blocks.push(...renderModularParts(autoPlan, context))
+  }
   const section = renderFootnoteSection(context)
   return section === null ? blocks : [...blocks, '\n', section]
 }
@@ -193,14 +203,22 @@ export const MarkdownText = memo(function MarkdownText(props: {
    * turn-closing block receives these (host-side gating).
    */
   autoBindEntries?: readonly UiEntry[] | undefined
+  /**
+   * Settle-time modularize switch (default ON). OFF = 连续文档式渲染（对话
+   * 体验重构 P2 轮容器答案区）: no heading/extraction card regrouping, the
+   * answer flows as one document; B-channel live modules still append at
+   * the end. Streaming renders never modularize either way.
+   */
+  modularizePlan?: boolean | undefined
 }) {
   const { text, streaming = false, codeLabels, fileMentions, onUiAction, bindResolver, bindTick, autoBindEntries } = props
+  const modularizePlan = props.modularizePlan ?? true
   const streamRef = useRef<StreamingRenderer | null>(null)
   const streamLabelsRef = useRef<MarkdownCodeLabels | undefined>(codeLabels)
   const children = useMemo(() => {
     if (!streaming) {
       streamRef.current = null
-      return renderSettled(text, codeLabels, fileMentions, onUiAction, bindResolver, autoBindEntries)
+      return renderSettled(text, codeLabels, fileMentions, onUiAction, bindResolver, autoBindEntries, modularizePlan)
     }
     if (streamRef.current === null || streamLabelsRef.current !== codeLabels) {
       streamRef.current = new StreamingRenderer(codeLabels)
@@ -209,6 +227,6 @@ export const MarkdownText = memo(function MarkdownText(props: {
     return streamRef.current.render(text)
     // bindTick is intentionally a dep, not an input: bumping it re-runs the
     // settled render with the resolver's fresh ref snapshots (live modules).
-  }, [text, streaming, codeLabels, fileMentions, onUiAction, bindResolver, bindTick, autoBindEntries])
+  }, [text, streaming, codeLabels, fileMentions, onUiAction, bindResolver, bindTick, autoBindEntries, modularizePlan])
   return <div className={css.markdown}>{children}</div>
 })

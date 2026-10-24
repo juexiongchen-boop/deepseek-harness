@@ -192,3 +192,37 @@ describe('渲染集成 (MarkdownText)', () => {
     expect(container.textContent).toContain('流程图加载中')
   })
 })
+
+describe('文档模式 (modularizePlan=false, 对话体验重构 P2 答案区)', () => {
+  it('标题不再成卡: h2 保留为标题元素, 答案按连续文档渲染', () => {
+    const { container } = render(<MarkdownText text={DOC} modularizePlan={false} />)
+    const text = container.textContent ?? ''
+    expect(text).toContain('数据概览')
+    expect(text).toContain('8,920')
+    const headings = [...container.querySelectorAll('h2')].map(h => h.textContent)
+    expect(headings).toEqual(['数据概览', '关键结论'])
+    // 无章节卡(默认模式此处为 2 张 text 卡)
+    expect(container.querySelectorAll('section')).toHaveLength(0)
+  })
+
+  it('B 通道实时模块在文档末尾照常追加', () => {
+    const { container } = render(
+      <MarkdownText
+        text={'## 甲\n\n内容一段。'}
+        modularizePlan={false}
+        autoBindEntries={[{ component: 'progress', props: { label: '数据收集' }, bind: { source: 'goal', live: true, topic: 'auto:goal' } }]}
+        bindResolver={() => ({ props: { items: [{ label: '数据收集', value: 45 }] }, live: true })}
+      />,
+    )
+    const text = container.textContent ?? ''
+    expect(container.querySelector('h2')?.textContent).toBe('甲')
+    expect(text).toContain('实时同步中')
+    expect(text).toContain('45')
+  })
+
+  it('默认(不传)保持卡片化行为', () => {
+    const { container } = render(<MarkdownText text={DOC} />)
+    expect(container.querySelectorAll('section').length).toBe(2)
+    expect(container.querySelectorAll('h2')).toHaveLength(0)
+  })
+})
