@@ -25,10 +25,13 @@ import type { ProcessDisplayItem } from './process-display.ts'
 import { groupChatTurns } from './turn-grouping.ts'
 import type { TurnGroup } from './turn-grouping.ts'
 import { TurnContainer } from './TurnContainer.tsx'
+import { TurnRail } from './TurnRail.tsx'
 import { createBindResolver } from './module-bindings.ts'
 import type { BindSnapshots } from './module-bindings.ts'
 import { ProcessViewContext } from './process-view-context.ts'
 import type { ProcessViewState } from './process-view-context.ts'
+// Type-only: merges the sessionStats key into SessionProjectionMap for useProjection.
+import type {} from '@deepseek-ai/dsh-session-stats/client'
 import css from './ChatView.module.css'
 
 const FOLLOW_THRESHOLD = 24
@@ -56,6 +59,18 @@ function anchorElement(list: HTMLElement, key: string): HTMLElement | null {
 /** Row position in scrollport coordinates (viewport-independent). */
 function flowTop(row: HTMLElement, scrollport: HTMLElement): number {
   return row.getBoundingClientRect().top - scrollport.getBoundingClientRect().top
+}
+
+/** Scrollspy: the turn container owning the line 120px below the scrollport top. */
+function topmostTurn(list: HTMLElement, scrollport: HTMLElement): number | null {
+  let found: number | null = null
+  for (const row of list.querySelectorAll<HTMLElement>('[data-turn-id]')) {
+    if (flowTop(row, scrollport) > 120) break
+    found = Number(row.dataset.turnId)
+  }
+  if (found !== null) return found
+  const first = list.querySelector<HTMLElement>('[data-turn-id]')
+  return first === null || first.dataset.turnId === undefined ? null : Number(first.dataset.turnId)
 }
 
 /** Select a visible stable node/call identity, falling back only when layout
@@ -284,6 +299,19 @@ export function ChatView({
   // in this window — it keeps its pre-P1 place at the flow tail.
   const lastTurnGroup = turnGrouping.turns[turnGrouping.turns.length - 1]
   const activityInContainer = running === true && lastTurnGroup?.status === 'open'
+  // Turn rail (对话体验重构 P3): scrollspy + whole-log navigation. totalTurns
+  // rides the durable sessionStats projection (paging- and compaction-proof);
+  // the loaded range comes from the grouping. A click on an unloaded (older,
+  // dimmed) dot pages history in until the turn arrives, then jumps.
+  const sessionStatsProjection = useProjection('sessionStats')
+  const totalTurns = Math.max(
+    sessionStatsProjection?.turns ?? 0,
+    lastTurnGroup?.turn ?? 0,
+  )
+  const [currentTurn, setCurrentTurn] = useState<number | null>(null)
+  const currentTurnRef = useRef<number | null>(null)
+  const pendingJumpRef = useRef<number | null>(null)
+  const [loadingTarget, setLoadingTarget] = useState<number | null>(null)
   // Only turns that HAVE process rows are managed: a tool-free chat turn has
   // no bar/card door, so its reasoning rows must stay visible (they would
   // otherwise hide with no way back).
@@ -432,6 +460,12 @@ export function ChatView({
     if (isAtBottom) chatScroll.save(null)
     else if (position !== null) chatScroll.save(position)
     observedTopRef.current = el.scrollTop
+    // Rail scrollspy: the turn owning the viewport top line.
+    const spy = topmostTurn(local, el)
+    if (spy !== currentTurnRef.current) {
+      currentTurnRef.current = spy
+      setCurrentTurn(spy)
+    }
   }
 
   // Bind the scroll listener on the resolved scrollport once per mount;
@@ -498,10 +532,79 @@ export function ChatView({
     loadOlder()
   }
 
+  // Rail jump: scroll a LOADED turn's container to just under the viewport
+  // top, leaving the bottom-follow state and saved position consistent.
+  const jumpRef = useRef<(turn: number) => void>(() => {})
+  jumpRef.current = (turn: number) => {
+    const local = listRef.current
+    if (local === null) return
+    const el = scrollerOf(local)
+    const row = local.querySelector<HTMLElement>(`[data-turn-id="${turn}"]`)
+    if (row === null) return
+    el.scrollTop = Math.max(0, el.scrollTop + flowTop(row, el) - 12)
+    observedTopRef.current = el.scrollTop
+    atBottomRef.current = false
+    setAtBottom(false)
+    const position = scrollPosition(local, el)
+    if (position !== null) chatScroll.save(position)
+    currentTurnRef.current = turn
+    setCurrentTurn(turn)
+  }
+  const onRailJump = (turn: number): void => {
+    if (turnGrouping.turns.some(group => group.turn === turn)) {
+      pendingJumpRef.current = null
+      setLoadingTarget(null)
+      jumpRef.current(turn)
+      return
+    }
+    pendingJumpRef.current = turn
+    setLoadingTarget(turn)
+    if (hasMore && !loadingOlder) loadOlderAnchored()
+  }
+  // Unloaded-target paging loop: keep paging while the target turn has not
+  // entered the window; jump the moment it does; give up at the log head.
+  useEffect(() => {
+    const target = pendingJumpRef.current
+    if (target === null) return
+    if (turnGrouping.turns.some(group => group.turn === target)) {
+      pendingJumpRef.current = null
+      setLoadingTarget(null)
+      jumpRef.current(target)
+      return
+    }
+    if (!hasMore) {
+      pendingJumpRef.current = null
+      setLoadingTarget(null)
+      return
+    }
+    if (!loadingOlder) loadOlderAnchored()
+  }, [turnGrouping, hasMore, loadingOlder])
+  // Bottom-follow keeps the spy on the newest turn without a scroll event.
+  useLayoutEffect(() => {
+    if (!atBottom) return
+    const last = turnGrouping.turns[turnGrouping.turns.length - 1]?.turn ?? null
+    if (last !== currentTurnRef.current) {
+      currentTurnRef.current = last
+      setCurrentTurn(last)
+    }
+  }, [turnGrouping, atBottom])
+
   return (
     <ProcessViewContext.Provider value={processView}>
       <div className={css.root}>
         <div ref={listRef} className={css.scroll}>
+          {totalTurns >= 2 && (
+            <div className={css.railDock}>
+              <TurnRail
+                groups={turnGrouping.turns}
+                totalTurns={totalTurns}
+                currentTurn={currentTurn}
+                loadingTarget={loadingTarget}
+                onJump={onRailJump}
+                t={t}
+              />
+            </div>
+          )}
           <div ref={columnRef} className={css.column} data-chat-flow="">
             {openState === 'loading' && <div className={css.hint}>{t('chat.loadingHistory')}</div>}
             {openState === 'error' && openError !== null && (
