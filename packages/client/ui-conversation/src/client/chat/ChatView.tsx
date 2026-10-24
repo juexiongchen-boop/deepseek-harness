@@ -21,9 +21,12 @@ import { PendingSteeringBubble } from './MessageItem.tsx'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { formatRunDuration } from './message-chrome.ts'
 import { managedProcessTurns, planProcessDisplay, processNarrationKeys } from './process-display.ts'
+import type { ProcessDisplayItem } from './process-display.ts'
+import { groupChatTurns } from './turn-grouping.ts'
+import type { TurnGroup } from './turn-grouping.ts'
+import { TurnContainer } from './TurnContainer.tsx'
 import { createBindResolver } from './module-bindings.ts'
 import type { BindSnapshots } from './module-bindings.ts'
-import { ProcessLiveRow, ProcessSummaryRow } from './ProcessSummaryRow.tsx'
 import { ProcessViewContext } from './process-view-context.ts'
 import type { ProcessViewState } from './process-view-context.ts'
 import css from './ChatView.module.css'
@@ -235,10 +238,52 @@ export function ChatView({
     else next.add(turn)
     return next
   }
-  const displayItems = useMemo(
-    () => planProcessDisplay(order, nodeStore as never, expandedTurns),
-    [order, nodeStore, expandedTurns],
-  )
+  // Turn containers (对话体验重构 P1, spec R1/R2): the flat node stream folds
+  // into per-turn groups — question/answer/process/tail buckets — rendered as
+  // one card per turn; session-scoped loose rows keep their anchor position
+  // between containers. Grouping is a pure function over (order, nodes).
+  // pinnedTurns: first-seen turn membership — a node never migrates between
+  // containers once grouped, so its seat never remounts mid-flight (retry
+  // chain crossing turns, running tool settling into session-scoped order).
+  const pinnedTurnsRef = useRef(new Map<string, number>())
+  const turnGrouping = useMemo(() => {
+    const grouping = groupChatTurns(order, nodeStore as never, pinnedTurnsRef.current)
+    for (const group of grouping.turns) {
+      for (const key of group.memberKeys) {
+        if (!pinnedTurnsRef.current.has(key)) pinnedTurnsRef.current.set(key, group.turn)
+      }
+    }
+    return grouping
+  }, [order, nodeStore])
+  // Per-turn process planning: the same single-door bar/card as before, now
+  // scoped inside each container's process section.
+  const processItemsByTurn = useMemo(() => {
+    const map = new Map<number, ProcessDisplayItem[]>()
+    for (const group of turnGrouping.turns) {
+      if (group.processKeys.length > 0) {
+        map.set(group.turn, planProcessDisplay(group.processKeys, nodeStore as never, expandedTurns))
+      }
+    }
+    return map
+  }, [turnGrouping, nodeStore, expandedTurns])
+  // Top-level rows: turn groups and loose rows interleaved by anchor seq.
+  const flowRows = useMemo(() => {
+    const rows: Array<
+      | { readonly type: 'turn'; readonly anchor: number; readonly group: TurnGroup }
+      | { readonly type: 'loose'; readonly anchor: number; readonly key: string }
+    > = []
+    for (const group of turnGrouping.turns) rows.push({ type: 'turn', anchor: group.firstAnchorSeq, group })
+    for (const loose of turnGrouping.loose) {
+      rows.push({ type: 'loose', anchor: nodeStore.get(loose.key)?.anchorSeq ?? 0, key: loose.key })
+    }
+    rows.sort((a, b) => a.anchor - b.anchor)
+    return rows
+  }, [turnGrouping, nodeStore])
+  // The running turn's live status nests inside the LAST turn group when it is
+  // open (its process section); otherwise — the running turn owns no container
+  // in this window — it keeps its pre-P1 place at the flow tail.
+  const lastTurnGroup = turnGrouping.turns[turnGrouping.turns.length - 1]
+  const activityInContainer = running === true && lastTurnGroup?.status === 'open'
   // Only turns that HAVE process rows are managed: a tool-free chat turn has
   // no bar/card door, so its reasoning rows must stay visible (they would
   // otherwise hide with no way back).
@@ -471,37 +516,42 @@ export function ChatView({
                 </button>
               </div>
             )}
-            {displayItems.map((item) => {
-              if (item.type === 'summary') {
+            {flowRows.map((row) => {
+              if (row.type === 'turn') {
+                const { group } = row
                 return (
-                  <ProcessSummaryRow
-                    key={`process-summary-${item.turn}`}
-                    turn={item.turn}
-                    stats={item.stats}
-                    expanded={expandedTurns.has(item.turn)}
-                    onToggle={(turn) => { setExpandedTurns(current => toggleIn(current, turn)) }}
-                    t={t}
-                  />
-                )
-              }
-              if (item.type === 'live') {
-                return (
-                  <ProcessLiveRow
-                    key={`process-live-${item.turn}`}
-                    turn={item.turn}
-                    stats={item.stats}
-                    current={item.current}
-                    turnStart={item.turnStart}
-                    expanded={expandedTurns.has(item.turn)}
-                    onToggle={(turn) => { setExpandedTurns(current => toggleIn(current, turn)) }}
+                  <TurnContainer
+                    key={`turn-${group.turn}`}
+                    group={group}
+                    nodes={nodeStore as never}
+                    processItems={processItemsByTurn.get(group.turn) ?? []}
+                    expandedProcess={expandedTurns.has(group.turn)}
+                    onToggleProcess={(turn) => { setExpandedTurns(current => toggleIn(current, turn)) }}
+                    activity={activityInContainer && group === lastTurnGroup
+                      ? <TurnStatus startTime={runningTurnStart} t={t} />
+                      : null}
+                    useSession={useSession}
+                    selectedCallId={selectedCallId}
+                    cwd={cwd}
+                    openFile={openFile}
+                    inspectCall={inspectCall}
+                    forkAt={forkAt}
+                    loadImage={loadImage}
+                    loadVideo={loadVideo}
+                    fileMentions={fileMentions}
+                    sendPrompt={sendPrompt}
+                    bindResolver={bindResolver}
+                    bindTick={bindTick}
+                    autoBindEntries={autoBindEntries}
+                    renderSlot={renderSlot}
                     t={t}
                   />
                 )
               }
               return (
                 <ChatNodeSeat
-                  key={item.key}
-                  nodeKey={item.key}
+                  key={row.key}
+                  nodeKey={row.key}
                   useSession={useSession}
                   selectedCallId={selectedCallId}
                   cwd={cwd}
@@ -523,9 +573,10 @@ export function ChatView({
             {/* No pending placeholders: questions (ui-user-questions) and approvals
               (ApprovalPanel) both take over the composer, so a flow card would
               double-render the same wait. */}
-            {/* Turn-level loading signal: rides the whole running turn (first-token
-              wait, tool execution, streaming) so it never flickers per step. */}
-            {running && <TurnStatus startTime={runningTurnStart} t={t} />}
+            {/* Turn-level loading signal nests inside the running turn's
+              container when it owns one (P1); otherwise it keeps its pre-P1
+              place here at the flow tail. */}
+            {running && !activityInContainer && <TurnStatus startTime={runningTurnStart} t={t} />}
             {pendingSteering.map(item => (
               <PendingSteeringBubble key={item.id} content={item.content} loadImage={loadImage} loadVideo={loadVideo} t={t} />
             ))}

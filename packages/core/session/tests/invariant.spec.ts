@@ -431,3 +431,150 @@ describe('session-log invariants', () => {
     })).not.toThrow()
   })
 })
+
+describe('turn/resume invariants', () => {
+  it('accepts a resume cycle and keeps fresh-turn numbering intact', async () => {
+    const { ctx } = await setup()
+    const session = ctx.sessions.create()
+    expect(() => {
+      session.append('turn/start', { turn: 1 })
+      session.append('step/start', { turn: 1, step: 1 })
+      session.append('step/end', { turn: 1, step: 1 })
+      session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+      session.append('turn/resume', { turn: 1, fromStep: 2 })
+      session.append('step/start', { turn: 1, step: 2 })
+      session.append('step/end', { turn: 1, step: 2 })
+      session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      // The resumed turn's closing restores numbering: the next fresh turn is 2, not 3.
+      session.append('turn/start', { turn: 2 })
+      session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    }).not.toThrow()
+  })
+
+  it('accepts resume after interrupted, error, and max-tokens endings', async () => {
+    const interrupted = (await setup()).ctx.sessions.create()
+    expect(() => {
+      interrupted.append('turn/start', { turn: 1 })
+      interrupted.append('step/start', { turn: 1, step: 1 })
+      interrupted.append('step/end', { turn: 1, step: 1 })
+      interrupted.append('turn/end', { turn: 1, reason: { kind: 'interrupted' } })
+      interrupted.append('turn/resume', { turn: 1, fromStep: 2 })
+      interrupted.append('step/start', { turn: 1, step: 2 })
+      interrupted.append('step/end', { turn: 1, step: 2 })
+      interrupted.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    }).not.toThrow()
+
+    const errored = (await setup()).ctx.sessions.create()
+    expect(() => {
+      errored.append('turn/start', { turn: 1 })
+      errored.append('turn/end', { turn: 1, reason: { kind: 'error', error: { message: 'boom', code: 'UNKNOWN' } } })
+      errored.append('turn/resume', { turn: 1, fromStep: 1 })
+      errored.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    }).not.toThrow()
+
+    const capped = (await setup()).ctx.sessions.create()
+    expect(() => {
+      capped.append('turn/start', { turn: 1 })
+      capped.append('step/start', { turn: 1, step: 1 })
+      capped.append('step/end', { turn: 1, step: 1 })
+      capped.append('turn/end', { turn: 1, reason: { kind: 'max-tokens' } })
+      capped.append('turn/resume', { turn: 1, fromStep: 2 })
+      capped.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    }).not.toThrow()
+  })
+
+  it('supports resume chains: abort again, resume again', async () => {
+    const { ctx } = await setup()
+    const session = ctx.sessions.create()
+    expect(() => {
+      session.append('turn/start', { turn: 1 })
+      session.append('step/start', { turn: 1, step: 1 })
+      session.append('step/end', { turn: 1, step: 1 })
+      session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+      session.append('turn/resume', { turn: 1, fromStep: 2 })
+      session.append('step/start', { turn: 1, step: 2 })
+      session.append('step/end', { turn: 1, step: 2 })
+      session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+      session.append('turn/resume', { turn: 1, fromStep: 3 })
+      session.append('step/start', { turn: 1, step: 3 })
+      session.append('step/end', { turn: 1, step: 3 })
+      session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      session.append('turn/start', { turn: 2 })
+    }).not.toThrow()
+  })
+
+  it('rejects resume while a turn is open, of a non-latest turn, and from step 0', async () => {
+    const open = (await setup()).ctx.sessions.create()
+    open.append('turn/start', { turn: 1 })
+    expect(() => open.append('turn/resume', { turn: 1, fromStep: 1 }))
+      .toThrow(/while turn 1 is still open/)
+
+    const nonLatest = (await setup()).ctx.sessions.create()
+    nonLatest.append('turn/start', { turn: 1 })
+    nonLatest.append('turn/end', { turn: 1, reason: { kind: 'interrupted' } })
+    expect(() => nonLatest.append('turn/resume', { turn: 2, fromStep: 1 }))
+      .toThrow(/expected the latest closed turn 1, got 2/)
+    expect(() => nonLatest.append('turn/resume', { turn: 1, fromStep: 0 }))
+      .toThrow(/must continue from step 1 or later/)
+
+    const fresh = (await setup()).ctx.sessions.create()
+    expect(() => fresh.append('turn/resume', { turn: 1, fromStep: 1 }))
+      .toThrow(/expected the latest closed turn 0, got 1/)
+  })
+
+  it('rejects resume after completed and blocked endings', async () => {
+    const completed = (await setup()).ctx.sessions.create()
+    completed.append('turn/start', { turn: 1 })
+    completed.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    expect(() => completed.append('turn/resume', { turn: 1, fromStep: 1 }))
+      .toThrow(/after a completed ending, which is not resumable/)
+
+    const blocked = (await setup()).ctx.sessions.create()
+    blocked.append('turn/start', { turn: 1 })
+    blocked.append('turn/end', { turn: 1, reason: { kind: 'blocked' } })
+    expect(() => blocked.append('turn/resume', { turn: 1, fromStep: 1 }))
+      .toThrow(/after a blocked ending, which is not resumable/)
+  })
+
+  it('seals an interrupted turn once a fresh turn starts', async () => {
+    const { ctx } = await setup()
+    const session = ctx.sessions.create()
+    session.append('turn/start', { turn: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'interrupted' } })
+    session.append('turn/start', { turn: 2 })
+    session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    expect(() => session.append('turn/resume', { turn: 1, fromStep: 1 }))
+      .toThrow(/expected the latest closed turn 2, got 1/)
+  })
+
+  it('continues step numbering from fromStep inside the resumed turn', async () => {
+    const { ctx } = await setup()
+    const session = ctx.sessions.create()
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    session.append('step/end', { turn: 1, step: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'interrupted' } })
+    session.append('turn/resume', { turn: 1, fromStep: 2 })
+    expect(() => session.append('step/start', { turn: 1, step: 3 }))
+      .toThrow(/expected step 2 in turn 1, got 3/)
+    expect(() => session.append('step/start', { turn: 1, step: 2 })).not.toThrow()
+    session.append('step/end', { turn: 1, step: 2 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  })
+
+  it('replays seeded logs containing resume cycles', async () => {
+    const { ctx } = await setup()
+    expect(() => ctx.sessions.create(SessionId('seeded-resume'), { seed: [
+      { type: 'turn/start', seq: 0, time: 1, data: { turn: 1 } },
+      { type: 'step/start', seq: 1, time: 2, data: { turn: 1, step: 1 } },
+      { type: 'step/end', seq: 2, time: 3, data: { turn: 1, step: 1 } },
+      { type: 'turn/end', seq: 3, time: 4, data: { turn: 1, reason: { kind: 'interrupted' } } },
+      { type: 'turn/resume', seq: 4, time: 5, data: { turn: 1, fromStep: 2 } },
+    ] })).not.toThrow()
+    expect(() => ctx.sessions.create(SessionId('seeded-bad-resume'), { seed: [
+      { type: 'turn/start', seq: 0, time: 1, data: { turn: 1 } },
+      { type: 'turn/end', seq: 1, time: 2, data: { turn: 1, reason: { kind: 'completed' } } },
+      { type: 'turn/resume', seq: 2, time: 3, data: { turn: 1, fromStep: 1 } },
+    ] })).toThrow(InvariantError)
+  })
+})

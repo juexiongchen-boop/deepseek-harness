@@ -9,10 +9,18 @@ import type { Context } from '@deepseek-ai/cordis'
 import { assertNever } from '@deepseek-ai/dsh-llm'
 import type { CallId } from '@deepseek-ai/dsh-llm'
 import type { InvariantFailure, InvariantInstaller } from '@deepseek-ai/dsh-invariants'
-import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session'
 import { TOOL_NOT_STARTED } from './repair.ts'
 
 const PACKAGE_NAME = '@deepseek-ai/dsh-session'
+
+/** Turn endings after which a `turn/resume` may reopen the turn. */
+const RESUMABLE_TURN_END_KINDS: ReadonlySet<TurnEndReason['kind']> = new Set([
+  'aborted',
+  'error',
+  'interrupted',
+  'max-tokens',
+])
 
 /** Cordis companion plugin name. */
 export const name = 'session-invariant'
@@ -26,12 +34,14 @@ interface SessionTrace {
   openStep: number | null
   nextTurn: number
   nextStep: number
+  /** The most recent turn closing — the resume eligibility record. */
+  lastEnd: { turn: number; kind: TurnEndReason['kind'] } | null
   pendingCalls: Set<CallId>
 }
 
 /** One accepted event's deferred mutation of a committed session trace. */
 interface SessionTraceTransition {
-  scalars: Pick<SessionTrace, 'lastSeq' | 'openTurn' | 'openStep' | 'nextTurn' | 'nextStep'>
+  scalars: Pick<SessionTrace, 'lastSeq' | 'openTurn' | 'openStep' | 'nextTurn' | 'nextStep' | 'lastEnd'>
   pendingCalls:
     | { kind: 'none' }
     | { kind: 'add' | 'delete'; callId: CallId }
@@ -64,6 +74,7 @@ function validateEvent(
   let openStep = trace.openStep
   let nextTurn = trace.nextTurn
   let nextStep = trace.nextStep
+  let lastEnd = trace.lastEnd
   let pendingCalls: SessionTraceTransition['pendingCalls'] = { kind: 'none' }
 
   // Context and plugin-owned log-only events may be appended between model
@@ -89,6 +100,29 @@ function validateEvent(
       }
       openTurn = null
       nextTurn += 1
+      lastEnd = { turn: event.data.turn, kind: event.data.reason.kind }
+      break
+    }
+    case 'turn/resume': {
+      if (trace.openTurn !== null) {
+        fail(`turn/resume ${event.data.turn} while turn ${trace.openTurn} is still open`)
+      }
+      if (event.data.turn !== trace.nextTurn - 1) {
+        fail(`turn/resume expected the latest closed turn ${trace.nextTurn - 1}, got ${event.data.turn}`)
+      }
+      if (trace.lastEnd === null || trace.lastEnd.turn !== event.data.turn) {
+        fail(`turn/resume ${event.data.turn} has no preceding turn/end`)
+      } else if (!RESUMABLE_TURN_END_KINDS.has(trace.lastEnd.kind)) {
+        fail(`turn/resume ${event.data.turn} after a ${trace.lastEnd.kind} ending, which is not resumable`)
+      }
+      if (event.data.fromStep < 1) {
+        fail(`turn/resume ${event.data.turn} must continue from step 1 or later, got ${event.data.fromStep}`)
+      }
+      openTurn = event.data.turn
+      // Rewind so the resumed turn's own turn/end restores the pre-interruption
+      // numbering: the next fresh turn stays turn + 1, never turn + 2.
+      nextTurn = event.data.turn
+      nextStep = event.data.fromStep
       break
     }
     case 'step/start': {
@@ -160,7 +194,7 @@ function validateEvent(
       break
   }
   return {
-    scalars: { lastSeq: event.seq, openTurn, openStep, nextTurn, nextStep },
+    scalars: { lastSeq: event.seq, openTurn, openStep, nextTurn, nextStep, lastEnd },
     pendingCalls,
   }
 }
@@ -201,6 +235,7 @@ const install: InvariantInstaller = Object.assign((ctx: Context, fail: Invariant
     openStep: null,
     nextTurn: 1,
     nextStep: 1,
+    lastEnd: null,
     pendingCalls: new Set(),
   })
 

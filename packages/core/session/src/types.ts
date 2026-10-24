@@ -250,6 +250,17 @@ export interface SessionEventMap {
    * reported live and does not prevent later work.
    */
   'turn/end': { turn: number; reason: TurnEndReason }
+  /**
+   * Reopens the latest closed turn `turn` to continue it from `fromStep`
+   * after a resumable ending (`aborted` / `error` / `interrupted` /
+   * `max-tokens`). The turn number does not advance: a resumed turn keeps
+   * its identity, and its closing `turn/end` leaves the next fresh turn at
+   * `turn + 1`, as if the interruption never split the flow. Only the most
+   * recently closed turn is resumable — starting a fresh turn seals every
+   * earlier interruption. Resuming may chain: a turn aborted again after a
+   * resume stays resumable.
+   */
+  'turn/resume': { turn: number; fromStep: number }
   /** Opens step `step` of turn `turn` — one model call plus the tool executions it requested. */
   'step/start': { turn: number; step: number }
   /** Closes step `step` of turn `turn`. */

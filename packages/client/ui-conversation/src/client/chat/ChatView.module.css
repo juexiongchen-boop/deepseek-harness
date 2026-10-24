@@ -70,6 +70,115 @@
   border-radius: 6px;
 }
 
+/* Turn container (对话体验重构 P1): one card per agent turn — header with
+   轮号/状态/耗时, question area, document answer area, folded process
+   section, tail footer. Neutral tokens only; skins adapt via data-turn-*
+   hooks (spec R7) without touching structure. */
+.turnContainer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 14px;
+}
+
+.turnHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+
+.turnBadge {
+  flex: none;
+  font: var(--dsw-font-s-strong-14);
+  color: var(--dsw-alias-label-primary);
+}
+
+.turnExcerpt {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.turnState {
+  flex: none;
+  font-size: 12px;
+  color: var(--dsw-alias-label-caption);
+}
+
+.turnState[data-state='running'] {
+  color: var(--dsw-static-deepseek-500);
+}
+
+.turnState[data-state='interrupted'],
+.turnState[data-state='error'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.turnDuration {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-caption);
+}
+
+.turnQuestion {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 14px 0;
+}
+
+.turnAnswer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.turnQuestion + .turnAnswer {
+  padding-top: 12px;
+}
+
+.turnProcess {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 14px 12px;
+}
+
+.turnTail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 14px 12px;
+}
+
+/* Breakpoint marker (路线 B): divider between the aborted segment and the
+   resumed continuation inside one turn container. */
+.turnBreakpoint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 14px 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.turnBreakpoint::before,
+.turnBreakpoint::after {
+  content: '';
+  flex: 1 1 auto;
+  border-top: 1px dashed var(--dsw-alias-border-l2);
+}
+
 /* Selection still sets data-selected for details linkage; no outline —
    tool rows match Think chrome (no selected ring). */
 
