@@ -12,7 +12,6 @@ import type { TurnGroup } from './turn-grouping.ts'
 import type { ProcessDisplayItem } from './process-display.ts'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { ProcessLiveRow, ProcessSummaryRow } from './ProcessSummaryRow.tsx'
-import { DocumentAnswerContext } from './document-answer-context.ts'
 import { formatRunDuration } from './message-chrome.ts'
 import css from './ChatView.module.css'
 
@@ -129,9 +128,7 @@ export const TurnContainer = memo(function TurnContainer({
       )}
       {group.answerKeys.length > 0 && (
         <div className={css.turnAnswer} data-turn-section="answer">
-          <DocumentAnswerContext.Provider value={true}>
-            {group.answerKeys.map(key => <ChatNodeSeat key={key} nodeKey={key} {...seat} />)}
-          </DocumentAnswerContext.Provider>
+          {group.answerKeys.map(key => <ChatNodeSeat key={key} nodeKey={key} {...seat} />)}
         </div>
       )}
       {(processItems.length > 0 || activity !== null) && (

@@ -9,7 +9,7 @@
 // their branch action is enabled only when the node is also the completed
 // turn's transcript tail. Think / tool-head-only nodes stay chrome-free.
 
-import { memo, useContext, useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import type { AssistantBlock } from '@deepseek-ai/dsh-client-runtime/client'
 import { JsonBlock, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -17,7 +17,6 @@ import type { MarkdownFileMentions, UiBindResolver, UiEntry } from '@deepseek-ai
 import { ImageGallery, type ImageLoader, VideoGallery, type VideoLoader } from '@deepseek-ai/dsh-client-ui-attachment'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { messageImageLabels, messageVideoLabels } from '../image-labels.ts'
-import { DocumentAnswerContext } from './document-answer-context.ts'
 import { ReasoningRow } from './ReasoningRow.tsx'
 import css from './AssistantMarkdown.module.css'
 
@@ -60,9 +59,6 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
 }: AssistantMarkdownProps) {
   const imageLoader = loadImage ?? (() => Promise.reject(new Error(t('image.serviceUnavailable'))))
   const videoLoader = loadVideo ?? (() => Promise.reject(new Error(t('video.serviceUnavailable'))))
-  // 对话体验重构 P2: a turn container's answer section opts out of the
-  // settle-time card regrouping — the closing answer flows as one document.
-  const documentAnswer = useContext(DocumentAnswerContext)
   // Stable per locale revision (t identity changes on switch): a fresh object
   // per render would rebuild MarkdownText's component table every chunk.
   const codeLabels = useMemo(() => ({ copyLabel: t('copy'), copiedLabel: t('copied') }), [t])
@@ -111,7 +107,6 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
             bindResolver={bindResolver}
             bindTick={bindTick}
             autoBindEntries={i === lastTextIndex ? autoBindEntries : undefined}
-            modularizePlan={!documentAnswer}
           />,
         )
         break
