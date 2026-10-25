@@ -1,0 +1,143 @@
+/* 聚焦细条 (conversation.input.dock occupant): one 34px row above the composer
+   card. Amber = 「需要注意」 semantics (focus/star), everything else quiet.
+   Theme-aware through the same dsw alias tokens the sidebar section uses. */
+
+.strip {
+  --strip-star: var(--dsw-static-amber-500, #f59e0b);
+  --strip-accent: var(--dsw-alias-brand-primary-new-colorprimary-new-color, var(--dsw-alias-brand-primary, #417ee6));
+  /* 宽度轴：细条必须与输入卡同宽。输入卡 = max-width(--dsh-composer-card-max-width)
+     且左右各留 --dsh-composer-side-clearance 净空；细条照抄同一条公式并居中，
+     这样任意窗口宽度下两者恒等（细条原先无宽度约束，被 flex 拉满整列导致两侧溢出）。 */
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--dsh-composer-side-clearance));
+  max-width: var(--dsh-composer-card-max-width);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 5px 12px;
+  margin: 0 auto 6px;
+  /* 不透明底：把原来的「amber 11% alpha → 透明」按页面底色做等效合成，
+     得到同观感的实色渐变（不再透出下层内容）。混合基准取 --dsw-alias-bg-base，
+     浅色皮肤下 = 白，深色皮肤下自动跟着变，不硬编码色值。 */
+  border: 1px solid color-mix(in srgb, var(--strip-star) 34%, var(--dsw-alias-bg-base));
+  border-radius: 9px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--strip-star) 11%, var(--dsw-alias-bg-base)),
+    var(--dsw-alias-bg-base) 72%
+  );
+  font-size: 11.5px;
+  line-height: 1.45;
+  min-width: 0;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--dsw-static-amber-600, #d97706);
+}
+
+.eyebrowIdle {
+  color: var(--dsw-alias-label-tertiary, #9aa3ad);
+}
+
+.items {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+
+.itemText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 类别标记: work = accent dot, idea = lighter dot, reflection = hollow ring. */
+.mark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.markWork {
+  background: var(--strip-accent);
+}
+
+.markIdea {
+  background: color-mix(in srgb, var(--strip-accent) 45%, white);
+}
+
+.markReflection {
+  background: transparent;
+  border: 1.5px solid var(--strip-accent);
+  width: 6px;
+  height: 6px;
+}
+
+.empty {
+  color: var(--dsw-alias-label-tertiary, #9aa3ad);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spacer {
+  flex: 1;
+  min-width: 4px;
+}
+
+.record {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.input {
+  width: 148px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--dsw-alias-label-tertiary, #9aa3ad);
+}
+
+.input:focus {
+  border-color: color-mix(in srgb, var(--strip-accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--strip-accent) 12%, transparent);
+}
+
+@media (max-width: 720px) {
+  .input {
+    width: 104px;
+  }
+
+  .items {
+    gap: 8px;
+  }
+}

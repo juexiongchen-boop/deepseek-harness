@@ -10,6 +10,10 @@ import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls the ui-sidebar SlotMap merge ('sidebar.todo').
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
+// Type-only: pulls the ui-conversation SlotMap merge ('conversation.input.dock').
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+// Type-only: pulls the ui-layout SlotMap merge ('shell.overlay').
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 // Type-only: pulls the `ctx.remote` Context merge.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
@@ -17,11 +21,23 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: the generated todoBoard Remote namespace merge.
 import type {} from '@deepseek-ai/dsh-todo-board/remote'
 import type { TodoItem } from '@deepseek-ai/dsh-todo-board/types'
-import type { TodoBoardRegistrationInjected } from './contract.ts'
+import type { FocusStripRegistrationInjected, TodoBoardRegistrationInjected, TodoCardsRegistrationInjected } from './contract.ts'
 import { TodoBoard } from './TodoBoard.tsx'
+import { FocusStrip } from './FocusStrip.tsx'
+import { TodoCards } from './cards/TodoCards.tsx'
 import { en, zh, type TodoKey } from './locales.ts'
 
-export type { TodoBoardHooks, TodoBoardInjected, TodoBoardRegistrationInjected } from './contract.ts'
+export type {
+  FocusStripHooks,
+  FocusStripInjected,
+  FocusStripRegistrationInjected,
+  TodoBoardHooks,
+  TodoBoardInjected,
+  TodoBoardRegistrationInjected,
+  TodoCardsHooks,
+  TodoCardsInjected,
+  TodoCardsRegistrationInjected,
+} from './contract.ts'
 export type { TodoKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -128,8 +144,18 @@ export function apply(ctx: ClientContext): void {
         if (!carried.value.ok) throw new Error(carried.value.error.message)
         return carried.value.value.ideas
       },
-      add: async (dir, text): Promise<TodoItem> => {
-        const carried = await remote.add(dir !== undefined ? { cwd: dir, text } : { text })
+      listBoard: async (dir) => {
+        const carried = await remote.list(dir !== undefined ? { cwd: dir } : {})
+        if (!carried.ok) throw new Error(carried.error.message)
+        if (!carried.value.ok) throw new Error(carried.value.error.message)
+        return carried.value.value.items
+      },
+      add: async (dir, text, category): Promise<TodoItem> => {
+        const carried = await remote.add(
+          dir !== undefined
+            ? (category !== undefined ? { cwd: dir, text, category } : { cwd: dir, text })
+            : (category !== undefined ? { text, category } : { text }),
+        )
         if (!carried.ok) throw new Error(carried.error.message)
         if (!carried.value.ok) throw new Error(carried.value.error.message)
         return carried.value.value.item
@@ -139,6 +165,12 @@ export function apply(ctx: ClientContext): void {
         if (!carried.ok) throw new Error(carried.error.message)
         if (!carried.value.ok) throw new Error(carried.value.error.message)
         return carried.value.value.item
+      },
+      setFocus: async (dir, id, focused) => {
+        const carried = await remote.setFocus(dir !== undefined ? { cwd: dir, id, focused } : { id, focused })
+        if (!carried.ok) throw new Error(carried.error.message)
+        if (!carried.value.ok) throw new Error(carried.value.error.message)
+        return carried.value.value
       },
       edit: async (dir, id, text): Promise<TodoItem> => {
         const carried = await remote.edit(dir !== undefined ? { cwd: dir, id, text } : { id, text })
@@ -185,4 +217,93 @@ export function apply(ctx: ClientContext): void {
       },
     }),
   }, TodoBoard))
+
+  // 聚焦细条：composer 卡片上方独占一行（'conversation.input.dock' 的文档语义正是
+  // 「需要自己一行的内容，如 todo strip」）。纯展示今日聚焦 + 快速记录，不做聚焦操作。
+  ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+    name: 'conversation.input.dock',
+    id: 'todo-focus-strip',
+    order: -10,
+    locale: NS,
+    inject: (): FocusStripRegistrationInjected => ({
+      hooks: { boardVersion },
+      list: async () => {
+        const carried = await remote.list({})
+        if (!carried.ok) throw new Error(carried.error.message)
+        if (!carried.value.ok) throw new Error(carried.value.error.message)
+        return carried.value.value.items
+      },
+      add: async (text) => {
+        const carried = await remote.add({ text })
+        if (!carried.ok) throw new Error(carried.error.message)
+        if (!carried.value.ok) throw new Error(carried.value.error.message)
+        return carried.value.value.item
+      },
+    }),
+  }, FocusStrip))
+
+  // 三张卡（晨间/收尾/周报）挂在 frame 级浮层座位：'shell.overlay' 是 list 座位、
+  // 默认点击穿透，卡片自己的遮罩再把指针事件接回来。小助手通过 window 事件
+  // 'todoBoard/open-card' 打开完整卡（M5b），应用内入口走同一条路。
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay',
+    id: 'todo-cards',
+    locale: NS,
+    inject: (): TodoCardsRegistrationInjected => ({
+      hooks: { boardVersion },
+      morningCard: async () => {
+        const carried = await remote.morningCard({})
+        if (!carried.ok) throw new Error(carried.error.message)
+        if (!carried.value.ok) throw new Error(carried.value.error.message)
+        return carried.value.value
+      },
+      eveningCard: async () => {
+        const carried = await remote.eveningCard({})
+        if (!carried.ok) throw new Error(carried.error.message)
+        if (!carried.value.ok) throw new Error(carried.value.error.message)
+        return carried.value.value
+      },
+      weeklyReport: async (weekOffset) => {
+        const carried = await remote.weeklyReport(weekOffset !== undefined ? { weekOffset } : {})
+        if (!carried.ok) throw new Error(carried.error.message)
+        if (!carried.value.ok) throw new Error(carried.value.error.message)
+        return carried.value.value
+      },
+      actions: {
+        add: async (text, category) => {
+          const carried = await remote.add(category !== undefined ? { text, category } : { text })
+          if (!carried.ok) throw new Error(carried.error.message)
+          if (!carried.value.ok) throw new Error(carried.value.error.message)
+          return carried.value.value.item
+        },
+        toggle: async (id) => {
+          const carried = await remote.toggle({ id })
+          if (!carried.ok) throw new Error(carried.error.message)
+          if (!carried.value.ok) throw new Error(carried.value.error.message)
+          return carried.value.value.item
+        },
+        setFocus: async (id, focused) => {
+          const carried = await remote.setFocus({ id, focused })
+          if (!carried.ok) throw new Error(carried.error.message)
+          if (!carried.value.ok) throw new Error(carried.value.error.message)
+          return carried.value.value
+        },
+        addHarvest: async (todoId, text) => {
+          const carried = await remote.addHarvest({ todoId, text })
+          if (!carried.ok) throw new Error(carried.error.message)
+          if (!carried.value.ok) throw new Error(carried.value.error.message)
+        },
+        rollover: async (id, action) => {
+          const carried = await remote.rollover({ id, action })
+          if (!carried.ok) throw new Error(carried.error.message)
+          if (!carried.value.ok) throw new Error(carried.value.error.message)
+        },
+        dismissDueBanner: async () => {
+          const carried = await remote.dismissDueBanner({})
+          if (!carried.ok) throw new Error(carried.error.message)
+          if (!carried.value.ok) throw new Error(carried.value.error.message)
+        },
+      },
+    }),
+  }, TodoCards))
 }

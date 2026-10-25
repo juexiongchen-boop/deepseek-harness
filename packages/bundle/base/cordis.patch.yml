@@ -369,6 +369,10 @@
       config:
         allowParallelInProgress: true
 
+    # 对话即入口: 待办板的模型侧四件套（读/记/勾/聚焦），与侧栏共用同一块全局板。
+    - id: tool-todo-board
+      name: '@deepseek-ai/dsh-tool-todo-board'
+
     # Persisted same-session goals reach the model and the slash menu here; the
     # domain, driver, and `/goal` command are above.
     - id: tool-goal

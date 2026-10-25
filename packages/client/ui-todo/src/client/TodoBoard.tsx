@@ -99,9 +99,50 @@ function BackIcon(): JSX.Element {
   )
 }
 
+/** 星标 line icon: today's focus (filled by the .starOn class). */
+function StarIcon(): JSX.Element {
+  return (
+    <svg {...ICON_PROPS} className={css.starIcon}>
+      <path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" />
+    </svg>
+  )
+}
+
+/** 清理 line icon: the header's clear-completed action. */
+function SweepIcon(): JSX.Element {
+  return (
+    <svg {...ICON_PROPS} width={13} height={13}>
+      <path d="M4 7h16M9.5 7V5h5v2M6.5 7l.9 12.2A1.4 1.4 0 0 0 8.8 20.5h6.4a1.4 1.4 0 0 0 1.4-1.3L17.5 7M10.5 11v5M13.5 11v5" />
+    </svg>
+  )
+}
+
+/** Local 'YYYY-MM-DD' — the same key the host stores in `focus_date`. */
+function localDateKey(ms: number): string {
+  const d = new Date(ms)
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${m}-${day}`
+}
+
+/** 类别标记: solid dot (work), lighter dot (idea), hollow ring (reflection). */
+function CategoryMark({ category }: { category: IdeaItem['category'] }): JSX.Element {
+  return (
+    <i
+      className={clsx(
+        css.catMark,
+        category === 'work' && css.catWork,
+        category === 'idea' && css.catIdea,
+        category === 'reflection' && css.catReflection,
+      )}
+      aria-hidden
+    />
+  )
+}
+
 /** The sidebar todo-board section. */
 export function TodoBoard({
-  useCwd, useBoardVersion, listIdeas, add, toggle, edit, remove, clearDone,
+  useCwd, useBoardVersion, listIdeas, add, toggle, setFocus, edit, remove, clearDone,
   addThought, confirmProposal, rejectProposal, requestIncubate, t,
 }: TodoBoardProps): JSX.Element {
   const cwd = useCwd(u => u)
@@ -165,6 +206,17 @@ export function TodoBoard({
       .then((item) => { patchItem(id, prev => ({ ...prev, done: item.done })) })
       .catch(() => {})
   }, [cwd, toggle, patchItem])
+
+  /**
+   * Star / unstar today's focus. The sidebar stars and the morning card's
+   * rolled-over stars are the same state source; the host rejects a fourth
+   * open focus item, and the UI grays the remaining stars when three are set.
+   */
+  const onFocus = useCallback((id: string, focused: boolean): void => {
+    setFocus(cwd, id, focused)
+      .then(({ item }) => { patchItem(id, prev => ({ ...prev, focusDate: item.focusDate })) })
+      .catch(() => {})
+  }, [cwd, setFocus, patchItem])
 
   const onRemove = useCallback((id: string): void => {
     remove(cwd, id)
@@ -282,6 +334,10 @@ export function TodoBoard({
   const openCount = items.reduce((n, i) => n + (i.done ? 0 : 1), 0)
   const hasDone = items.some(i => i.done)
   const pendingCount = items.filter(i => !i.done && i.incubationStatus === 'proposed' && i.pendingProposal !== undefined).length
+  // 今日聚焦: date-keyed, so yesterday's stars read as unfocused without cleanup.
+  const today = localDateKey(Date.now())
+  const focusCount = items.filter(i => !i.done && i.focusDate === today).length
+  const focusFull = focusCount >= 3
 
   return (
     <section className={css.root} aria-label={t('title')}>
@@ -291,6 +347,9 @@ export function TodoBoard({
         {pendingCount > 0 && (
           <span className={clsx(css.badge, css.badgePending)} title={t('pending.badge')}><ClockIcon />{pendingCount}</span>
         )}
+        <span className={css.focusBadge} title={focusFull ? t('focus.full') : t('focus.star')}>
+          <StarIcon />{t('focus.badge', { count: focusCount })}
+        </span>
         <span className={css.spacer} />
         <button
           type="button"
@@ -300,24 +359,27 @@ export function TodoBoard({
           disabled={!hasDone}
           onClick={onClearDone}
         >
-          🧹
+          <SweepIcon />
         </button>
       </div>
       <div className={css.box}>
         <div className={css.list} ref={listRef}>
           {items.length === 0 ? (
             <div className={css.empty}>
-              <span className={css.emptyGlyph}>📝</span>
+              <span className={css.emptyGlyph}><ListIcon /></span>
               <span>{t('empty')}</span>
             </div>
           ) : (
             displayOrder(items).map((item) => {
               const isProposed = !item.done && item.incubationStatus === 'proposed' && item.pendingProposal !== undefined
               const isExpanded = expandedId === item.id
+              const isDue = !item.done && typeof item.dueAt === 'number' && localDateKey(item.dueAt) === today
+              const isFocused = !item.done && item.focusDate === today
+              const starDisabled = !isFocused && focusFull
               return (
                 <div key={item.id} className={clsx(css.rowWrap, isProposed && css.rowWrapPending)}>
                   <div
-                    className={clsx(css.item, item.done && css.done)}
+                    className={clsx(css.item, item.done && css.done, isDue && css.itemDue)}
                     onClick={() => {
                       if (editing !== null) return
                       if (isProposed) openCard(item.id)
@@ -327,8 +389,10 @@ export function TodoBoard({
                       if (editing?.id !== item.id) setEditing({ id: item.id, draft: item.text })
                     }}
                   >
+                    {/* 待确认行不再画盒子图标（用户 2026-10-25：多余）。留 16px 空占位，
+                        保证行首类别标记与其它行对齐，而不是被图标撑开或错位。 */}
                     {isProposed ? (
-                      <span className={css.boxIcon} aria-hidden>📦</span>
+                      <span className={css.iconSpacer} aria-hidden />
                     ) : (
                       <button
                         type="button"
@@ -340,6 +404,7 @@ export function TodoBoard({
                         {item.done ? <IconCheckOutline16 size={10} /> : null}
                       </button>
                     )}
+                    <CategoryMark category={item.category} />
                     {editing?.id === item.id ? (
                       <>
                         <input
@@ -372,6 +437,7 @@ export function TodoBoard({
                     ) : (
                       <>
                         <span className={css.label} title={`${item.text} · ${t('edit.hint')}`}>{item.text}</span>
+                        {isDue && <span className={css.duePill}>{t('due.today')}</span>}
                         {item.thoughtCount > 0 && (
                           <span className={css.ideaBadge} aria-hidden><BulbIcon />{item.thoughtCount}</span>
                         )}
@@ -381,6 +447,19 @@ export function TodoBoard({
                         )}
                         {!item.done && item.incubationStatus === 'confirmed' && (
                           <span className={css.pillConfirmed}>{t('status.confirmed')}</span>
+                        )}
+                        {!item.done && (
+                          <button
+                            type="button"
+                            className={clsx(css.star, isFocused ? css.starOn : starDisabled ? css.starMuted : css.starOff)}
+                            title={isFocused ? t('focus.unstar') : starDisabled ? t('focus.full') : t('focus.star')}
+                            aria-label={isFocused ? t('focus.unstar') : t('focus.star')}
+                            aria-pressed={isFocused}
+                            disabled={starDisabled}
+                            onClick={(e) => { e.stopPropagation(); onFocus(item.id, !isFocused) }}
+                          >
+                            <StarIcon />
+                          </button>
                         )}
                         <button
                           type="button"

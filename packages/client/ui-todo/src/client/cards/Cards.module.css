@@ -1,0 +1,526 @@
+/* Habit-loop cards: morning / evening / weekly, rendered in the frame overlay
+   (shell.overlay). Values mirror styles/tokens.ts (design 文档 v1): cards own
+   their look, so the palette is literal here rather than skin aliases. */
+
+/* Overlay shell: centred, dim-backed, click-outside closes. */
+.mask {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 8vh 16px 24px;
+  background: rgba(15, 23, 42, 0.32);
+  pointer-events: auto;
+  z-index: 40;
+  animation: mask-in 160ms ease-out;
+}
+
+@keyframes mask-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.card {
+  /* Amalfi ramp + restricted accents (tokens.ts). */
+  --c-blue600: #0066fe;
+  --c-blue500: #3183ff;
+  --c-blue300: #8bb9ff;
+  --c-blue200: #d7e8ff;
+  --c-blue50: #f1f6ff;
+  --c-tile700: #2e5aa7;
+  --c-citrus500: #ffa62b;
+  --c-cream300: #f8e6a0;
+  --c-ink900: #0f172a;
+  --c-ink500: #64748b;
+  --c-ink400: #94a3b8;
+  --c-ink300: #cbd5e1;
+  width: 388px;
+  max-width: 100%;
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--c-blue200) 90%, transparent);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #ffffff 55%, color-mix(in srgb, var(--c-blue50) 55%, transparent));
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--c-tile700) 8%, transparent);
+  font-family: "Sora", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--c-ink900);
+  animation: card-in 180ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+.head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 16px 18px 14px;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--c-blue600) 10%, transparent), color-mix(in srgb, var(--c-blue300) 5%, transparent) 50%, transparent 82%);
+  border-bottom: 1px solid color-mix(in srgb, var(--c-blue200) 55%, transparent);
+}
+
+.title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--c-tile700);
+}
+
+.headMeta {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--c-ink400);
+  letter-spacing: 0.02em;
+}
+
+.headSpacer {
+  flex: 1;
+}
+
+.close {
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--c-ink400);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.close:hover {
+  background: color-mix(in srgb, var(--c-blue200) 45%, transparent);
+  color: var(--c-ink900);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 4px;
+}
+
+/* 记录区: category segment + input, pinned at the top of the card. */
+.inputZone {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 14px 18px;
+  border-bottom: 1px solid color-mix(in srgb, var(--c-blue200) 45%, transparent);
+}
+
+.seg {
+  flex: none;
+  display: inline-flex;
+  border: 1px solid color-mix(in srgb, var(--c-blue300) 60%, transparent);
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.segOption {
+  padding: 4px 9px;
+  border: none;
+  background: transparent;
+  color: var(--c-ink500);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segOption[aria-pressed="true"] {
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--c-blue600), var(--c-blue500));
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 11px;
+  border: 1px solid color-mix(in srgb, var(--c-blue300) 55%, transparent);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--c-ink900);
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--c-ink400);
+}
+
+.input:focus {
+  border-color: var(--c-breeze400, #86c5ff);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-blue600) 9%, transparent);
+}
+
+/* Section: label + rows. */
+.section {
+  padding: 9px 18px 9px;
+}
+
+.section + .section {
+  padding-top: 13px;
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--c-ink500);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--c-ink900);
+}
+
+.row + .row {
+  margin-top: 2px;
+}
+
+.row:hover {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c-blue50) 90%, transparent), color-mix(in srgb, var(--c-blue50) 25%, transparent));
+}
+
+.rowDue {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c-cream300) 55%, transparent), transparent 85%);
+  border: 1px solid color-mix(in srgb, var(--c-citrus500) 28%, transparent);
+}
+
+.rowDone {
+  color: var(--c-ink400);
+}
+
+.rowDone .rowText {
+  text-decoration: line-through;
+}
+
+.rowText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.check {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1.5px solid var(--c-ink300);
+  border-radius: 5px;
+  background: #ffffff;
+  color: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.check[aria-pressed="true"] {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--c-blue600), var(--c-blue500));
+}
+
+.catMark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.catWork {
+  background: var(--c-blue600);
+}
+
+.catIdea {
+  background: color-mix(in srgb, var(--c-blue300) 100%, transparent);
+}
+
+.catReflection {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+  border: 1.5px solid var(--c-tile700);
+}
+
+.duePill {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #b45309;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c-cream300) 55%, transparent), color-mix(in srgb, var(--c-cream300) 15%, transparent));
+  border: 1px solid color-mix(in srgb, var(--c-citrus500) 28%, transparent);
+}
+
+/* Star: the card's second focus entry (same state source as the sidebar). */
+.star {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--c-ink300);
+}
+
+.starOn {
+  color: var(--c-citrus500);
+}
+
+.starOn svg {
+  fill: currentColor;
+}
+
+.starMuted {
+  color: color-mix(in srgb, var(--c-ink300) 45%, transparent);
+  cursor: not-allowed;
+}
+
+.star:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--c-blue200) 45%, transparent);
+}
+
+/* 昨天你写下的一句话 / 本周沉淀的一句话: the user's own words, serif. */
+.quote {
+  margin: 8px 0 2px;
+  padding: 10px 13px;
+  border-left: 3px solid var(--c-tile700);
+  border-radius: 0 8px 8px 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c-blue500) 9%, transparent), transparent 88%);
+  font-family: "Noto Serif SC", "Songti SC", "SimSun", serif;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--c-ink900);
+}
+
+.quoteSource {
+  display: block;
+  margin-top: 5px;
+  font-family: "Sora", "Noto Sans SC", sans-serif;
+  font-size: 9.5px;
+  color: var(--c-ink400);
+}
+
+/* 积累句 tri-state inside the closing card. */
+.harvestDraft,
+.harvestTouched {
+  width: calc(100% - 36px);
+  margin: 4px 0 10px 36px;
+  padding: 7px 11px;
+  border: 1px dashed var(--c-ink300);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.65);
+  font-size: 11.5px;
+  font-family: inherit;
+  outline: none;
+}
+
+.harvestDraft {
+  color: var(--c-ink400);
+}
+
+.harvestTouched {
+  color: var(--c-ink900);
+  background: rgba(255, 255, 255, 0.95);
+  border-color: var(--c-blue300);
+}
+
+.harvestSettled {
+  margin: 4px 0 10px 36px;
+  padding: 7px 11px;
+  border-left: 3px solid var(--c-blue500);
+  border-radius: 0 7px 7px 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c-blue300) 20%, transparent), transparent 90%);
+  font-family: "Noto Serif SC", "Songti SC", "SimSun", serif;
+  font-size: 11.5px;
+  line-height: 1.8;
+}
+
+.collapse {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: none;
+  background: transparent;
+  color: var(--c-ink500);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.collapse strong {
+  color: var(--c-blue600);
+  font-weight: 600;
+}
+
+.collapseHint {
+  color: var(--c-ink400);
+  font-size: 9.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  font-size: 11.5px;
+  color: var(--c-ink400);
+  padding: 2px 0 4px;
+}
+
+/* 去处 tri-state: three buttons, none preselected. */
+.goRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0 8px 36px;
+}
+
+.goButton {
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--c-blue200) 90%, transparent);
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--c-ink500);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.goButton[aria-pressed="true"] {
+  color: var(--c-tile700);
+  border-color: color-mix(in srgb, var(--c-blue300) 80%, transparent);
+  background: color-mix(in srgb, var(--c-blue50) 80%, transparent);
+}
+
+.foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px 18px;
+  border-top: 1px solid color-mix(in srgb, var(--c-blue200) 45%, transparent);
+}
+
+.primary {
+  padding: 9px 20px;
+  border: none;
+  border-radius: 9px;
+  background: linear-gradient(135deg, var(--c-blue600), var(--c-blue500));
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--c-blue600) 18%, transparent);
+}
+
+.primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ghost {
+  padding: 9px 16px;
+  border: 1px solid color-mix(in srgb, var(--c-blue200) 90%, transparent);
+  border-radius: 9px;
+  background: #ffffff;
+  color: var(--c-ink500);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.footSpacer {
+  flex: 1;
+}
+
+/* 元信息行: the only place numbers may stand alone. */
+.meta {
+  padding: 14px 14px 16px;
+  border-top: 1px solid color-mix(in srgb, var(--c-blue200) 45%, transparent);
+  text-align: center;
+  font-size: 10px;
+  color: var(--c-ink400);
+  letter-spacing: 0.02em;
+}
+
+/* Weekly category group heading: named group, no counts. */
+.group {
+  margin: 10px 0 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--c-ink400);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.group:first-child {
+  margin-top: 0;
+}
+
+.ideaRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.statusTag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--c-tile700);
+  background: color-mix(in srgb, var(--c-blue50) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c-blue200) 90%, transparent);
+}
+
+@media (max-width: 520px) {
+  .card {
+    width: 100%;
+  }
+
+  .mask {
+    padding: 5vh 10px 16px;
+  }
+}

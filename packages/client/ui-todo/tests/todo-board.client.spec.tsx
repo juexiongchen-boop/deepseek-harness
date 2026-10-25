@@ -23,8 +23,29 @@ const t = makeTranslate(zh, commonZh) as never
 
 const CWD = 'F:/sandbox-workspace'
 
+/** Local 'YYYY-MM-DD', mirroring the host's focus_date key. */
+function localToday(): string {
+  const d = new Date()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${m}-${day}`
+}
+
 function idea(id: string, text: string, done = false, createdAt = 0, over: Partial<IdeaItem> = {}): IdeaItem {
-  return { id, text, done, createdAt, incubationStatus: 'pending', thoughts: [], thoughtCount: 0, ...over }
+  return {
+    id,
+    text,
+    done,
+    createdAt,
+    category: 'idea',
+    dueAt: null,
+    completedAt: null,
+    focusDate: null,
+    incubationStatus: 'pending',
+    thoughts: [],
+    thoughtCount: 0,
+    ...over,
+  }
 }
 
 function thought(id: string, todoId: string, text: string, source: ThoughtItem['source'] = 'user'): ThoughtItem {
@@ -49,6 +70,7 @@ interface Harness {
     listIdeas: ReturnType<typeof vi.fn>
     add: ReturnType<typeof vi.fn>
     toggle: ReturnType<typeof vi.fn>
+    setFocus: ReturnType<typeof vi.fn>
     edit: ReturnType<typeof vi.fn>
     remove: ReturnType<typeof vi.fn>
     clearDone: ReturnType<typeof vi.fn>
@@ -125,6 +147,16 @@ function harness(initial: IdeaItem[]): Harness {
       if (found === undefined) throw new Error('unknown id')
       found.incubationStatus = 'incubating'
     }),
+    listBoard: vi.fn(async () => store.map(i => ({ ...i }))),
+    setFocus: vi.fn(async (_cwd: string, id: string, focused: boolean) => {
+      const found = store.find(i => i.id === id)
+      if (found === undefined) throw new Error('unknown id')
+      const today = localToday()
+      const others = store.filter(i => !i.done && i.id !== id && i.focusDate === today).length
+      if (focused && others >= 3) throw new Error('今日聚焦已满 3 条')
+      found.focusDate = focused ? today : null
+      return { item: { ...found }, focusCount: store.filter(i => !i.done && i.focusDate === today).length }
+    }),
   }
   const useCwd = ((selector: (value: string | undefined) => unknown) => selector(CWD)) as TodoBoardProps['useCwd']
   // Faithful stand-in for the slot-bound hook: a real useSyncExternalStore
@@ -151,8 +183,10 @@ function harness(initial: IdeaItem[]): Harness {
     useBoardVersion,
     t,
     listIdeas: calls.listIdeas,
+    listBoard: calls.listBoard,
     add: calls.add,
     toggle: calls.toggle,
+    setFocus: calls.setFocus,
     edit: calls.edit,
     remove: calls.remove,
     clearDone: calls.clearDone,
@@ -174,7 +208,7 @@ describe('TodoBoard inline edit', () => {
     fireEvent.change(input, { target: { value: '  写双周报  ' } })
     fireEvent.keyDown(input, { key: 'Enter' })
 
-    await waitFor(() => expect(calls.edit).toHaveBeenCalledWith(CWD, 'a', '写双周报'))
+    await waitFor(() => { expect(calls.edit).toHaveBeenCalledWith(CWD, 'a', '写双周报') })
     expect(await screen.findByText('写双周报')).toBeTruthy()
     expect(screen.queryByDisplayValue('写双周报')).toBeNull()
   })
@@ -187,7 +221,7 @@ describe('TodoBoard inline edit', () => {
     fireEvent.change(await screen.findByDisplayValue('旧文案'), { target: { value: '新文案' } })
     fireEvent.click(screen.getByLabelText('完成编辑'))
 
-    await waitFor(() => expect(calls.edit).toHaveBeenCalledWith(CWD, 'a', '新文案'))
+    await waitFor(() => { expect(calls.edit).toHaveBeenCalledWith(CWD, 'a', '新文案') })
     expect(await screen.findByText('新文案')).toBeTruthy()
   })
 
@@ -200,7 +234,7 @@ describe('TodoBoard inline edit', () => {
     fireEvent.change(input, { target: { value: '外部点击后的内容' } })
     fireEvent.blur(input)
 
-    await waitFor(() => expect(calls.edit).toHaveBeenCalledWith(CWD, 'a', '外部点击后的内容'))
+    await waitFor(() => { expect(calls.edit).toHaveBeenCalledWith(CWD, 'a', '外部点击后的内容') })
     expect(await screen.findByText('外部点击后的内容')).toBeTruthy()
   })
 
@@ -213,7 +247,7 @@ describe('TodoBoard inline edit', () => {
     fireEvent.change(input, { target: { value: '不应保存' } })
     fireEvent.keyDown(input, { key: 'Escape' })
 
-    await waitFor(() => expect(screen.queryByDisplayValue('不应保存')).toBeNull())
+    await waitFor(() => { expect(screen.queryByDisplayValue('不应保存')).toBeNull() })
     expect(calls.edit).not.toHaveBeenCalled()
     expect(screen.getByText('保持不变')).toBeTruthy()
   })
@@ -227,7 +261,7 @@ describe('TodoBoard inline edit', () => {
     fireEvent.change(input, { target: { value: '   ' } })
     fireEvent.keyDown(input, { key: 'Enter' })
 
-    await waitFor(() => expect(screen.getByText('原有内容')).toBeTruthy())
+    await waitFor(() => { expect(screen.getByText('原有内容')).toBeTruthy() })
     expect(calls.edit).not.toHaveBeenCalled()
   })
 })
@@ -235,13 +269,14 @@ describe('TodoBoard inline edit', () => {
 describe('TodoBoard checkbox and list behavior', () => {
   it('renders the real SVG check icon inside a done checkbox, not a text glyph', async () => {
     const { props } = harness([idea('a', '已完成的事', true, 1)])
-    const { container } = render(<TodoBoard {...props} />)
+    render(<TodoBoard {...props} />)
 
     const check = await screen.findByLabelText('标记为未完成')
     expect(check.querySelector('svg')).not.toBeNull()
     expect(check.textContent).toBe('')
-    // An open item's checkbox carries no icon at all.
-    expect(container.querySelectorAll('svg').length).toBe(1)
+    // The checkbox owns exactly that one glyph — the focus star is a sibling,
+    // not part of the checkbox affordance.
+    expect(check.querySelectorAll('svg').length).toBe(1)
   })
 
   it('toggling through the checkbox calls the toggle action', async () => {
@@ -249,7 +284,7 @@ describe('TodoBoard checkbox and list behavior', () => {
     render(<TodoBoard {...props} />)
 
     fireEvent.click(await screen.findByLabelText('标记为完成'))
-    await waitFor(() => expect(calls.toggle).toHaveBeenCalledWith(CWD, 'a'))
+    await waitFor(() => { expect(calls.toggle).toHaveBeenCalledWith(CWD, 'a') })
   })
 
   it('a new item lands at the top of the open partition', async () => {
@@ -260,7 +295,7 @@ describe('TodoBoard checkbox and list behavior', () => {
     fireEvent.change(screen.getByPlaceholderText('添加待办，回车确认'), { target: { value: '新的待办' } })
     fireEvent.keyDown(screen.getByPlaceholderText('添加待办，回车确认'), { key: 'Enter' })
 
-    await waitFor(() => expect(calls.add).toHaveBeenCalledWith(CWD, '新的待办'))
+    await waitFor(() => { expect(calls.add).toHaveBeenCalledWith(CWD, '新的待办') })
     await screen.findByText('新的待办')
     const rows = [...container.querySelectorAll('section div')].filter(el => el.textContent?.includes('待办'))
     const labels = [...container.querySelectorAll('span[title]')].map(el => el.textContent ?? '')
@@ -293,17 +328,17 @@ describe('TodoBoard idea incubator face', () => {
     fireEvent.click(await screen.findByText('首页加灵感采集入口'))
     expect(await screen.findByText('输入框下方加一条渐变描边入口条')).toBeTruthy()
 
-    fireEvent.click(screen.getByText('✓ 通过'))
-    await waitFor(() => expect(calls.confirmProposal).toHaveBeenCalledWith(CWD, 'p1'))
+    fireEvent.click(screen.getByText('通过'))
+    await waitFor(() => { expect(calls.confirmProposal).toHaveBeenCalledWith(CWD, 'p1') })
 
     // The card stays open per the accepted preview: the footer is replaced by
     // the green terminal bar and the header pill flips green; closing is the
     // operator's own gesture (× or the mask).
-    expect(await screen.findByText(/✓ 已确认 · 方案已转为落地任务输入/)).toBeTruthy()
+    expect(await screen.findByText(/已确认 · 方案已转为落地任务输入/)).toBeTruthy()
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByText('已确认')).toBeTruthy()
-    expect(screen.queryByText('✓ 通过')).toBeNull()
-    expect(screen.queryByText('✕ 打回')).toBeNull()
+    expect(screen.queryByText('通过')).toBeNull()
+    expect(screen.queryByText('打回')).toBeNull()
 
     // After closing, the list row keeps the green 已确认 pill.
     fireEvent.click(within(dialog).getByLabelText('关闭'))
@@ -318,18 +353,18 @@ describe('TodoBoard idea incubator face', () => {
     render(<TodoBoard {...props} />)
 
     fireEvent.click(await screen.findByText('首页加灵感采集入口'))
-    fireEvent.click(await screen.findByText('✕ 打回'))
+    fireEvent.click(await screen.findByText('打回'))
     fireEvent.change(screen.getByPlaceholderText('例：入口不要放首屏，放到工作台里'), { target: { value: '入口放到工作台里' } })
     fireEvent.click(screen.getByText('确认打回'))
 
-    await waitFor(() => expect(calls.rejectProposal).toHaveBeenCalledWith(CWD, 'p1', '入口放到工作台里'))
+    await waitFor(() => { expect(calls.rejectProposal).toHaveBeenCalledWith(CWD, 'p1', '入口放到工作台里') })
 
     // The card stays open per the accepted preview: the red terminal bar
     // echoes the reason inline and the header pill flips red.
-    expect(await screen.findByText(/✕ 已打回 · 意见：入口放到工作台里/)).toBeTruthy()
+    expect(await screen.findByText(/已打回 · 意见：入口放到工作台里/)).toBeTruthy()
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByText('已打回')).toBeTruthy()
-    expect(within(dialog).queryByText('✓ 通过')).toBeNull()
+    expect(within(dialog).queryByText('通过')).toBeNull()
 
     // Closing the card returns the row to the normal pool; expanding it shows
     // the folded rejection thought.
@@ -347,7 +382,7 @@ describe('TodoBoard idea incubator face', () => {
     fireEvent.change(input, { target: { value: '节点大小映射调用频次' } })
     fireEvent.keyDown(input, { key: 'Enter' })
 
-    await waitFor(() => expect(calls.addThought).toHaveBeenCalledWith(CWD, 'a', '节点大小映射调用频次'))
+    await waitFor(() => { expect(calls.addThought).toHaveBeenCalledWith(CWD, 'a', '节点大小映射调用频次') })
     expect(await screen.findByText('节点大小映射调用频次')).toBeTruthy()
     // The v2 thought badge is a bulb line-icon + count (no 💡 emoji): the row
     // badge and the header's open-count badge both render the bare number.
@@ -360,9 +395,9 @@ describe('TodoBoard idea incubator face', () => {
     render(<TodoBoard {...props} />)
 
     fireEvent.click(await screen.findByText('知识图谱联动'))
-    fireEvent.click(await screen.findByText('⚡ 立即孵化'))
+    fireEvent.click(await screen.findByText('立即孵化'))
 
-    await waitFor(() => expect(calls.requestIncubate).toHaveBeenCalledWith(CWD, 'a'))
+    await waitFor(() => { expect(calls.requestIncubate).toHaveBeenCalledWith(CWD, 'a') })
     expect(await screen.findByText('孵化中')).toBeTruthy()
   })
 
@@ -389,6 +424,70 @@ describe('TodoBoard idea incubator face', () => {
     // A proposal drafted by the background timer arrives: the panel refetches
     // without any operator gesture.
     act(() => { bump() })
-    await waitFor(() => expect(calls.listIdeas.mock.calls.length).toBeGreaterThan(baseline))
+    await waitFor(() => { expect(calls.listIdeas.mock.calls.length).toBeGreaterThan(baseline) })
+  })
+})
+
+describe('TodoBoard habit-loop rows', () => {
+  it('the row star focuses an item through setFocus and reflects the focused state', async () => {
+    const { props, calls } = harness([idea('a', '写周报', false, 1)])
+    render(<TodoBoard {...props} />)
+
+    const row = (await screen.findByText('写周报')).closest('[class*="item"]') as HTMLElement
+    const star = within(row).getByRole('button', { name: '设为今日聚焦' })
+    fireEvent.click(star)
+
+    await waitFor(() => { expect(calls.setFocus).toHaveBeenCalledWith(CWD, 'a', true) })
+    // The host broadcast reloads the list; the stubbed setFocus already stored
+    // focusDate, so the refetched item renders as focused.
+    await waitFor(() => { expect(within(row).getByRole('button', { name: '取消今日聚焦' })).toBeTruthy() })
+  })
+
+  it('with three items focused the remaining stars are disabled and grayed', async () => {
+    const today = localToday()
+    const { props } = harness([
+      idea('a', '一', false, 1, { focusDate: today }),
+      idea('b', '二', false, 2, { focusDate: today }),
+      idea('c', '三', false, 3, { focusDate: today }),
+      idea('d', '四', false, 4),
+    ])
+    render(<TodoBoard {...props} />)
+
+    await screen.findByText('四')
+    expect(screen.getByText('今日聚焦 3/3')).toBeTruthy()
+    const row = screen.getByText('四').closest('[class*="item"]') as HTMLElement
+    const star = within(row).getByRole('button', { name: '设为今日聚焦' }) as HTMLButtonElement
+    expect(star.disabled).toBe(true)
+    expect(star.className).toContain('starMuted')
+  })
+
+  it('a due-today row carries the 今日截止 pill and the due wash', async () => {
+    const noon = new Date()
+    noon.setHours(12, 0, 0, 0)
+    const { props } = harness([
+      idea('a', '交付周报', false, 1, { dueAt: noon.getTime() }),
+      idea('b', '无截止', false, 2),
+    ])
+    render(<TodoBoard {...props} />)
+
+    const dueRow = (await screen.findByText('交付周报')).closest('[class*="item"]') as HTMLElement
+    expect(within(dueRow).getByText('今日截止')).toBeTruthy()
+    expect(dueRow.className).toContain('itemDue')
+    const plainRow = screen.getByText('无截止').closest('[class*="item"]') as HTMLElement
+    expect(within(plainRow).queryByText('今日截止')).toBeNull()
+  })
+
+  it('category marks render per category (dot / light dot / hollow ring)', async () => {
+    const { props } = harness([
+      idea('a', '工作项', false, 1, { category: 'work' }),
+      idea('b', '灵感项', false, 2, { category: 'idea' }),
+      idea('c', '反思项', false, 3, { category: 'reflection' }),
+    ])
+    const { container } = render(<TodoBoard {...props} />)
+
+    await screen.findByText('工作项')
+    expect(container.querySelectorAll('[class*="catWork"]').length).toBe(1)
+    expect(container.querySelectorAll('[class*="catIdea"]').length).toBe(1)
+    expect(container.querySelectorAll('[class*="catReflection"]').length).toBe(1)
   })
 })

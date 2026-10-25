@@ -11,6 +11,9 @@
  * @module @deepseek-ai/dsh-todo-board/types
  */
 
+/** Todo category; drives the colored mark wherever a named item renders ('work' deep dot / 'idea' light dot / 'reflection' hollow ring). */
+export type TodoCategory = 'work' | 'idea' | 'reflection'
+
 /** One todo entry as the client sees it. */
 export interface TodoItem {
   /** Stable identity (UUID), minted at creation. */
@@ -21,6 +24,14 @@ export interface TodoItem {
   done: boolean
   /** Epoch ms when the item was created. */
   createdAt: number
+  /** Category mark; rows predating the habit schema read as 'work'. */
+  category: TodoCategory
+  /** Optional deadline (epoch ms); null = none. */
+  dueAt: number | null
+  /** Epoch ms of completion; null while open. */
+  completedAt: number | null
+  /** Local 'YYYY-MM-DD' the item is focused on; null = not focused. Expiry is implicit: a past date simply reads as unfocused. */
+  focusDate: string | null
 }
 
 /** Legacy migration hint shared by every request shape. */
@@ -44,6 +55,10 @@ export interface TodoListValue {
 export interface TodoAddRequest extends LegacyMigrationHint {
   /** Raw operator input; the service trims and rejects empty text. */
   text: string
+  /** Category mark; defaults to 'work'. */
+  category?: TodoCategory
+  /** Optional deadline (epoch ms). */
+  dueAt?: number
 }
 
 export interface TodoAddValue {
@@ -112,6 +127,203 @@ export type TodoEditResult =
 
 export type TodoClearDoneResult =
   | { ok: true; value: TodoClearDoneValue }
+  | { ok: false; error: TodoBoardError }
+
+/* ── 习惯养成（habit loop） vocabulary ───────────────────────────── */
+
+/** Local calendar date string ('YYYY-MM-DD'); focus expiry and once-per-day card gating are date-keyed. */
+export type LocalDate = string
+
+/** Star/unstar one item as today's focus (≤3 open items per day, host-enforced). */
+export interface TodoSetFocusRequest extends LegacyMigrationHint {
+  id: string
+  focused: boolean
+}
+
+export interface TodoSetFocusValue {
+  item: TodoItem
+  /** Open items focused on today after the change. */
+  focusCount: number
+}
+
+export type TodoSetFocusResult =
+  | { ok: true; value: TodoSetFocusValue }
+  | { ok: false; error: TodoBoardError }
+
+/** Set/replace one item's category. */
+export interface TodoSetCategoryRequest extends LegacyMigrationHint {
+  id: string
+  category: TodoCategory
+}
+
+export interface TodoSetCategoryValue {
+  item: TodoItem
+}
+
+export type TodoSetCategoryResult =
+  | { ok: true; value: TodoSetCategoryValue }
+  | { ok: false; error: TodoBoardError }
+
+/** Set or clear one item's deadline. */
+export interface TodoSetDueRequest extends LegacyMigrationHint {
+  id: string
+  dueAt: number | null
+}
+
+export interface TodoSetDueValue {
+  item: TodoItem
+}
+
+export type TodoSetDueResult =
+  | { ok: true; value: TodoSetDueValue }
+  | { ok: false; error: TodoBoardError }
+
+/** Explicit closing-card triage for one unfinished item. */
+export interface TodoRolloverRequest extends LegacyMigrationHint {
+  id: string
+  /**
+   * tomorrow = refresh createdAt to now (the item reads as today's);
+   * today = keep it exactly as it is; drop = delete the item (never
+   * enters the completion ledger).
+   */
+  action: 'tomorrow' | 'today' | 'drop'
+}
+
+export interface TodoRolloverValue {
+  /** Absent after 'drop'. */
+  item?: TodoItem
+}
+
+export type TodoRolloverResult =
+  | { ok: true; value: TodoRolloverValue }
+  | { ok: false; error: TodoBoardError }
+
+/**
+ * Attach a user-confirmed harvest sentence (≤200 chars) to the latest
+ * ledger row of one todo. Untouched agent drafts are never sent here —
+ * the ledger only ever stores the user's own words.
+ */
+export interface TodoAddHarvestRequest extends LegacyMigrationHint {
+  todoId: string
+  text: string
+}
+
+export type TodoAddHarvestResult =
+  | { ok: true; value: Record<string, never> }
+  | { ok: false; error: TodoBoardError }
+
+/** Dismiss today's due banner (the due rows themselves are untouched). */
+export interface TodoDismissDueBannerRequest extends LegacyMigrationHint {}
+
+export type TodoDismissDueBannerResult =
+  | { ok: true; value: Record<string, never> }
+  | { ok: false; error: TodoBoardError }
+
+/** One named item as a card renders it. */
+export interface CardEntry {
+  id: string
+  text: string
+  category: TodoCategory
+  createdAt: number
+  dueAt: number | null
+  focusDate: string | null
+  completedAt: number | null
+  /** User-confirmed harvest sentence; null when none. */
+  harvest: string | null
+}
+
+/** One settled harvest sentence together with its source item's name. */
+export interface HarvestQuote {
+  text: string
+  todoText: string
+  createdAt: number
+}
+
+/** Consecutive recording days (any add or completion counts as activity). */
+export interface StreakInfo {
+  current: number
+  best: number
+}
+
+/** Last week's compact highlight, folded into the Monday morning card. */
+export interface WeeklyHighlight {
+  rangeStart: LocalDate
+  rangeEnd: LocalDate
+  days: number
+  added: number
+  completed: number
+  ideas: number
+}
+
+/** Morning card: yesterday's replay + today's remainder. */
+export interface TodoMorningCardRequest extends LegacyMigrationHint {}
+
+export interface TodoMorningCardValue {
+  /** True only on the first call of the local day (host-side once-per-day gate). */
+  shown: boolean
+  /** True while today's due banner has not been dismissed. */
+  dueBanner: boolean
+  /** Yesterday's completions, named, oldest first. */
+  completedYesterday: CardEntry[]
+  /** Open items created before today, oldest debt first (star state included). */
+  rolledOver: CardEntry[]
+  /** Open items due today. */
+  dueToday: CardEntry[]
+  /** Yesterday's settled harvest sentences (hidden by the client when empty). */
+  yesterdayHarvests: HarvestQuote[]
+  streak: StreakInfo
+  /** Present on Mondays only. */
+  weekly?: WeeklyHighlight
+}
+
+export type TodoMorningCardResult =
+  | { ok: true; value: TodoMorningCardValue }
+  | { ok: false; error: TodoBoardError }
+
+/** Evening closing card: today's harvest + explicit triage of the remainder. */
+export interface TodoEveningCardRequest extends LegacyMigrationHint {}
+
+export interface TodoEveningCardValue {
+  /** True only on the first call of the local day. */
+  shown: boolean
+  /** Today's completions (with any settled harvest), oldest first. */
+  doneToday: CardEntry[]
+  /** Open items created before today — the ones awaiting a 去处. */
+  unfinishedBefore: CardEntry[]
+  /** Items created today and still open — fresh seeds, no triage pressure. */
+  recordedToday: CardEntry[]
+}
+
+export type TodoEveningCardResult =
+  | { ok: true; value: TodoEveningCardValue }
+  | { ok: false; error: TodoBoardError }
+
+/** Weekly report over a Monday-Sunday range. */
+export interface TodoWeeklyReportRequest extends LegacyMigrationHint {
+  /** 0 = current week, -1 = last week, etc. Defaults to 0. */
+  weekOffset?: number
+}
+
+export interface TodoWeeklyReportValue {
+  rangeStart: LocalDate
+  rangeEnd: LocalDate
+  /** The week's completions grouped by category, named, oldest first. */
+  doneByCategory: Record<TodoCategory, CardEntry[]>
+  /** The week's settled harvest sentences (the core section). */
+  harvests: HarvestQuote[]
+  /** Ideas recorded this week with their incubation status. */
+  ideas: { id: string; text: string; status: string }[]
+  /** Recording days inside the range. */
+  days: number
+  /** Items created inside the range. */
+  added: number
+  /** Completions inside the range. */
+  completed: number
+  streak: StreakInfo
+}
+
+export type TodoWeeklyReportResult =
+  | { ok: true; value: TodoWeeklyReportValue }
   | { ok: false; error: TodoBoardError }
 
 /* ── 想法孵化器（idea incubator） vocabulary ───────────────────────────── */

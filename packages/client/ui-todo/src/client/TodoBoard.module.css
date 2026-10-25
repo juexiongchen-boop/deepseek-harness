@@ -190,6 +190,122 @@
   background: var(--dsw-alias-bg-overlay);
 }
 
+/* ── 习惯循环 elements ──────────────────────────────────────────────── */
+
+/* 类别标记: work = accent dot, idea = lighter dot, reflection = hollow ring. */
+.catMark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.catWork {
+  background: var(--todo-accent);
+}
+
+.catIdea {
+  background: color-mix(in srgb, var(--todo-accent) 45%, transparent);
+}
+
+.catReflection {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+  border: 1.5px solid var(--todo-accent);
+}
+
+/* 到期行: amber wash marks 「需要注意」; the pill names the reason in words. */
+.itemDue,
+.itemDue:hover {
+  background: color-mix(in srgb, var(--st-pending) 12%, transparent);
+}
+
+.itemDue:hover {
+  background: color-mix(in srgb, var(--st-pending) 17%, transparent);
+}
+
+.duePill {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: color-mix(in srgb, var(--st-pending) 72%, #7c2d12);
+  background: color-mix(in srgb, var(--st-pending) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--st-pending) 30%, transparent);
+}
+
+/* 聚焦星标三态: 橙实心 = 已聚焦 / 浅灰描边 = 可设 / 置灰禁用 = 已满 3 条。
+   Hover-revealed like the delete affordance; the focused state stays visible. */
+.star {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms var(--ds-ease-in-out, ease), color 120ms var(--ds-ease-in-out, ease);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.starIcon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.item:hover .star,
+.star:focus-visible,
+.starOn {
+  opacity: 1;
+}
+
+.starOff {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.starOn {
+  color: var(--st-pending);
+}
+
+.starOn .starIcon {
+  fill: currentColor;
+}
+
+.starMuted {
+  color: var(--dsw-alias-label-tertiary);
+  opacity: 0.28;
+  cursor: not-allowed;
+}
+
+.item:hover .starMuted {
+  opacity: 0.28;
+}
+
+.star:hover:not(:disabled) {
+  background: var(--dsw-alias-button-hover-fill);
+}
+
+/* Header focus readout: 「今日聚焦 n/3」, amber = attention semantics. */
+.focusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--st-pending);
+}
+
 /* Inline edit mode (double-click a row): the input takes the label's space;
    the confirm button on its right commits, as do Enter and clicking away. */
 .editInput {
@@ -237,8 +353,8 @@
 }
 
 .emptyGlyph {
-  font-size: 20px;
-  opacity: 0.6;
+  display: inline-flex;
+  opacity: 0.55;
 }
 
 .inputRow {
@@ -420,10 +536,12 @@
   margin-bottom: 2px;
 }
 
-.boxIcon {
+
+/* 待确认行的行首占位：与勾选框同宽（16px），只占位不画图标。 */
+.iconSpacer {
   flex: none;
-  font-size: 12px;
-  line-height: 1;
+  width: 16px;
+  height: 16px;
 }
 
 .pendingHint {
