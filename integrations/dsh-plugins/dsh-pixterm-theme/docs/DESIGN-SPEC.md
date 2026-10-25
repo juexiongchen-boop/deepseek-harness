@@ -1,0 +1,302 @@
+# 像素终端皮肤家族 · 设计规范（DESIGN-SPEC）
+
+> **文档即实现**：本规范所有数值均直接提取自 `client/client.js`（PALETTES 表 + buildCss 模板 + buildDarkExtras 覆盖层），代码是唯一事实来源。改代码后必须同步本文档。
+> 配套可视化规范页：`WorkingFile_session35_task像素终端皮肤设计规范整理/pixterm-design-spec.html`（浏览器打开可逐块对照真实控件复刻）。
+> 最近整理：2026-10（session35）。
+
+---
+
+## 0. 总览
+
+| 皮肤 | skin id | colorScheme | 设计来源 | 基底 |
+| --- | --- | --- | --- | --- |
+| 像素终端（浅色） | `pixterm` | 强制 light | 原创「白底像素终端」 | 纯白纸面 + `#4176E6` 像素蓝 |
+| 像素终端·暗色 | `pixterm-dark` | 强制 dark | Figma「像素终端-暗色」（文件 `260u1uCg4kGMc7r9BU3hOc`，节点 4:2，后续按 319:2 / 327:3 / 342:2 / 342:787 / 342:2459 / 351:2642 / 398:306 / 398:777 / 398:830 扩展） | 深空蓝黑 `#0A0E1A` + 玻璃发光 |
+
+**实现机制**：两皮肤共用一份规则模板 `buildCss(skinId, palette)`，全部颜色走 palette 引用，结构性规则零漂移；暗色再叠 `buildDarkExtras()` 全量覆盖层实现 Figma 稿。所有规则作用域锁死在 `body[data-ds-skin='pixterm'| 'pixterm-dark']`，经 `theme.registerSkin` 注册、单张 `<style>` 注入，副作用挂插件 fiber，停用即整体回滚，**不改任何产品文件**。
+
+**两皮肤的关系一句话**：同一套「终端蓝」语言，浅色是「复古像素 CRT」，暗色是「现代玻璃终端」——暗色明确**删除**了浅色的像素特征（扫描线、Press Start 2P 标题、文字投影、直角、steps 跳变），只保留 VT323 字体与 `#4176E6` 主蓝。
+
+---
+
+## 1. 色彩系统
+
+### 1.1 共享 token（PALETTES 对照表）
+
+| token | 浅色 pixterm | 暗色 pixterm-dark | 用途 |
+| --- | --- | --- | --- |
+| bgBase | `#FFFFFF` | `#0A0E1A` | 基底（聊天区/header/xterm/dock） |
+| bgLayer1 | `#FFFFFF` | `#0E1322` | 浮层 1（hover 抬升、复制 chip） |
+| bgLayer2 | `#FFFFFF` | `#141A30` | 浮层 2 |
+| bgOverlay | `#FFFFFF` | `#161D38` | 覆盖层 |
+| borderL1 | `#C3D1F2` | `#2A3864` | 一级描边（分隔线、表格、滚动块） |
+| borderL2 | `#4176E6` | `#4176E6` | 二级描边（强调） |
+| brandPrimary | `#4176E6` | `#4176E6` | 主蓝：按钮底线/选中/焦点/光标 |
+| pressedBorder | `#2F5FD0` | `#6C9BF2` | 按压态描边 |
+| headingColor | `#4176E6` | `#7EA6F5` | 标题/选中文字 |
+| labelPrimary | `#1C2C56` | `#E8EDFB` | 主文字 |
+| labelSecondary | `#5674C4` | `#ADB2B8` | 次文字 |
+| stateError | `#D93B4A` | `#FF4D4F` | 错误 |
+| stateSuccess | `#1288A8` | `#3ECFB4` | 成功 |
+| stateWarn | `#C98F1B` | `#F0B64A` | 警告 |
+| sidebarFill | `#FFFFFF` | `#0A0E1A` | 侧栏填充 |
+| inputMajor | `#FFFFFF` | `#0E1322` | 输入框底 |
+| bubble | `#FFFFFF` | `#1F62FF`（注①） | 用户气泡底 |
+| hardShadow | `#C3D1F2` | `#05070F` | 硬投影色 |
+| headingShadow | `#C3D1F2` | `rgba(65,118,230,.40)` | 主标题投影 |
+| subHeadingShadow | `#D5E0F8` | `rgba(65,118,230,.22)` | 副标题投影 |
+| codeBg | `#E3EBFC` | `#141A30` | 行内代码底 |
+| blockquoteBg | `#E3EBFC` | `#101A33` | 引用块底 |
+| linkColor / linkHover | `#2F5FD0` / `#4176E6` | `#7EA6F5` / `#9DB8F7` | 链接 |
+| copyText | `#4176E6` | `#7EA6F5` | 复制按钮文字 |
+| pressedFg | `#FFFFFF` | `#FFFFFF` | 按压反白文字 |
+| selectionBg / Fg | `#4176E6` / `#FFFFFF` | `#4176E6` / `#FFFFFF` | 选区 |
+| scrollTrack / Thumb | `#E9EFFC` / `#C3D1F2` | `#0E1322` / `#2A3864` | 滚动条（轨道透明） |
+| scanline | `rgba(23,52,120,.05)` | `rgba(126,166,245,.06)`（注②） | CRT 扫描线 |
+| vignette | `rgba(65,118,230,.10)` | `rgba(65,118,230,.16)`（注②） | 边缘暗角 |
+| composerGradTop→3 | 透明 → `#EEF3FD` → `#E3ECFC` → `#D3E0F9` | 透明 → `#0D1526` → `#101B33` → `#14264D` | 输入区背景渐变（0%/38%/72%/100%） |
+
+> 注①：暗色气泡在 buildDarkExtras 第 7 节被覆盖为 `rgba(31,98,255,.8)` + 玻璃发光（见 §3.2），palette 值仅作 token 别名。
+> 注②：暗色的扫描线/暗角在 buildDarkExtras 第 1 节被 `display:none` 移除（Figma 稿无 CRT 层）。
+
+### 1.2 暗色 Figma 专有 token（buildDarkExtras 硬编码）
+
+| 值 | 用途 |
+| --- | --- |
+| `#FFD012` | 全部标题色（h1–h6）、侧栏时钟 30px 数字 |
+| `#7EA6F5` | 激活页签/激活会话项文字、ASCII 背景字色（`.38` 透明度） |
+| `#ADB2B8` 50% 透明 | 未激活页签 |
+| `#AFAFAF` | 三级弱灰文字（会话项、markdown strong、label-tertiary） |
+| `#E0E0E0` | markdown 正文、卡片族 banner 浅灰底、终端输出文字 |
+| `#818181` | 卡片族 banner 文字（cwd/命令/路径） |
+| `#6280B8` 60% | markdown 正文卡容器底（玻璃） |
+| `#73AFFF` | 玻璃卡内 code/blockquote 文字 + 2px 下划线/底边 |
+| `#DEE6FF` | 用户气泡文字（bubbleInk） |
+| `#034188` | 浮动 pill 底（版本历史/用量监控） |
+| `#B0C6FF` + `#1C2C56` | composer chips / 引用 chips 底+字 |
+| `#353638` + `#859DE6` | 终端卡片族底色 + 1px 描边（TerminalBlock / CodeBlock / Read / Search / Diff / Web / Think / 上下文注入） |
+| `#3899E8`（hover `#2F86D4`） | 卡片族复制按钮 |
+| `#FF4D4F` | 退出码/信号状态（纯文字无底色） |
+| `#3268E2` | 任务选择弹窗选中行整行蓝底 |
+| `#679EFE` | 选中工作区标题 |
+| `rgba(255,255,255,.08)` | 激活会话项底色 |
+| `#9DB0D9` | composer 触发器文字（trigger/modes/tools） |
+| `#7BA0E2` | composer 占位文字 |
+
+### 1.3 色彩纪律（红线）
+
+- 浅色 = **一种蓝用到底**：`#4176E6` 承包品牌/提示边框/选区/焦点/选中/标题；状态色压饱和做配角。
+- 暗色 = **双强调色**：主蓝 `#4176E6`（描边/下划线/结构）+ 标题黄 `#FFD012`（仅标题与时钟，禁止扩散到其他角色）。
+- 新规则**只允许**引用 palette/alias token 或登记进 §1.2 的 Figma 值；禁止新增散落硬编码色。
+
+---
+
+## 2. 字体系统
+
+### 2.1 字体族
+
+| 角色 | 浅色 | 暗色 |
+| --- | --- | --- |
+| 全局 | `VT323, Microsoft YaHei, monospace` | 同左（Figma 稿本身指定 VT323） |
+| 主标题 h1/h2 | `Press Start 2P, VT323, …` | VT323（不用 Press Start 2P） |
+
+Google Fonts 导入（`Press+Start+2P` + `VT323`），离线自动回退等宽字体，布局配色不受影响。
+
+### 2.2 字级表
+
+| 场景 | 浅色 | 暗色 |
+| --- | --- | --- |
+| 全局基准 | 17px / 字距 .02em | 14px / 字距 1px |
+| h1 | Press Start 2P，700，投影 4px 4px 0，行高 1.7 | 28px / 600 / lh 30px / ls .0208em / `#FFD012` / 投影 3px 3px 0 `rgba(8,29,56,.6)` |
+| h2 | 同上 | 24px / 600 / lh 30px（其余同 h1） |
+| h3 / h4 | 700 + 大写 + ls .1em + 投影 2px 2px 0 | 20px / 18px，600，lh 30px |
+| h5 / h6 | 同 h3 | 16px / 14px，600，lh 30px |
+| markdown 正文 | 继承全局 | 16px / w150 / lh 28px / ls 1.5px / `#E0E0E0`；strong `#AFAFAF` w400 |
+| markdown 段落/标题间距 | 继承 | 段落上下 3px；标题上 36px 下 3px；列表左缩进 18px |
+| 会话标题（header 当前 crumb） | 加粗+主题蓝 | 16px / 400 / lh 24px / ls 1px / `#E8EDFB` |
+| 用户气泡 | 继承 | 16px / w200 / lh 27px / ls 1px / `#DEE6FF` |
+| 终端卡片族 | 继承 | 12px / lh 18px / ls .0833em / `#E8EDFB`；复制按钮 13px/18px |
+| 侧栏时钟 | 继承 | 时分秒 30px ls .5px `#FFD012`；日期 12px `#FFFFFF` |
+
+---
+
+## 3. 几何：圆角 / 描边 / 阴影 / 光效
+
+### 3.1 对照表
+
+| 元素 | 浅色 | 暗色 |
+| --- | --- | --- |
+| 全局圆角 | **0（全直角）** | **6px**（Figma cornerRadius=6） |
+| composer 发送/停止/语音按钮 | 直角 | 12px |
+| 白色 composer 卡 | — | 21px + 双层柔和投影 `0 2px 8px rgba(0,0,0,.04), 0 4px 12px rgba(0,0,0,.02)` |
+| 用户气泡 | 直角 + 2px 蓝框 + **硬投影 6px 6px 0** | **24px** + 1px 白描边 + 玻璃发光（注③） |
+| markdown 正文卡 | — | 24px + 2px 白描边 + 白外发光 `0 0 24px .6` + 蓝内发光 ×2 + `backdrop-blur(2px)` + padding 30px |
+| 终端卡片族（terminal/code/read/search/diff/web/think/context） | `pre`：2px L1 框 + 硬投影 6px 6px 0 | 9px + 1px `#859DE6`；banner 上圆角 8px；复制按钮 6px |
+| 任务选择弹窗 | — | 18px + `rgba(255,255,255,.06)` 描边 |
+| 浮动 pill | — | 6px |
+| 按钮描边 | **仅 2px 底部蓝线**（无全框无投影） | **完全平**（无边框无投影），hover 抬 `#0E1322` |
+| 输入框 | 无边框，focus 时 `box-shadow: 0 2px 0 主蓝` 下划线 | 同规则（沿用模板） |
+| 页签选中 | 底部 `::after` 主蓝条 | 2px `#4176E6` 下划线 + 文字 `#7EA6F5` |
+| 引用块 | 4px 蓝左边条 + 淡蓝底 | 玻璃卡内：去左边条，改 2px `#73AFFF` 底边 |
+| 代码块 `pre` | 2px L1 框 + 硬投影 6px 6px 0 | 1px `#2A3864`，无投影（卡片族内更弱到无边） |
+| `hr` / 表格 | 2px / L1 色 | 1px / `#2A3864` |
+| 焦点框 | 文本无 outline；真按钮 `2px solid 主蓝, offset 1px` | 同左 |
+
+> 注③：暗色气泡发光 = `0 0 24px rgba(255,255,255,.6)` + `inset 0 -9px 18px rgba(92,184,255,1)` + `inset 0 0 12px rgba(92,184,255,1)` + `inset 0 0 13.9px #FFF`，padding 24px。**Figma 稿唯一保留硬投影的旧描述已过期**，当前实现为玻璃发光。
+
+### 3.2 光效层
+
+| 层 | 浅色 | 暗色 |
+| --- | --- | --- |
+| CRT 扫描线 | `::before` 全屏 `repeating-linear-gradient(0deg, scanline 0 2px, transparent 2px 4px)`，z-index 2147483000 | **移除** |
+| 边缘暗角 | `::after` radial ellipse 50% 40% | **移除** |
+| 会话台头 | 实色白 | `linear-gradient(180deg, #0A0E1A 70%, transparent 100%)`，无边线，绝对定位盖内容 |
+| 输入区渐变 | 浅蓝纵向渐变（纸面唯一氛围光） | 深蓝纵向渐变 `#0D1526→#101B33→#14264D` |
+
+---
+
+## 4. 动效
+
+| 场景 | 浅色 | 暗色 |
+| --- | --- | --- |
+| 按钮过渡 | `.12s steps(3)`（border-bottom-color / background-color）——段落式像素跳变 | `.15s cubic-bezier(.4,0,.2,1)`（background/color/border-color）——平滑现代缓动 |
+| 按压反馈 | 底描边换 `pressedBorder` 色 | hover 抬升 `#0E1322`（无按压换色） |
+
+设计意图：浅色用 steps() 模拟终端刷新跳变；暗色按 Figma 稿走标准 material 缓动。
+
+---
+
+## 5. 悬浮态（Hover）设计规范
+
+> 皮肤翻车重灾区。本节是**全量 hover 规则清单 + 防翻车红线**，改任何 hover 行为前先读。
+
+### 5.1 总原则
+
+1. **hover 只动颜色，不动几何** — 无位移、无缩放、无描边增减；像素终端语言里 hover 是「照亮」，不是「变形」。
+2. **浅色 hover 刻意弱反馈** — 白纸上不做 hover 灰斑；强反馈留给 `:active`（底描边换 `#2F5FD0`）和选中反白。
+3. **暗色 hover 一律「抬一层」** — 平按钮 hover 从 bgBase 抬到 bgLayer1 `#0E1322`，与卡片浮层级数一致。
+4. **选中态豁免 hover** — 选择器写成 `:not([aria-pressed="true"]):hover`，已选中的蓝底按钮 hover 不再叠色。
+
+### 5.2 浅色 pixterm · hover 规则清单
+
+| 元素 | hover 行为 | 代码位置 / 说明 |
+| --- | --- | --- |
+| 普通按钮 | **无显式 hover 规则（刻意）** | buildCss 只给 transition `steps(3)`；反馈全交给 `:active` 底描边换色。shell 的 token 化 hover 在白底（bgLayer1=#FFF）上近乎不可见——这正是「白纸上不做灰斑」的设计选择 |
+| 链接 | `#2F5FD0` → `#4176E6` | `a:hover` |
+| 滚动条滑块 | → `#4176E6` | `::-webkit-scrollbar-thumb:hover`；轨道/角落永远透明 |
+| 悬停预览卡 | `--dsw-hovercard-bg: #FFFFFF` | 跟随纸面 |
+| 消息 hover 工具行（复制等） | 背景 = bubble `#FFF` + 2px 蓝底描边 | `[data-time-hover-root] … [aria-label^="复制"]` |
+| todo 列表行 | 整行 `--todo-accent` 蓝底；label/delete 反白 `#FFF`；check 框描边变白；done 态 check 变白底蓝勾 | `ui-todo/TodoBoard.module.css`（见 §5.5） |
+
+### 5.3 暗色 pixterm-dark · hover 规则清单
+
+| 元素 | hover 行为 | 代码位置 / 说明 |
+| --- | --- | --- |
+| 平按钮（未选中） | 背景抬升 → `#0E1322`，`.15s cubic-bezier(.4,0,.2,1)` | `button:not([aria-pressed="true"]):hover` |
+| 选中按钮 `aria-pressed="true"` | **hover 豁免，不再变化** | 选择器显式排除（总原则 4） |
+| 卡片族复制按钮 | `#3899E8` → `#2F86D4` | 终端卡/CodeBlock/Read/Search/Diff 五处 hover 规则；注释明说「覆盖通用按钮 hover 灰底」 |
+| 侧栏/设置操作按钮 | 背景抬升 → `#0E1322` | sidebar.settings / sidebar.footer.action |
+| 字符背景设置页按钮 | 背景 → `var(--dsw-alias-bg-layer-1)` | `.dsh-pa-fileBtn/.dsh-pa-modeBtn:hover` |
+| 链接 | `#7EA6F5` → `#9DB8F7` | `a:hover` |
+| 滚动条滑块 | → `#4176E6` | 同浅色规则（模板共享） |
+| todo 列表行 | 与浅色相同：整行蓝底 + 子元素反白 | `ui-todo/TodoBoard.module.css` |
+
+### 5.4 hover 翻车红线（每条都来自真实踩坑）
+
+1. **hover 背景色必须来自 palette/alias token**，禁止硬编码灰（`#f5f5f5` 类）——白底皮肤上灰斑即脏，暗底皮肤上灰块即补丁。
+2. **整行填充式 hover 必须成对写「子元素反白」**，否则文字消失在蓝底上（ui-todo 注释原话："row contents must invert to white or they disappear against the fill"）。
+3. **CSS Modules 里的双重类名是承重特异性**：`.item.item:hover .label.label` 不是笔误，删除单份会导致反白规则输给皮肤的全局规则。
+4. **新增蓝色填充按钮后，必须检查 hover 选择器是否豁免 `aria-pressed="true"`**，否则选中态 hover 会叠出第三种蓝。
+5. **暗色里组件库自带的 hover 灰底必须显式覆盖**，不能依赖「应该看不到」——案例：终端卡片复制按钮若不写 `#2F86D4` hover，会掉回 shell 通用灰底。
+6. **hover 过渡曲线必须跟所在皮肤一致**（浅 `steps(3)` / 暗 `cubic-bezier(.4,0,.2,1)`），禁止出现第三种动效语言。
+7. **done / 禁用态的 hover 要单独写**——案例：todo 已完成项的 check hover 是「白底蓝勾」，不是简单反白。
+
+### 5.5 「行 hover × 行内子元素」组合态矩阵（todo 面板，2026-10-19 A2+B2 拍板落地）
+
+行 hover 填 `--dsw-alias-button-hover-fill`（`#4176E6`，双皮肤同值）后，行内每个子元素的表现必须逐格定义，禁止「没人管」：
+
+| 子元素 | 组合态表现 | 规则位置 |
+| --- | --- | --- |
+| 行本体 | 蓝底 `#4176E6` | `.item:hover`（组件自带） |
+| label / delete 文字 | 反白 `#FFF` | pixterm 适配段（既有） |
+| check 框 | 描边变白；done 态白底蓝勾 | pixterm 适配段（既有） |
+| **delete:hover（A2）** | `rgba(255,255,255,.16)` 白纱 + 白图标 | `TodoBoard.module.css` 组合态修正段 |
+| **待确认 pill（B2）** | 白底实色 + 深琥珀字 `#B45309` | 同上 |
+| **孵化中/已确认 pill（B2）** | 白底实色 + 深蓝字 `#2F5FD0` | 同上 |
+| **已驳回 pill（B2）** | 白底实色 + 红字 `#D93B4A` | 同上 |
+| **ideaBadge 灯泡徽章（B2）** | 反白 `#FFF` | 同上 |
+| **pendingHint 提示行（B2）** | 反白 `#FFF`；用 `:has(> .item:hover)` 锚定，直接悬停提示行本身不反白 | 同上 |
+
+历史教训（2026-10 真实翻车，已修）：delete:hover 自带 `bg-overlay` 底（浅色=#FFF）+ 图标被反白规则锁白 → 白 on 白不可见；pill 的 12~14% 语义色 tint 叠蓝底 → 琥珀浑浊/蓝消失/红发紫。**凡是「整行填充式 hover」，行内所有自带 hover/状态色的子元素都必须成对重写。**
+
+### 5.6 组合态矩阵 · 侧栏（工作区树 + 设置/底栏触发器，2026-10-19 落地）
+
+| 元素 | 组合态表现 | 规则位置 |
+| --- | --- | --- |
+| 工作区行 projectRow hover | 6% 深纱 `interactive-bg-hover`（浅色弱反馈，符合 §5.1-2） | 组件自带 |
+| 工作区行内操作钮（··· / ＋）hover | **14% 深纱 `interactive-bg-hover-accent` + 主文字色 `label-primary`** | `ui-workspace/rows/Rows.module.css`（根因修复：原「白 fg + 透明底」在一切浅色皮肤上白 on 白，全皮肤受益） |
+| 会话行 sessionRow hover / selected | 同 6% 深纱 + pixterm 选中文字（粗体主题蓝 / 暗色 `#7EA6F5`） | 组件自带 + 皮肤规则 |
+| **设置齿轮 / 底栏触发器 hover（仅浅色）** | **蓝底 `#4176E6` + 白图标** | pixterm `buildCss` 浅色专属段（根因：皮肤白底 `!important` 压住 shell 的 hover 蓝底但白色 fg 漏过 → 白 on 白；暗色保持平按钮抬升 `#0E1322` 语言不受影响） |
+| 工作区头部图标钮（搜索/添加）hover | 蓝底 + 白图标（组件自带 fill+fg 成对，无需修） | `WorkspaceBrowser.module.css` |
+| 选中工作区 | 文件夹图标 `folderActive` 主题蓝 + 标题粗体主题蓝 | 组件 + 皮肤规则 |
+
+### 5.7 已知未覆盖区（风险台帐）
+
+- 浅色普通按钮无 hover 反馈是**设计选择**，但若 shell 某组件自带硬编码 hover 灰底，会在白纸上显脏——发现后必须用皮肤规则压掉并登记到 §1/§5，而不是接受灰斑。
+- hero（新会话）视图、Dock 面板卡片的 hover 行为目前完全继承 shell token 层，皮肤未做额外约束；后续如做整行填充式 hover，按 §5.4-2/3 成对写反白。
+
+---
+
+## 6. 交互语言（可点性规则）
+
+浅色三律（README 已立、代码一致）：
+
+1. **可点必有下边描边** — 按钮/开关卡片/工具行统一 2px 蓝底描边；纯文字/页签/图标按钮一律无框。
+2. **选中即反白** — `aria-pressed=true` 蓝底白字加粗，全部后代强制反白。
+3. **图标按钮豁免** — `button:has(> svg:only-child)` 去框。
+
+暗色对应规则：平按钮 + hover 抬升；选中页签/会话 = `#7EA6F5` 文字 + 8% 白底；弹窗选中行 = `#3268E2` 整行蓝底。
+
+---
+
+## 7. 暗色专属背景层（pixterm-dark EXCLUSIVE）
+
+| 层 | 载体 | 说明 |
+| --- | --- | --- |
+| ASCII 雕塑背景 | `pre.dsh-pixterm-ascii-bg`（聊天区内 absolute inset 0, z 0） | 镜像双雕塑字符画，字色 `rgba(126,166,245,.38)`，JS 按 cover 语义算字号铺满聊天区；hero 相保留星芒动画 |
+| 视频 ASCII 背景 | `canvas.dsh-pixterm-ascii-video` | three.js shader：视频帧→亮度 9 档→glyph atlas，字符梯度 `.: - = + * # % @`，单色相 218° 亮度 ramp .17→.93，120 列，不透明度 .45；CDN 加载失败自动降级 |
+| 时钟行流光 | `canvas.dsh-pixterm-clock-flow` | 替换 shell 自带的四色 radial aurora，垫在侧栏时钟下 |
+| 设置页「字符背景」 | Settings 页签（`.dsh-pa-*`） | 上传图片/视频→浏览器本地转字符画→预览→确认替换；存 `localStorage[dsh-pixterm-theme:ascii-bg:v1]`（模式/草稿/平移各有 key），可一键恢复默认雕塑 |
+
+切换任何其他皮肤，同步循环立即移除这些层。
+
+---
+
+## 8. 布局特殊规则（暗色）
+
+- 会话台头 `header`：`position:absolute; z-index:6` 盖在滚动内容之上（slot 外壳是 display:contents，定位必须打在 header 元素本身）；滚动体 `padding-top:76px`。
+- header 无底边线、无 `::after` 蓝线（Figma 398:777 已去 stroke）。
+- 聊天区大表面从实色降为半透明，透出 ASCII 背景，且每区域只保留一层 75% 面纱避免透明度叠加。
+
+---
+
+## 9. 主题红线（改皮肤前必读）
+
+1. **作用域锁死**：一切规则以 `body[data-ds-skin='pixterm']` / `pixterm-dark` 开头，禁止裸写全局选择器影响其他皮肤。
+2. **token-only 配色**：新增颜色先登记进 PALETTES（共享角色）或 §1.2 表格（暗色 Figma 专有），再在规则里引用。
+3. **暗色不加像素特征**：扫描线 / Press Start 2P / 直角 / steps() / 硬投影属于浅色语言，暗色禁止回流（Figma 稿明确删除）。
+4. **结构共享、值分家**：两皮肤共有的结构规则必须写进 `buildCss` 模板；只有暗色特有的才进 `buildDarkExtras`。
+5. **fiber 回滚**：任何注入（样式表/背景层/设置页）必须挂 `ctx.effect`，停用插件即恢复默认界面。
+6. **第三方包协同**：ui-todo 等业务包里有 pixterm 适配段（方角复选框/输入框/hover 蓝底反白），改皮肤交互语言时需同步检查 `packages/client/ui-todo/src/client/TodoBoard.module.css`。
+
+---
+
+## 10. 已知文档漂移（2026-10 整理时核对，代码为准）
+
+| 条目 | README/注释说法 | 代码实际 |
+| --- | --- | --- |
+| 暗色气泡 | 6px 圆角 + 硬投影 `6px 6px 0 #05070F` | 24px 圆角 + 玻璃发光（§3.1 注③） |
+| 暗色字距 | 注释「letter-spacing .34px」 | 全局 `1px`，markdown `1.5px` |
+| 暗色次文字 | 注释锚点 `#9DB0D9` | palette `#ADB2B8`（`#9DB0D9` 仅用于 composer 触发器） |
+| 暗色标题色注释 | 6d 注释写 `#EDFF45` | 实际 `#FFD012` |
+| 暗色字体权重 | markdown `font-weight:150`、气泡 `200`、code `300` | 非常规字重，VT323 渲染正常但回退字体时表现为近似常规 |
