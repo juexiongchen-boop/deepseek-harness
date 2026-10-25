@@ -307,6 +307,39 @@
   left: 0;
 }
 
+/* dock-slim composer (FR-5): a view whose registration declares
+   composerMode 'dock-slim' marks its viewArea with
+   [data-conversation-composer-slim] (ConversationSession); the shell then
+   docks the composer as a 40px slim bar. Focusing the bar (typing) expands
+   it back to full height. Views without the declaration are untouched. */
+.scrollBody:has([data-conversation-composer-slim]) > .composerSeat {
+  height: 40px;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-base);
+}
+
+.scrollBody:has([data-conversation-composer-slim]) > .composerSeat:focus-within {
+  height: auto;
+  overflow: visible;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--dsw-alias-bg-base) 0%, transparent) 0px,
+    var(--dsw-alias-bg-base) 36px
+  );
+}
+
+/* Slim state hides the dock strips (today-focus / task rows) and the stats
+   band; they return with the focused full-height composer. */
+.scrollBody:has([data-conversation-composer-slim]) > .composerSeat:not(:focus-within) :global([data-slot='conversation.input.dock']) {
+  display: none;
+}
+
+/* The slim bar no longer overlays the view: the view area reserves the bar's
+   40px at its bottom so view chrome (the canvas toolbar) stays visible. */
+.scrollBody:has([data-conversation-composer-slim]) > :global([data-slot='conversation.session']) > .viewArea {
+  padding-bottom: 40px;
+}
+
 /* Hero phase: the composer stack (hero chrome + workspace row + card) is
    flex-centered in the column; composer phase docks it at the bottom. Flex,
    NOT absolute+transform: a transform would make this box the containing

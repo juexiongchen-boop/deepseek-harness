@@ -10,7 +10,16 @@ export interface SelectionTarget { turnSeq: number; stepSeq?: number; callId?: C
  * One conversation view tab, projected from a 'conversation.view' slot
  * entry's registration options (label falls back to the entry id).
  */
-export interface ViewTab { id: string; label: string }
+export interface ViewTab {
+  id: string
+  label: string
+  /**
+   * Composer posture while this view is active: 'dock-slim' collapses the
+   * docked composer to a 40px slim bar (expands on focus); absent views keep
+   * the full composer.
+   */
+  composerMode?: 'dock-slim'
+}
 
 /**
  * Per-session state shared by conversation, chat-view, and details slots.

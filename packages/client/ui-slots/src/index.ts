@@ -545,6 +545,12 @@ type BaseOptions<
    * face — fails loud otherwise.
    */
   locale?: N
+  /**
+   * Composer posture hint projected onto the conversation view ledger
+   * ('dock-slim' collapses the docked composer to a slim bar while this view
+   * is active; absent — the default full composer).
+   */
+  composerMode?: 'dock-slim'
   /** Registrant identity label for diagnostics (the runtime Service wrapper stamps the caller's fiber name). */
   registrant?: string
 } & KindOptions<K, EntryKey, M>
@@ -556,7 +562,7 @@ type BaseOptions<
  */
 export interface StoredEntry {
   component: unknown
-  options: { key?: string; id?: string; order?: number; label?: SlotLabel; priority?: number }
+  options: { key?: string; id?: string; order?: number; label?: SlotLabel; priority?: number; composerMode?: 'dock-slim' }
   /** Chain routing selector (type-erased like `inject`; present exactly on chain-slot entries). */
   select?: ((owner: never) => unknown) | undefined
   /** Registrant business face; positional params derive from the declaration (sessionId?, actions?). */
@@ -604,6 +610,7 @@ interface ErasedOptions {
    * exactly); `never[]` would fail overload-to-implementation compatibility
    * against the per-declaration InjectParams tuples. */
   inject?: ((...args: any) => Record<string, unknown>) | undefined
+  composerMode?: 'dock-slim' | undefined
   registrant?: string | undefined
 }
 
@@ -850,6 +857,7 @@ export class SlotCore {
         ...(options.order !== undefined ? { order: options.order } : {}),
         ...(options.label !== undefined ? { label: options.label } : {}),
         ...(options.priority !== undefined ? { priority: options.priority } : {}),
+        ...(options.composerMode !== undefined ? { composerMode: options.composerMode } : {}),
       },
       ...(options.select !== undefined ? { select: options.select } : {}),
       ...(options.inject !== undefined ? { inject: options.inject } : {}),
