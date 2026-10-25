@@ -162,9 +162,27 @@ export function ConversationSession({
     releaseSessionImages(sessionId)
   }, [releaseSessionImages, sessionId])
 
+  // dock-slim activation: the shell autofocuses the composer on session open,
+  // which would keep the slim bar permanently expanded via :focus-within.
+  // Blur an in-seat focus once when a slim view activates; the user refocuses
+  // (click/keyboard) to expand the bar, and canvas clicks collapse it again.
+  const slimActive = active?.composerMode === 'dock-slim'
+  useEffect(() => {
+    if (!slimActive) return
+    const seat = document.querySelector('[data-composer-seat]')
+    const focused = document.activeElement
+    if (seat !== null && focused instanceof HTMLElement && seat.contains(focused)) focused.blur()
+  }, [slimActive])
+
   if (blank && composerPhase === 'blank') return null
   return (
-    <div className={css.viewArea}>
+    <div
+      className={css.viewArea}
+      /* A view declaring composerMode 'dock-slim' (registration option) marks
+         its area so the shell can dock the composer as a slim bar — see
+         ConversationRoot.module.css (.scrollBody:has(...) rules). */
+      {...(active?.composerMode === 'dock-slim' ? { 'data-conversation-composer-slim': '' } : {})}
+    >
       {active !== undefined && renderSlot('conversation.view', {
         inspect,
         onInspectDone: () => { actions.setInspect(null) },

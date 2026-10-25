@@ -155,7 +155,11 @@ export function apply(ctx: Context): void {
     for (const entry of slots.entries('conversation.view')) {
       /* v8 ignore next -- unreachable: list registration validates id at load. */
       if (entry.options.id === undefined) continue
-      tabs.push({ id: entry.options.id, label: resolveSlotLabel(entry.options.label) ?? entry.options.id })
+      tabs.push({
+        id: entry.options.id,
+        label: resolveSlotLabel(entry.options.label) ?? entry.options.id,
+        ...(entry.options.composerMode === 'dock-slim' ? { composerMode: 'dock-slim' as const } : {}),
+      })
     }
     return tabs
   }
