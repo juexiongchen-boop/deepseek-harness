@@ -75,10 +75,10 @@ describe('sidebar shell snapshots', () => {
     const slot = runtime.renderSlot('sidebar', { collapsed: false, width: 300 })
     const shell = slot.container.firstElementChild
     slot.update({ collapsed: true, width: 56 })
-    // The wide content (the clock) unmounts at the 150ms settle; the rail
-    // keeps only the expand toggle.
+    // The content column never unmounts: at settle it is hidden via the
+    // contentHidden class (clock text stays in the DOM, display:none).
     await waitFor(() => {
-      expect(slot.view.queryByText('15:04:05')).toBeNull()
+      expect(slot.container.querySelector('[class*="contentHidden"]')).toBeTruthy()
     })
     expect(slot.view.getByRole('button', { name: 'Open sidebar' })).toBeTruthy()
     expect(slot.container).toMatchSnapshot()
@@ -91,11 +91,12 @@ describe('sidebar shell snapshots', () => {
     const { runtime, locale } = await bench()
     const slot = runtime.renderSlot('sidebar', { collapsed: false, width: 300 })
     expect(slot.view.getByRole('button', { name: '收起侧边栏' })).toBeTruthy()
-    expect(slot.view.getByText('工作台')).toBeTruthy()
+    // The workbench is an icon rail now (no title copy): its seat renders.
+    expect(slot.container.querySelector('[data-slot="sidebar.workbench"]')).toBeTruthy()
     // Same fiber, same registration: setLocale alone re-renders the outlet.
     act(() => { locale.setLocale('en') })
     expect(slot.view.getByRole('button', { name: 'Collapse sidebar' })).toBeTruthy()
-    expect(slot.view.getByText('Workbench')).toBeTruthy()
+    expect(slot.container.querySelector('[data-slot="sidebar.workbench"]')).toBeTruthy()
     expect(slot.view.queryByRole('button', { name: '收起侧边栏' })).toBeNull()
     await runtime.dispose()
   })

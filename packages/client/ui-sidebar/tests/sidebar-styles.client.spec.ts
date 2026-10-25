@@ -26,39 +26,32 @@ function declarations(selector: string): Map<string, string> | undefined {
 }
 
 describe('SidebarRoot.module.css', () => {
-  it('shares and cancels the wide shell trailing padding structurally', () => {
+  it('shares and cancels the content column trailing padding structurally', () => {
     const root = declarations('.root')
     expect(root?.get('--dsh-sidebar-inline-padding')).toBe('12px')
-    expect(root?.get('padding')).toBe('6px var(--dsh-sidebar-inline-padding)')
+    expect(root?.get('padding')).toBe('6px 0')
+    expect(declarations('.contentColumn')?.get('padding')).toBe('0 var(--dsh-sidebar-inline-padding)')
     expect(declarations('.regionArea')?.get('margin-left')).toBe('-4px')
     expect(declarations('.regionArea')?.get('padding-left')).toBe('4px')
     expect(declarations('.regionArea')?.get('margin-right')).toBe(
       'calc(-1 * var(--dsh-sidebar-inline-padding))',
     )
-    expect(declarations('.collapsed .regionArea')?.get('margin-left')).toBe('0')
-    expect(declarations('.collapsed .regionArea')?.get('padding-left')).toBe('0')
-    expect(declarations('.collapsed .regionArea')?.get('margin-right')).toBe('0')
   })
 
-  it('moves the rail controls while the settings seat only fades', () => {
-    const animation = 'rail-in 150ms var(--ds-ease-in-out) backwards'
-    for (const selector of [
-      '.railIn .iconButton',
-      '.railIn .regionArea',
-    ]) {
-      expect(declarations(selector)?.get('animation')).toBe(animation)
-    }
-    expect(declarations('.railIn .footArea')?.get('animation')).toBe(
-      'rail-fade-in 150ms var(--ds-ease-in-out) backwards',
+  it('folds the content column with a fade and display:none settle', () => {
+    expect(declarations('.fading .contentColumn')?.get('transition')).toBe(
+      'opacity 150ms var(--ds-ease-in-out)',
     )
-    expect(css).toMatch(
-      /@keyframes rail-in\s*\{\s*from\s*\{\s*opacity: 0;\s*transform: translateX\(49px\);\s*}\s*}/,
+    expect(declarations('.contentHidden')?.get('display')).toBe('none')
+    expect(declarations('.contentColumn:not(.contentHidden)')?.get('animation')).toBe(
+      'wide-in 200ms var(--ds-ease-in-out)',
     )
-    expect(css).toMatch(/@keyframes rail-fade-in\s*\{\s*from\s*\{\s*opacity: 0;\s*}\s*}/)
+    expect(css).toMatch(/@keyframes wide-in\s*\{\s*from\s*\{\s*opacity: 0;\s*}\s*}/)
   })
 
-  it('fills the wide brand slot with the clock and anchors the rail controls', () => {
-    expect(declarations('.collapsed .logoRow')?.get('justify-content')).toBe('flex-start')
+  it('pins the icon rail geometry and the live clock', () => {
+    expect(declarations('.railColumn')?.get('width')).toBe('44px')
+    expect(declarations('.workbenchRail')?.get('max-height')).toBe('50%')
     expect(declarations('.clock')?.get('flex')).toBe('1')
     expect(declarations('.clockTime')?.get('font-variant-numeric')).toBe('tabular-nums')
   })

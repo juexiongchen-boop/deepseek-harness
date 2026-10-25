@@ -47,8 +47,11 @@ function mountShell({ collapsed = false, width = 300 }: { collapsed?: boolean; w
           return <div data-testid="footer-action-seat" data-wide={owner.wide} />
         }
         if (key === 'sidebar.workbench') {
-          workbenchOwner = owner
+          workbenchOwner = owner as SidebarWorkbenchOwnerProps
           return <div data-testid="workbench-seat" data-wide={owner.wide} />
+        }
+        if (key === 'sidebar.todo') {
+          return <div data-testid="todo-seat" data-wide={owner.wide} />
         }
         regionOwner = owner as SidebarSectionOwnerProps
         return <div data-testid="region" data-wide={owner.wide} />
@@ -96,25 +99,27 @@ describe('SidebarRoot shell', () => {
   it('hands the region its wide flag and clamps expandSidebar to the collapsed state', () => {
     const b = mountShell()
     expect(b.regionOwner().wide).toBe(true)
-    // The settings seat rides the same wide flag (ui-settings renders the row).
-    expect(b.settingsOwner().wide).toBe(true)
-    expect(b.footerActionOwner().wide).toBe(true)
-    // The workbench gallery is wide-only: it renders in the expanded column.
+    // The settings/footer seats live in the icon rail permanently, so they
+    // always receive wide:false (icon form), even in the expanded column.
+    expect(b.settingsOwner().wide).toBe(false)
+    expect(b.footerActionOwner().wide).toBe(false)
+    // The workbench rail receives the live column state.
     expect(b.workbenchOwner().wide).toBe(true)
     // Expanded: the request is a no-op (no accidental collapse).
     b.regionOwner().expandSidebar()
     expect(b.toggleSidebar).not.toHaveBeenCalled()
   })
 
-  it('renders the workbench region only in the wide column', () => {
+  it('keeps the workbench rail mounted through collapse', () => {
     vi.useFakeTimers()
     const b = mountShell()
     expect(screen.getByTestId('workbench-seat')).toBeTruthy()
     b.rerender({ collapsed: true })
     vi.advanceTimersByTime(200)
     b.rerender({})
-    // The 56px rail has no room for the gallery; it unmounts at settle.
-    expect(screen.queryByTestId('workbench-seat')).toBeNull()
+    // The icon rail never unmounts; only the content column hides.
+    expect(screen.getByTestId('workbench-seat')).toBeTruthy()
+    expect(b.workbenchOwner().wide).toBe(false)
     expect(screen.getByTestId('region')).toBeTruthy()
   })
 

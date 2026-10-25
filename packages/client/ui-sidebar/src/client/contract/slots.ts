@@ -34,12 +34,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      */
     'sidebar.footer.action': { kind: 'list'; scope: 'root'; owner: SidebarFooterActionOwnerProps }
     /**
-     * The workbench: a bounded, independently scrollable region between the
-     * workspace browser and the foot, aggregating the user's tool plugins
-     * (成果日历 / 看板 / 画布 …) as entry cards. Declared by this package's
-     * 'sidebar' entry; each tool plugin registers one list entry whose card
-     * opens the plugin's own floating panel/overlay. The shell owns only the
-     * region geometry (scroll container); occupants own their cards.
+     * The workbench: the icon rail down the content column's left edge,
+     * aggregating the user's tool plugins (成果日历 / 看板 / 画布 …) as icon
+     * buttons. Declared by this package's 'sidebar' entry; each tool plugin
+     * registers one list entry whose icon opens the plugin's own floating
+     * panel/overlay. The shell owns only the rail geometry; occupants own
+     * their icons (and the legacy card form while 'cards' survives).
      */
     'sidebar.workbench': { kind: 'list'; scope: 'root'; owner: SidebarWorkbenchOwnerProps }
     /**
@@ -65,24 +65,33 @@ export interface SidebarSectionOwnerProps {
 }
 
 /**
- * Owner share of the sidebar settings seat: the column display state the
- * occupant's trigger row must render against (wide row vs rail icon).
+ * Owner share of the sidebar settings seat: the seat lives in the icon rail
+ * permanently, so the shell always passes wide:false (icon form), in both
+ * column states.
  */
 export interface SidebarSettingsOwnerProps {
-  /** Whether the sidebar renders wide content (false = 56px rail). */
+  /** Always false: the seat renders its rail icon form. */
   wide: boolean
 }
 
-/** Owner share of an action rendered beside Settings at the sidebar foot. */
+/** Owner share of an action rendered beside Settings at the rail foot. */
 export interface SidebarFooterActionOwnerProps {
-  /** Whether the sidebar renders wide content (false = 56px rail). */
+  /** Always false: the seat renders its rail icon form. */
   wide: boolean
 }
 
-/** Owner share of the workbench gallery region: the column display state only. */
+/** Owner share of the workbench icon rail: the column display state and form. */
 export interface SidebarWorkbenchOwnerProps {
   /** Whether the sidebar renders wide content (false = 56px rail). */
   wide: boolean
+  /**
+   * Rendering form the shell asks for: 'rail' is a 32px icon button in the
+   * left icon column (it opens the occupant's own floating panel); 'cards'
+   * is the legacy full-width entry card. The shell currently always passes
+   * 'rail'; occupants that predate the field simply never see it and keep
+   * rendering cards.
+   */
+  variant: 'cards' | 'rail'
 }
 
 /** Owner share of the todo-board section: the column display state only. */

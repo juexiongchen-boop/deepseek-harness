@@ -337,9 +337,13 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* Row action buttons: hover must NOT flip to the white button-hover-fg — that
+   token assumes a filled hover surface, but this button stays transparent, so
+   white glyphs vanished on light skins (2026-10 pixterm white-on-white). Use
+   the accent veil + primary ink instead; visible on both light and dark. */
 .iconButton:hover {
-  background: transparent;
-  color: var(--dsw-alias-button-hover-fg);
+  background: var(--dsw-alias-interactive-bg-hover-accent);
+  color: var(--dsw-alias-label-primary);
 }
 
 /* Chevrons ride the caption grey (#ADB2B8); the folder glyph stays one step

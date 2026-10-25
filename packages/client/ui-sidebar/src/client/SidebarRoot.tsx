@@ -75,8 +75,9 @@ export function SidebarRoot({
   renderSlot,
 }: SidebarRootComponentProps) {
   const clock = useClock()
-  // Wide content stays mounted while the collapse animates (fading via
-  // .collapsed .wide), unmounts at settle, and remounts right away on expand.
+  // The content column stays VISIBLE while the collapse animates (fading via
+  // .fading .contentColumn), then hides at settle — it never unmounts, so the
+  // todo board and workspace browser keep their state across the fold.
   const [settled, setSettled] = useState(collapsed)
   useEffect(() => {
     if (!collapsed) { setSettled(false); return }
@@ -86,15 +87,9 @@ export function SidebarRoot({
   const wide = !collapsed || !settled
 
   // Freeze the content at its expanded width while it fades out (collapsed
-  // && wide): the sliding column then clips it instead of reflowing it. The
-  // rail layout (.collapsed styles) only applies once the fade settles.
+  // && wide): the sliding column then clips it instead of reflowing it.
   const lastWideWidth = useRef(width)
   if (!collapsed) lastWideWidth.current = width
-
-  // Rail-in only crossfades a live collapse: a refresh straight into the
-  // collapsed state renders the rail statically (no delay-hidden icons).
-  const everWide = useRef(!collapsed)
-  if (!collapsed) everWide.current = true
 
   // Scrollbars in the column follow the pointer (.quietBars rebinds them
   // away): drawn while it is inside, and for SCROLLBAR_LINGER_MS after it
@@ -143,7 +138,7 @@ export function SidebarRoot({
     <div
       ref={column}
       className={clsx(
-        css.root, !wide && css.collapsed, !wide && everWide.current && css.railIn,
+        css.root, !wide && css.collapsed,
         collapsed && wide && css.fading, !pointerInside && css.quietBars,
       )}
       style={wide ? { width: collapsed ? lastWideWidth.current : width } : undefined}
@@ -153,69 +148,76 @@ export function SidebarRoot({
       }}
       onPointerLeave={() => { armLinger() }}
     >
-      <div className={css.logoRow}>
-        {/* Expanded, the brand slot shows a live clock (HH:MM:SS); the
-            collapsed rail's logo is the expand toggle below instead. */}
-        {wide && (
-          <div className={clsx(css.clock, css.wide)} aria-label={clock.time}>
+      {/* Icon rail: always mounted, in both column states. The workbench
+          tool icons up top (each opens the occupant's own floating panel),
+          a spacer, then the footer actions and settings seat pinned to the
+          bottom. The settings/footer seats always receive wide:false — they
+          live in the rail permanently, so they always render their icon
+          form. The expand toggle only guests at the rail top while the
+          content column is folded (its home is the clock row). */}
+      <div className={css.railColumn}>
+        {!wide && (
+          <Tooltip label={t('toggle.open')} delayMs={500}>
+            <button
+              type="button"
+              className={clsx(css.iconButton, css.toggle)}
+              aria-label={t('toggle.open')}
+              onClick={() => { toggleSidebar() }}
+            >
+              {/* Resting state is the whale mark; hovering swaps in the
+                  panel icon (the expand affordance). */}
+              <FishLogo className={css.railFish} size={24} />
+              <IconPanelLeftOutline16 className={css.panelIcon} size={18} />
+            </button>
+          </Tooltip>
+        )}
+        <div className={css.workbenchRail}>
+          {renderSlot('sidebar.workbench', { wide, variant: 'rail' })}
+        </div>
+        <div className={css.railSpacer} />
+        <div className={css.railFoot}>
+          {renderSlot('sidebar.footer.action', { wide: false })}
+          {renderSlot('sidebar.settings', { wide: false })}
+        </div>
+      </div>
+
+      {/* Content column: live clock, todo board, workspace browser. Hidden
+          (display:none, never unmounted) once the collapse settles, so the
+          regions keep their scroll/data state across the fold; the collapse
+          crossfade runs on this column's opacity. */}
+      <div className={clsx(css.contentColumn, !wide && css.contentHidden)}>
+        <div className={css.logoRow}>
+          <div className={css.clock} aria-label={clock.time}>
             <span className={css.clockTime}>{clock.time}</span>
             <span className={css.clockDate}>{clock.date}</span>
           </div>
-        )}
-        {/* Rail resting state is the whale mark; hovering swaps in the panel
-            icon (the expand affordance, figma sidebar-hover flow). */}
-        <Tooltip label={collapsed ? t('toggle.open') : t('toggle.collapse')} delayMs={500}>
-          <button
-            type="button"
-            className={clsx(css.iconButton, css.toggle)}
-            aria-label={collapsed ? t('toggle.open') : t('toggle.collapse')}
-            onClick={() => { toggleSidebar() }}
-          >
-            {!wide && <FishLogo className={css.railFish} size={24} />}
-            {/* Rail icons render at 18 (figma rail spec); expanded keeps the glyph-native sizes. */}
-            <IconPanelLeftOutline16 className={css.panelIcon} size={wide ? 16 : 18} />
-          </button>
-        </Tooltip>
-      </div>
-
-      {/* Workbench: a bounded, independently scrollable region above the
-          workspace browser, aggregating tool plugins (taskboard / knowledge
-          graph / …) as entry cards. Wide-only (the 56px rail has no room for
-          cards); each occupant owns its card and floating panel. */}
-      {wide && (
-        <div className={css.workbenchArea}>
-          <div className={css.workbenchHeader}>
-            <span className={css.workbenchTitle}>{t('workbench.title')}</span>
-          </div>
-          <div className={css.workbenchScroll}>
-            {renderSlot('sidebar.workbench', { wide })}
-          </div>
+          {/* The fold toggle lives beside the clock: it folds THIS column
+              (todo + workspace browser), leaving the icon rail in place. */}
+          <Tooltip label={t('toggle.collapse')} delayMs={500}>
+            <button
+              type="button"
+              className={clsx(css.iconButton, css.toggle)}
+              aria-label={t('toggle.collapse')}
+              onClick={() => { toggleSidebar() }}
+            >
+              <IconPanelLeftOutline16 className={css.panelIcon} size={16} />
+            </button>
+          </Tooltip>
         </div>
-      )}
 
-      {/* Todo board: a fixed-height section seated between the workbench and
-          the workspace browser, a sibling of both. Wide-only like the
-          workbench; the occupant (ui-todo) owns the whole section — header,
-          scrollable list, and add input — so an unoccupied seat renders
-          nothing at all. */}
-      {wide && renderSlot('sidebar.todo', { wide })}
+        {/* Todo board: a capped-height section between the clock and the
+            workspace browser; the occupant (ui-todo) owns the whole section —
+            header, scrollable list, add input — so an unoccupied seat renders
+            nothing at all. */}
+        {renderSlot('sidebar.todo', { wide })}
 
-      {/* The browsing region fills the column between the workbench and the
-          foot in both states; its rail icon column rides the same slot. */}
-      <div className={css.regionArea}>
-        {renderSlot('sidebar.workspaces', {
-          wide,
-          expandSidebar: () => { if (collapsed) toggleSidebar() },
-        })}
-      </div>
-
-      {/* Footer actions stack above Settings in both sidebar widths. */}
-      <div className={css.footArea}>
-        <div className={css.footerActions}>
-          {renderSlot('sidebar.footer.action', { wide })}
-        </div>
-        <div className={css.settingsArea}>
-          {renderSlot('sidebar.settings', { wide })}
+        {/* The browsing region fills the content column below the todo
+            board; the shell hands it the live wide flag. */}
+        <div className={css.regionArea}>
+          {renderSlot('sidebar.workspaces', {
+            wide,
+            expandSidebar: () => { if (collapsed) toggleSidebar() },
+          })}
         </div>
       </div>
     </div>
