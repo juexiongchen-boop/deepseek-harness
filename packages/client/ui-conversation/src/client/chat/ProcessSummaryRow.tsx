@@ -35,6 +35,10 @@ function statsLine(stats: ProcessTurnStats, seconds: number | null, t: ChatViewS
 
 function currentLine(current: ProcessLiveCurrent, t: ChatViewSlotProps['t']): string {
   if (current.kind === 'context') return t('process.stepContext')
+  if (current.kind === 'waiting') return t('process.stepWaiting')
+  if (current.kind === 'assistant') {
+    return current.running ? t('process.stepAssistantRunning') : t('process.stepAssistantDone')
+  }
   return current.running
     ? t('process.stepToolRunning', { name: current.name })
     : t('process.stepToolDone', { name: current.name })

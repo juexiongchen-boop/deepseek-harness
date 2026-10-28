@@ -1,9 +1,8 @@
-// TurnContainer (对话体验重构 P1, spec R1/R2): one bordered card per agent
-// turn — header (轮号 + 状态 + 耗时) / question area / document-style answer
-// area / folded process section / tail footer. Member rows keep their own
-// keyed ChatNodeSeat subscriptions, so streaming deltas still replace only
-// their own row. Neutral --dsw tokens + data-turn-* hooks only: skins adapt
-// per spec R7 without touching structure.
+// TurnContainer (对话体验重构 P1 + 过程卡 v1.1): one bordered card per
+// agent turn — header / question / process / answer / tail. The process card
+// precedes the answer so provisional streaming text can never push the card
+// into the middle of its own details. Member rows keep keyed ChatNodeSeat
+// subscriptions; neutral --dsw tokens + data-turn-* hooks stay skin-owned.
 
 import { memo, type ReactNode } from 'react'
 import type { ChatNodeOwnerProps, ChatViewSlotProps } from '../contract/slots.ts'
@@ -11,7 +10,7 @@ import type { ChatNode } from '../contract/chat-nodes.ts'
 import type { TurnGroup } from './turn-grouping.ts'
 import type { ProcessDisplayItem } from './process-display.ts'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
-import { ProcessLiveRow, ProcessSummaryRow } from './ProcessSummaryRow.tsx'
+import { ProcessCard, type ProcessCardHeader } from './ProcessCard.tsx'
 import { formatRunDuration } from './message-chrome.ts'
 import css from './ChatView.module.css'
 
@@ -28,8 +27,8 @@ export interface TurnContainerProps extends TurnContainerSeatProps {
   readonly processItems: readonly ProcessDisplayItem[]
   readonly expandedProcess: boolean
   readonly onToggleProcess: (turn: number) => void
-  /** Open-turn live status row (only the running turn receives one). */
-  readonly activity: ReactNode
+  /** Current running turn's logged start, used only by the no-process live card. */
+  readonly turnStart: number | null
   /** Breakpoint continuation entry (`turn/resume`); absent while running or when no target is resumable. */
   readonly onResume?: (() => void) | undefined
 }
@@ -70,8 +69,6 @@ function questionExcerpt(group: TurnGroup, nodes: ReadonlyMap<string, ChatNode>)
     const data = nodes.get(key)?.data as { content?: readonly unknown[] } | undefined
     if (data === undefined || !Array.isArray(data.content)) continue
     for (const block of data.content) {
-      // Content blocks are typed by `type` (user/steering bubbles); some
-      // surfaces carry `kind` instead — accept either.
       const candidate = block as { kind?: string; type?: string; text?: string }
       if ((candidate.kind === 'text' || candidate.type === 'text')
         && typeof candidate.text === 'string' && candidate.text.trim() !== '') {
@@ -94,10 +91,27 @@ function TurnTail({ group, seat }: { readonly group: TurnGroup; readonly seat: T
 }
 
 export const TurnContainer = memo(function TurnContainer({
-  group, nodes, processItems, expandedProcess, onToggleProcess, activity, onResume, ...seat
+  group, nodes, processItems, expandedProcess, onToggleProcess, turnStart, onResume, ...seat
 }: TurnContainerProps): ReactNode {
   const excerpt = questionExcerpt(group, nodes)
   const label = stateLabel(group, seat.t)
+  const plannedHeader = processItems.find((item): item is ProcessCardHeader => item.type !== 'node')
+  const answerKey = group.answerKeys[group.answerKeys.length - 1]
+  const answer = answerKey === undefined ? undefined : nodes.get(answerKey)
+  const answerRunning = answer?.kind === 'assistant-step'
+    && (answer.data as { status?: string }).status === 'running'
+  // Even before the first tool/context row, a running turn owns the same live
+  // card. This replaces the old independent Deep diving status inside it.
+  const header: ProcessCardHeader | null = plannedHeader ?? (group.status === 'open'
+    ? {
+      type: 'live',
+      turn: group.turn,
+      stats: { tools: 0, edits: 0, searches: 0, seconds: null },
+      current: answerRunning ? { kind: 'assistant', running: true } : { kind: 'waiting' },
+      turnStart,
+    }
+    : null)
+  const detailItems = processItems.filter((item): item is Extract<ProcessDisplayItem, { type: 'node' }> => item.type === 'node')
   return (
     <section
       className={css.turnContainer}
@@ -126,43 +140,22 @@ export const TurnContainer = memo(function TurnContainer({
           <span>{seat.t('chat.turnBreakpoint')}</span>
         </div>
       )}
+      {header !== null && (
+        <div className={css.turnProcess} data-turn-section="process">
+          <ProcessCard
+            header={header}
+            expanded={expandedProcess}
+            onToggle={onToggleProcess}
+            hasDetails={detailItems.length > 0}
+            t={seat.t}
+          >
+            {detailItems.map(item => <ChatNodeSeat key={item.key} nodeKey={item.key} {...seat} />)}
+          </ProcessCard>
+        </div>
+      )}
       {group.answerKeys.length > 0 && (
         <div className={css.turnAnswer} data-turn-section="answer">
           {group.answerKeys.map(key => <ChatNodeSeat key={key} nodeKey={key} {...seat} />)}
-        </div>
-      )}
-      {(processItems.length > 0 || activity !== null) && (
-        <div className={css.turnProcess} data-turn-section="process">
-          {processItems.map((item) => {
-            if (item.type === 'summary') {
-              return (
-                <ProcessSummaryRow
-                  key={`summary-${item.turn}`}
-                  turn={item.turn}
-                  stats={item.stats}
-                  expanded={expandedProcess}
-                  onToggle={onToggleProcess}
-                  t={seat.t}
-                />
-              )
-            }
-            if (item.type === 'live') {
-              return (
-                <ProcessLiveRow
-                  key={`live-${item.turn}`}
-                  turn={item.turn}
-                  stats={item.stats}
-                  current={item.current}
-                  turnStart={item.turnStart}
-                  expanded={expandedProcess}
-                  onToggle={onToggleProcess}
-                  t={seat.t}
-                />
-              )
-            }
-            return <ChatNodeSeat key={item.key} nodeKey={item.key} {...seat} />
-          })}
-          {activity}
         </div>
       )}
       {group.breakpointKeys.map(key => (

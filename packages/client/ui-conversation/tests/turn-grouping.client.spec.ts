@@ -250,12 +250,11 @@ describe('groupChatTurns', () => {
     expect(loose).toEqual([])
     expect(turns).toHaveLength(1)
     expect(turns[0]!.turn).toBe(1)
+    expect(turns[0]!.boundary?.turn).toBe(1)
     expect(turns[0]!.processKeys).toEqual(['r1'])
   })
 
   it('pins hold a settling tool in its turn even when its location goes session-scoped', () => {
-    // Running call first seen turn-located; the settled log row is
-    // session-scoped — the pin keeps it in turn 2 so its seat never remounts.
     const pinned = new Map([['tool:r1', 2]])
     const nodes = mapOf(
       nodeOf('a1', 'assistant-step', 1, { status: 'open', finalSeq: 11 }),
@@ -264,6 +263,20 @@ describe('groupChatTurns', () => {
     const { turns, loose } = groupChatTurns(['a1', 'tool:r1'], nodes, pinned)
     expect(loose).toEqual([])
     expect(turns.map(g => g.turn)).toEqual([1, 2])
+    expect(turns[1]!.processKeys).toEqual(['tool:r1'])
+  })
+
+  it('uses the timeline boundary when every pinned member is session-scoped', () => {
+    const pinned = new Map([['tool:r1', 2]])
+    const nodes = mapOf(
+      nodeOf('a1', 'assistant-step', 1, { status: 'open', finalSeq: 11 }),
+      nodeOf('tool:r1', 'tool-call', null),
+    )
+    const timeline = { turnOrder: [2], turns: new Map([[2, turnLoc(2, 'closed')]]) } as never
+    const { turns } = groupChatTurns(['a1', 'tool:r1'], nodes, pinned, timeline)
+    expect(turns[1]!.turn).toBe(2)
+    expect(turns[1]!.boundary?.turn).toBe(2)
+    expect(turns[1]!.status).toBe('closed')
     expect(turns[1]!.processKeys).toEqual(['tool:r1'])
   })
 })

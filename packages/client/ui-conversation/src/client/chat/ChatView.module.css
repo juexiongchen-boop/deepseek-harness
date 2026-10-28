@@ -70,10 +70,9 @@
   border-radius: 6px;
 }
 
-/* Turn container (对话体验重构 P1): one card per agent turn — header with
-   轮号/状态/耗时, question area, document answer area, folded process
-   section, tail footer. Neutral tokens only; skins adapt via data-turn-*
-   hooks (spec R7) without touching structure. */
+/* Turn container (对话体验重构 P1 + 过程卡 v1.1): one card per turn — header
+   轮号/状态/耗时, question area, bounded folded process card, document answer
+   area, tail footer. Neutral tokens only; skins adapt via data-turn-* hooks. */
 .turnContainer {
   display: flex;
   flex-direction: column;
@@ -151,7 +150,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 0 14px 12px;
+  padding: 12px 14px 0;
 }
 
 .turnTail {

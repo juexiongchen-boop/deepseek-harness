@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react'
 import type { ChatNodeViewProps, TurnTailOwnerProps } from '../contract/slots.ts'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
+import { NarrationProcessRow } from './NarrationProcessRow.tsx'
 import { useProcessView } from './process-view-context.ts'
 
 /** Streaming, settled, and interrupted Assistant states share one keyed renderer instance. */
@@ -12,17 +13,20 @@ export const AssistantNodeView = memo(function AssistantNodeView({
     ? node.location.turn
     : undefined
   const processView = useProcessView()
-  // RichBlocks process area (v2): any managed turn — running or closed —
-  // hides its reasoning rows while collapsed; the live card / summary bar is
-  // the single door into the whole process. Tool-free turns are unmanaged
-  // (isTurnCollapsed false), so their reasoning rows stay visible.
   const hideReasoning = turn !== undefined && processView.isTurnCollapsed(turn.turn)
-  // Narration fold (v3, user 拍板 2026-10-18): a collapsed managed turn also
-  // hides the TEXT of its non-answer steps — mid-turn narration (过程性结论)
-  // belongs inside the process card, not loose in the flow. The answer step
-  // (closing content step; provisionally the latest while running) keeps
-  // its text visible.
-  const hideText = hideReasoning && processView.isNarrationStep(node.key)
+  const narration = processView.isNarrationStep(node.key)
+  const hideText = hideReasoning && narration
+  const outline = useMemo(() => {
+    if (!narration) return ''
+    for (const block of data.blocks) {
+      if (block.kind !== 'text') continue
+      for (const raw of block.text.split('\n')) {
+        const line = raw.trim().replace(/^#+\s*/, '').replace(/^\*\*(.+)\*\*$/, '$1').trim()
+        if (line !== '') return line
+      }
+    }
+    return ''
+  }, [data.blocks, narration])
   const tail = useTurnData('turn-tail')
   const owner = useMemo<TurnTailOwnerProps | undefined>(() => {
     if (turn?.status !== 'closed' || data.finalNode === undefined) return undefined
@@ -33,7 +37,7 @@ export const AssistantNodeView = memo(function AssistantNodeView({
     () => owner === undefined ? undefined : fileMentions(owner),
     [fileMentions, owner],
   )
-  return (
+  const content = (
     <AssistantMarkdown
       blocks={data.blocks}
       streaming={data.status === 'running'}
@@ -44,12 +48,18 @@ export const AssistantNodeView = memo(function AssistantNodeView({
       onUiAction={sendPrompt}
       bindResolver={bindResolver}
       bindTick={bindTick}
-      // B 通道门控: 只有「轮次收尾的内容节点」(owner 匹配)拿到注入实例,
-      // 中途步骤与进行中的临时态不注入, 防止进度卡在每个步骤后重复出现。
+      // Only the closing answer receives auto-bind entries; narration never
+      // grows a second progress card inside its stage-summary row.
       autoBindEntries={owner !== undefined ? autoBindEntries : undefined}
       hideReasoning={hideReasoning}
       hideText={hideText}
       t={t}
     />
   )
+  // Confirmed mid-turn text stays at its original process position. The row
+  // defaults to a one-line outline and reveals the original content on demand.
+  if (narration && !hideReasoning) {
+    return <NarrationProcessRow outline={outline} t={t}>{content}</NarrationProcessRow>
+  }
+  return content
 })

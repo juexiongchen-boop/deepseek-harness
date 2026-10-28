@@ -478,7 +478,7 @@ describe('ChatView', () => {
     fireEvent.click(within(pendingBubble as HTMLElement).getByRole('button', { name: '复制' }))
     expect(writeText).toHaveBeenCalledWith('interrupt now')
     expect(within(pendingBubble as HTMLElement).queryByRole('button', { name: '在新对话中分支' })).toBeNull()
-    expect(view.getByRole('status').compareDocumentPosition(view.getByText('interrupt now'))
+    expect(view.getByRole('button', { name: /工作过程 · 进行中/ }).compareDocumentPosition(view.getByText('interrupt now'))
       & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
 
     act(() => {
@@ -548,6 +548,7 @@ describe('ChatView', () => {
     } as const satisfies ConversationNode
     const h = makeHarness({ nodes: [user(1, 'try'), retryNode], running: true })
     const view = render(<h.ChatView {...h.props} />)
+    fireEvent.click(view.getByRole('button', { name: /工作过程 · 进行中/ }))
     const disclosure = view.container.querySelector('details') as HTMLDetailsElement
     expect(disclosure.dataset.active).toBe('true')
     expect(within(disclosure).getByRole('status').textContent).toBe('正在重试模型请求（1/2） · 1s')
@@ -570,8 +571,9 @@ describe('ChatView', () => {
         running: false,
       })
     })
-    expect(disclosure.dataset.active).toBeUndefined()
-    expect(within(disclosure).getByRole('status').textContent).toBe('已重试模型请求（2/2） · 1s')
+    const settledDisclosure = view.container.querySelector('details') as HTMLDetailsElement
+    expect(settledDisclosure.dataset.active).toBeUndefined()
+    expect(within(settledDisclosure).getByRole('status').textContent).toBe('已重试模型请求（2/2） · 1s')
 
     act(() => {
       h.set({ nodes: [user(1, 'try'), { ...retry(6), retryState: 'cancelled' }], running: true })
@@ -584,6 +586,7 @@ describe('ChatView', () => {
   it('renders terminal turn failures inline with their durable message and optional code', () => {
     const h = makeHarness({ nodes: [user(1, 'try'), turnError(2, 'AUTH'), turnError(3)] })
     const view = render(<h.ChatView {...h.props} />)
+    fireEvent.click(view.getByRole('button', { name: /工作过程/ }))
     const statuses = view.getAllByRole('status')
     expect(statuses.map(status => status.textContent)).toEqual([
       '本轮运行失败API key is invalidAUTH',
@@ -594,6 +597,7 @@ describe('ChatView', () => {
   it('renders the max-tokens notice with localized guidance, distinct from turn errors', () => {
     const h = makeHarness({ nodes: [user(1, 'try'), assistant(2, 'truncated'), turnMaxTokens(3)] })
     const view = render(<h.ChatView {...h.props} />)
+    fireEvent.click(view.getByRole('button', { name: /工作过程/ }))
     const statuses = view.getAllByRole('status')
     expect(statuses.map(status => status.textContent)).toEqual([
       '已达到输出 token 上限回答被截断，已有输出保留在对话中。发送“继续”可让模型接着输出。',
@@ -804,6 +808,11 @@ describe('ChatView', () => {
         partial: null,
       })
     })
+    // The earlier step is now a stage-summary row: its full Markdown stays
+    // behind a row-level click while the provisional answer streams directly.
+    expect(view.container.querySelectorAll('h1')).toHaveLength(1)
+    fireEvent.click(view.getByRole('button', { name: /工作过程/ }))
+    fireEvent.click(view.getByRole('button', { name: /^阶段小结/ }))
     expect(view.container.querySelectorAll('h1')).toHaveLength(2)
     expect(view.container.querySelector('[data-streaming="true"]')).toBeNull()
 
@@ -871,6 +880,38 @@ describe('ChatView', () => {
     expect(h.toolOwners.at(-1)?.selectedCallId).toBe('a')
   })
 
+  it('places one process card before the answer and keeps narration in a stage-summary row', () => {
+    const h = makeHarness({
+      nodes: [
+        user(1, 'q'),
+        assistant(2, '## 阶段结论\n\n详细过程说明'),
+        Object.assign(toolResult(3, 'a'), { turn: 1 }),
+        assistant(4, 'final answer'),
+      ],
+      turnEnds: new Map([[1, 4]]),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    const turn = view.container.querySelector('[data-turn-id="1"]') as HTMLElement
+    expect(Array.from(turn.querySelectorAll('[data-turn-section]')).map(node => node.getAttribute('data-turn-section'))).toEqual([
+      'process', 'answer', 'tail',
+    ])
+    expect(view.getByText('q').compareDocumentPosition(turn) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(view.queryByText('Deep diving...')).toBeNull()
+    expect(view.queryByText('阶段结论')).toBeNull()
+
+    fireEvent.click(within(turn).getByRole('button', { name: /工作过程 · 全部完成/ }))
+    expect(view.getByText('阶段小结')).toBeTruthy()
+    expect(view.getByText('阶段结论')).toBeTruthy()
+    expect(view.queryByText('详细过程说明')).toBeNull()
+    const detailKeys = Array.from(turn.querySelectorAll('[data-process-detail-viewport] [data-chat-flow-key]'))
+      .map(node => node.getAttribute('data-chat-flow-key'))
+    expect(detailKeys).toEqual(['fixture:assistant:2', 'fixture:tool:a'])
+
+    fireEvent.click(view.getByRole('button', { name: /阶段小结/ }))
+    expect(view.getByText('详细过程说明')).toBeTruthy()
+    expect(view.getByText('final answer')).toBeTruthy()
+  })
+
   it('hands running calls to a live Tool group (behind the expanded live card)', () => {
     const h = makeHarness({ runningCalls: [runningCall('r1')], running: true })
     const view = render(<h.ChatView {...h.props} />)
@@ -881,7 +922,7 @@ describe('ChatView', () => {
     fireEvent.click(card)
     expect(view.getByTestId('tool-seat-r1')).toBeTruthy()
     expect(h.toolOwners[0]?.block).toMatchObject({ callId: 'r1', argsRaw: '{"command":"cmd-r1"}' })
-    expect(view.getByRole('status').textContent).toBe('Deep diving...')
+    expect(view.queryByText('Deep diving...')).toBeNull()
   })
 
   it('keeps the Tool renderer mounted when a running call settles into log order', () => {
@@ -913,7 +954,8 @@ describe('ChatView', () => {
     }) as ChatViewSlotProps['renderSlot']
     const view = render(<h.ChatView {...h.props} />)
     // v2 contract: expand the live card to reveal the running call's row.
-    fireEvent.click(view.getByRole('button', { name: /工作过程 · 进行中/ }))
+    const turnTwo = view.container.querySelector('[data-turn-id="2"]') as HTMLElement
+    fireEvent.click(within(turnTwo).getByRole('button', { name: /工作过程 · 进行中/ }))
     const tool = view.getByTestId('stateful-tool')
     const row = view.container.querySelector('[data-chat-flow-key="fixture:tool:r1"]')
     expect(tool.dataset.state).toBe('running')
@@ -932,6 +974,28 @@ describe('ChatView', () => {
     expect(tool.dataset.state).toBe('settled')
     expect(mounted).toHaveBeenCalledTimes(1)
     expect(unmounted).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the live current step when a tool settles without changing key or order', () => {
+    const h = makeHarness({ nodes: [user(1, 'q')], runningCalls: [runningCall('r1')], running: true })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.getByText('正在调用 bash')).toBeTruthy()
+    act(() => {
+      h.set({
+        nodes: [user(1, 'q'), Object.assign(toolResult(3, 'r1'), { turn: 2 })],
+        runningCalls: [],
+      })
+    })
+    expect(view.getByText('bash 已完成')).toBeTruthy()
+    expect(view.queryByText('正在调用 bash')).toBeNull()
+  })
+
+  it('does not report a settled provisional answer as still generating', () => {
+    const h = makeHarness({ nodes: [assistant(1, 'settled answer')], running: true })
+    const view = render(<h.ChatView {...h.props} />)
+    const card = view.getByRole('button', { name: /工作过程 · 进行中/ })
+    expect(card.textContent).toContain('等待模型输出')
+    expect(card.textContent).not.toContain('正在生成回复')
   })
 
   it('the running clock uses turn/start, ignores steering, and stays out of the live region', () => {

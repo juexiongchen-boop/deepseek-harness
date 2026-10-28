@@ -20,10 +20,19 @@ export interface ProcessTurnStats {
   readonly seconds: number | null
 }
 
+/** Owning TurnGroup facts that pinned nodes must not replace with their latest location. */
+export interface ProcessTurnOwner {
+  readonly turn: number
+  readonly boundary: TurnLocation | null
+  readonly answerKeys: readonly string[]
+}
+
 /** The latest process activity an open turn's live card reports. */
 export type ProcessLiveCurrent =
   | { readonly kind: 'tool'; readonly name: string; readonly running: boolean }
   | { readonly kind: 'context' }
+  | { readonly kind: 'assistant'; readonly running: boolean }
+  | { readonly kind: 'waiting' }
 
 export type ProcessDisplayItem =
   | { readonly type: 'node'; readonly key: string }
@@ -57,7 +66,9 @@ function isProcessNode(node: ChatNode): boolean {
 function toolNameOf(node: ChatNode): string {
   if (node.kind !== 'tool-call') return ''
   const root = node.data.root
-  return 'name' in root && typeof root.name === 'string' ? root.name : ''
+  if ('name' in root && typeof root.name === 'string') return root.name
+  if ('call' in root && typeof root.call?.name === 'string') return root.call.name
+  return ''
 }
 
 /** A tool-call node is running while its root has not settled into a result. */
@@ -122,10 +133,36 @@ export function managedProcessTurns(
 }
 
 /** The latest process activity of one turn, for the live card's current-step line. */
-function liveCurrentOf(tools: readonly string[], nodes: ReadonlyMap<string, ChatNode>): ProcessLiveCurrent {
-  const lastKey = tools[tools.length - 1]
+function liveCurrentOf(
+  processKeys: readonly string[],
+  nodes: ReadonlyMap<string, ChatNode>,
+  owner: ProcessTurnOwner | null,
+): ProcessLiveCurrent {
+  // A running tool is the current activity even when a previous assistant
+  // step is still provisionally occupying the answer bucket.
+  for (let index = processKeys.length - 1; index >= 0; index -= 1) {
+    const candidate = nodes.get(processKeys[index] as string)
+    if (candidate?.kind === 'tool-call' && toolRunningOf(candidate)) {
+      return { kind: 'tool', name: toolNameOf(candidate), running: true }
+    }
+  }
+  // Once the provisional/final answer starts streaming, its current state
+  // supersedes the last settled tool or context row.
+  const answerKey = owner?.answerKeys[owner.answerKeys.length - 1]
+  const answer = answerKey === undefined ? undefined : nodes.get(answerKey)
+  if (answer?.kind === 'assistant-step') {
+    const data = answer.data as { status?: string }
+    if (data.status === 'running') return { kind: 'assistant', running: true }
+  }
+  const lastKey = processKeys[processKeys.length - 1]
   const last = lastKey === undefined ? undefined : nodes.get(lastKey)
-  if (last === undefined || last.kind !== 'tool-call') return { kind: 'context' }
+  if (last === undefined) return { kind: 'waiting' }
+  if (last.kind === 'assistant-step') {
+    const data = last.data as { status?: string }
+    return { kind: 'assistant', running: data.status === 'running' }
+  }
+  if (last.kind === 'context') return { kind: 'context' }
+  if (last.kind !== 'tool-call') return { kind: 'waiting' }
   return { kind: 'tool', name: toolNameOf(last), running: toolRunningOf(last) }
 }
 
@@ -194,11 +231,18 @@ export function processNarrationKeys(
  * @param order - chat node keys in display order.
  * @param nodes - the chat node map (kind + location per key).
  * @param expandedTurns - turns whose process is user-expanded (bar/card + rows below).
+ * @param allTurnNodesAreProcess - true when order is already a TurnGroup's
+ * processKeys bucket; narration, retries and future process kinds then share
+ * the same card door instead of leaking above it.
+ * @param owner - owning TurnGroup facts; keeps pinned nodes on their own
+ * boundary and lets a streaming answer become the live current step.
  */
 export function planProcessDisplay(
   order: readonly string[],
   nodes: ReadonlyMap<string, ChatNode>,
   expandedTurns: ReadonlySet<number>,
+  allTurnNodesAreProcess = false,
+  owner: ProcessTurnOwner | null = null,
 ): ProcessDisplayItem[] {
   // First pass: per turn, the process-node keys in display order plus the
   // turn's boundary (status and start/end for stats).
@@ -207,11 +251,11 @@ export function planProcessDisplay(
   for (const key of order) {
     const node = nodes.get(key)
     if (node === undefined) continue
-    const turnId = turnIdOf(node)
+    const turnId = owner?.turn ?? turnIdOf(node)
     if (turnId === null) continue
-    const boundary = turnLocationOf(node)
+    const boundary = owner === null ? turnLocationOf(node) : owner.boundary
     if (boundary !== null) turnBoundary.set(turnId, boundary)
-    if (!isProcessNode(node)) continue
+    if (!isProcessNode(node) && !allTurnNodesAreProcess) continue
     const list = turnTools.get(turnId) ?? []
     list.push(key)
     turnTools.set(turnId, list)
@@ -223,8 +267,8 @@ export function planProcessDisplay(
   for (const key of order) {
     const node = nodes.get(key)
     if (node === undefined) continue
-    const turnId = turnIdOf(node)
-    if (turnId === null || !isProcessNode(node)) {
+    const turnId = owner?.turn ?? turnIdOf(node)
+    if (turnId === null || (!isProcessNode(node) && !allTurnNodesAreProcess)) {
       items.push({ type: 'node', key })
       continue
     }
@@ -245,7 +289,7 @@ export function planProcessDisplay(
           type: 'live',
           turn: turnId,
           stats,
-          current: liveCurrentOf(tools, nodes),
+          current: liveCurrentOf(tools, nodes, owner),
           turnStart: boundary?.start?.time ?? null,
         })
       }

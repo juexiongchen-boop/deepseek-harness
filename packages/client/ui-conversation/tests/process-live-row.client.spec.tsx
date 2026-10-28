@@ -41,6 +41,13 @@ describe('ProcessLiveRow', () => {
     expect(ctx.getByText(/上下文注入/)).toBeTruthy()
   })
 
+  it('renders waiting and assistant variants inside the same live card', () => {
+    const waiting = render(<ProcessLiveRow {...base} current={{ kind: 'waiting' }} onToggle={() => {}} />)
+    expect(waiting.getByText(/等待模型输出/)).toBeTruthy()
+    const assistant = render(<ProcessLiveRow {...base} current={{ kind: 'assistant', running: true }} onToggle={() => {}} />)
+    expect(assistant.getByText(/正在生成回复/)).toBeTruthy()
+  })
+
   it('ticks the clock from the logged turn/start', () => {
     vi.useFakeTimers()
     try {

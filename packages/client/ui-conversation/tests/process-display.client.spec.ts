@@ -232,6 +232,74 @@ describe('planProcessDisplay', () => {
     ])
   })
 
+  it('keeps every processKeys node behind one card in original order, including narration before tools', () => {
+    const nodes = mapOf(
+      textNode('n1', 1, 'closed'),
+      toolNode('t1', 1, 'closed', 'grep'),
+      textNode('n2', 1, 'closed'),
+    )
+    const order = ['n1', 't1', 'n2']
+    expect(planProcessDisplay(order, nodes, new Set(), true)).toEqual([
+      { type: 'summary', turn: 1, stats: { tools: 1, edits: 0, searches: 1, seconds: 42 } },
+    ])
+    expect(planProcessDisplay(order, nodes, new Set([1]), true)).toEqual([
+      { type: 'summary', turn: 1, stats: { tools: 1, edits: 0, searches: 1, seconds: 42 } },
+      { type: 'node', key: 'n1' },
+      { type: 'node', key: 't1' },
+      { type: 'node', key: 'n2' },
+    ])
+  })
+
+  it('reports the latest assistant process activity without treating it as context', () => {
+    const nodes = mapOf(textNode('n1', 1, 'open'))
+    expect(planProcessDisplay(['n1'], nodes, new Set(), true)[0]).toMatchObject({
+      type: 'live', current: { kind: 'assistant', running: false },
+    })
+  })
+
+  it('keeps a pinned session-scoped settled tool inside its owning turn card', () => {
+    const running = toolNode('t1', 2, 'open', 'bash')
+    const settled = { ...running, location: { kind: 'session' } } as unknown as ChatNode
+    const nodes = mapOf(settled)
+    expect(planProcessDisplay(['t1'], nodes, new Set([2]), true, { turn: 2, boundary: null, answerKeys: [] })).toEqual([
+      {
+        type: 'live', turn: 2, stats: { tools: 1, edits: 0, searches: 0, seconds: null },
+        current: { kind: 'tool', name: 'bash', running: false }, turnStart: null,
+      },
+      { type: 'node', key: 't1' },
+    ])
+  })
+
+  it('uses the owning closed boundary instead of a pinned node\'s latest location', () => {
+    const running = toolNode('t1', 2, 'open', 'bash')
+    const settled = { ...running, location: { kind: 'session' } } as unknown as ChatNode
+    const nodes = mapOf(settled)
+    expect(planProcessDisplay(['t1'], nodes, new Set(), true, {
+      turn: 2, boundary: turn(2, 'closed'), answerKeys: [],
+    })).toEqual([
+      { type: 'summary', turn: 2, stats: { tools: 1, edits: 0, searches: 0, seconds: 42 } },
+    ])
+  })
+
+  it('shows a streaming answer as current, while a running tool still takes priority', () => {
+    const settledTool = toolNode('t1', 1, 'open', 'bash')
+    const streamingAnswer = {
+      ...textNode('a1', 1, 'open'),
+      data: { status: 'running', turn: 1, step: 1, blocks: [], time: 0 },
+    } as unknown as ChatNode
+    const nodes = mapOf(settledTool, streamingAnswer)
+    const owner = { turn: 1, boundary: turn(1, 'open'), answerKeys: ['a1'] }
+    expect(planProcessDisplay(['t1'], nodes, new Set(), true, owner)[0]).toMatchObject({
+      type: 'live', current: { kind: 'assistant', running: true },
+    })
+
+    const runningTool = toolNode('t2', 1, 'open', 'pwsh', false)
+    const both = mapOf(runningTool, streamingAnswer)
+    expect(planProcessDisplay(['t2'], both, new Set(), true, owner)[0]).toMatchObject({
+      type: 'live', current: { kind: 'tool', name: 'pwsh', running: true },
+    })
+  })
+
   it('leaves session-scoped and unknown-status rows untouched', () => {
     const sessionRow = {
       key: 's1', kind: 'command', id: 's1', target: 'chat', anchorSeq: 0, visibility: 'visible',

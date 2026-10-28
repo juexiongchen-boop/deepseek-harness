@@ -7,11 +7,13 @@
 // Pure functions so the contract is unit-testable without a DOM.
 
 import type { ChatNode } from '../contract/chat-nodes.ts'
-import type { TurnLocation } from '@deepseek-ai/dsh-client-runtime/client'
+import type { ConversationTimelineSnapshot, TurnLocation } from '@deepseek-ai/dsh-client-runtime/client'
 
 /** One turn's render-ready node buckets, in display order per bucket. */
 export interface TurnGroup {
   readonly turn: number
+  /** Owning turn's own boundary; a pinned node cannot replace it with a later turn's. */
+  readonly boundary: TurnLocation | null
   /** Boundary status from the event log; 'unknown' when the turn opened outside the loaded window. */
   readonly status: 'open' | 'closed' | 'unknown'
   /** Closing reason kind when closed (completed/aborted/error/interrupted/max-tokens/blocked); null while open. */
@@ -122,11 +124,14 @@ interface TurnBucket {
  * attempt opens a new turn, running tools settling into session-scoped log
  * order). Locations are immutable in production, so pins only ever engage on
  * history-rewriting fixtures and the settle transition.
+ * @param timeline - authoritative owning-turn boundaries; unlike node
+ * locations, it cannot lose a closed turn when every member is session-scoped.
  */
 export function groupChatTurns(
   order: readonly string[],
   nodes: ReadonlyMap<string, ChatNode>,
   pinned?: ReadonlyMap<string, number>,
+  timeline?: ConversationTimelineSnapshot,
 ): ChatTurnGrouping {
   const buckets = new Map<number, TurnBucket>()
   const looseKeys: string[] = []
@@ -153,7 +158,9 @@ export function groupChatTurns(
       buckets.set(turnId, bucket)
     }
     const boundary = turnLocationOf(node)
-    if (boundary !== null) bucket.boundary = boundary
+    const timelineBoundary = timeline?.turns.get(turnId)
+    if (timelineBoundary !== undefined) bucket.boundary = timelineBoundary
+    else if (boundary !== null && boundary.turn === turnId) bucket.boundary = boundary
     bucket.memberKeys.push(key)
 
     if (node.kind === 'turn-tail') {
@@ -209,6 +216,7 @@ export function groupChatTurns(
       : resumedAt === undefined ? startTime : Math.max(startTime, resumedAt)
     groups.push({
       turn: turnId,
+      boundary,
       status: boundary?.status ?? 'unknown',
       endKind: endKindOf(boundary),
       resumable: false,

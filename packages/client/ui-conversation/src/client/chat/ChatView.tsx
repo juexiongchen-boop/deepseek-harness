@@ -20,7 +20,7 @@ import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { PendingSteeringBubble } from './MessageItem.tsx'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { formatRunDuration } from './message-chrome.ts'
-import { managedProcessTurns, planProcessDisplay, processNarrationKeys } from './process-display.ts'
+import { planProcessDisplay, processNarrationKeys } from './process-display.ts'
 import type { ProcessDisplayItem } from './process-display.ts'
 import { groupChatTurns } from './turn-grouping.ts'
 import type { TurnGroup } from './turn-grouping.ts'
@@ -184,6 +184,27 @@ export function ChatView({
   const hasMore = useSession(s => s.hasMore)
   const loadingOlder = useSession(s => s.loadingOlder)
   const selectedCallId = useStore(s => s.selection?.callId)
+  // Targeted activity version for process-card planning. ChatNodeStore is an
+  // identity-stable mutable map, so key/order alone cannot announce a tool
+  // settling, an answer starting, or a turn closing. This string changes only
+  // for those state transitions, never for ordinary text chunks.
+  const processActivityRevision = useSession((s) => {
+    const parts: string[] = []
+    for (const key of s.chat.order) {
+      const node = s.chat.nodes.get(key)
+      if (node === undefined) continue
+      if (node.kind === 'tool-call') {
+        const root = (node.data as { root: { kind?: string } }).root
+        parts.push(`${key}:${root.kind ?? 'running'}`)
+      } else if (node.kind === 'assistant-step') {
+        parts.push(`${key}:${(node.data as { status?: string }).status ?? ''}`)
+      }
+    }
+    for (const [turn, boundary] of s.chat.timeline.turns) {
+      parts.push(`${turn}:${boundary.status}:${boundary.start?.time ?? ''}:${boundary.end?.time ?? ''}`)
+    }
+    return parts.join('|')
+  })
 
   // Modular answer P1 (工程文档 §4): one stable resolver per session reading
   // fresh snapshots through a ref — projection subscriptions stay constant
@@ -262,25 +283,29 @@ export function ChatView({
   // chain crossing turns, running tool settling into session-scoped order).
   const pinnedTurnsRef = useRef(new Map<string, number>())
   const turnGrouping = useMemo(() => {
-    const grouping = groupChatTurns(order, nodeStore as never, pinnedTurnsRef.current)
+    const grouping = groupChatTurns(order, nodeStore as never, pinnedTurnsRef.current, timeline)
     for (const group of grouping.turns) {
       for (const key of group.memberKeys) {
         if (!pinnedTurnsRef.current.has(key)) pinnedTurnsRef.current.set(key, group.turn)
       }
     }
     return grouping
-  }, [order, nodeStore])
+  }, [order, nodeStore, timeline, processActivityRevision])
   // Per-turn process planning: the same single-door bar/card as before, now
   // scoped inside each container's process section.
   const processItemsByTurn = useMemo(() => {
     const map = new Map<number, ProcessDisplayItem[]>()
     for (const group of turnGrouping.turns) {
       if (group.processKeys.length > 0) {
-        map.set(group.turn, planProcessDisplay(group.processKeys, nodeStore as never, expandedTurns))
+        map.set(group.turn, planProcessDisplay(group.processKeys, nodeStore as never, expandedTurns, true, {
+          turn: group.turn,
+          boundary: group.boundary,
+          answerKeys: group.answerKeys,
+        }))
       }
     }
     return map
-  }, [turnGrouping, nodeStore, expandedTurns])
+  }, [turnGrouping, nodeStore, expandedTurns, processActivityRevision])
   // Top-level rows: turn groups and loose rows interleaved by anchor seq.
   const flowRows = useMemo(() => {
     const rows: Array<
@@ -294,11 +319,8 @@ export function ChatView({
     rows.sort((a, b) => a.anchor - b.anchor)
     return rows
   }, [turnGrouping, nodeStore])
-  // The running turn's live status nests inside the LAST turn group when it is
-  // open (its process section); otherwise — the running turn owns no container
-  // in this window — it keeps its pre-P1 place at the flow tail.
+  // The latest loaded turn supplies its start to the no-process live card.
   const lastTurnGroup = turnGrouping.turns[turnGrouping.turns.length - 1]
-  const activityInContainer = running && lastTurnGroup?.status === 'open'
   // Turn rail (对话体验重构 P3): scrollspy + whole-log navigation. totalTurns
   // rides the durable sessionStats projection (paging- and compaction-proof);
   // the loaded range comes from the grouping. A click on an unloaded (older,
@@ -312,13 +334,11 @@ export function ChatView({
   const currentTurnRef = useRef<number | null>(null)
   const pendingJumpRef = useRef<number | null>(null)
   const [loadingTarget, setLoadingTarget] = useState<number | null>(null)
-  // Only turns that HAVE process rows are managed: a tool-free chat turn has
-  // no bar/card door, so its reasoning rows must stay visible (they would
-  // otherwise hide with no way back).
-  const managedTurns = useMemo(
-    () => managedProcessTurns(order, nodeStore as never),
-    [order, nodeStore],
-  )
+  // Every non-empty process bucket owns a card door, including narration-only
+  // buckets. A truly process-free chat turn keeps its reasoning visible.
+  const managedTurns = useMemo(() => new Set(
+    turnGrouping.turns.filter(group => group.processKeys.length > 0).map(group => group.turn),
+  ), [turnGrouping])
   // Mid-turn narration (assistant text between tools, i.e. 过程性结论) folds
   // into the same card: every assistant-step except the turn's answer step.
   const narrationKeys = useMemo(
@@ -630,9 +650,7 @@ export function ChatView({
                     processItems={processItemsByTurn.get(group.turn) ?? []}
                     expandedProcess={expandedTurns.has(group.turn)}
                     onToggleProcess={(turn) => { setExpandedTurns(current => toggleIn(current, turn)) }}
-                    activity={activityInContainer && group === lastTurnGroup
-                      ? <TurnStatus startTime={runningTurnStart} t={t} />
-                      : null}
+                    turnStart={group === lastTurnGroup ? runningTurnStart : null}
                     useSession={useSession}
                     selectedCallId={selectedCallId}
                     cwd={cwd}
@@ -677,10 +695,10 @@ export function ChatView({
             {/* No pending placeholders: questions (ui-user-questions) and approvals
               (ApprovalPanel) both take over the composer, so a flow card would
               double-render the same wait. */}
-            {/* Turn-level loading signal nests inside the running turn's
-              container when it owns one (P1); otherwise it keeps its pre-P1
-              place here at the flow tail. */}
-            {running && !activityInContainer && <TurnStatus startTime={runningTurnStart} t={t} />}
+            {/* Only a running turn without a loaded open-turn container keeps
+              the legacy fallback; a container's live process card is the sole
+              in-turn running status. */}
+            {running && lastTurnGroup?.status !== 'open' && <TurnStatus startTime={runningTurnStart} t={t} />}
             {pendingSteering.map(item => (
               <PendingSteeringBubble key={item.id} content={item.content} loadImage={loadImage} loadVideo={loadVideo} t={t} />
             ))}
