@@ -27,4 +27,26 @@ describe('ui-deliverables node plugin', () => {
     expect((await ctx.systemPrompt.assemble()).sections
       .some(entry => entry.name === 'ui:deliverable-file-references')).toBe(false)
   })
+
+  it('registers final-artifact generation boundaries and removes them on dispose', async () => {
+    ctx = new Context()
+    await ctx.plugin(SystemPrompt, { persona: '' })
+    const mounted = ctx.plugin({ apply, inject })
+    await mounted.await()
+
+    const sections = (await ctx.systemPrompt.assemble()).sections
+    const section = sections.find(entry => entry.name === 'ui:deliverable-final-artifacts')
+    expect(sections.findIndex(entry => entry.name === 'ui:deliverable-final-artifacts'))
+      .toBeGreaterThan(sections.findIndex(entry => entry.name === 'ui:deliverable-file-references'))
+    expect(section?.text).toContain('Intermediate process updates must use plain text only')
+    expect(section?.text).toContain('create, edit, read, and validate HTML files as process actions')
+    expect(section?.text).toContain('Only your final response may present complete Mermaid diagrams and runnable HTML artifacts')
+    expect(section?.text).toContain('fences are closed and content is complete')
+    expect(section?.text).toContain('preserve all completed versions in original order')
+    expect(section?.text).toContain('Ordinary HTML code examples are not automatically runnable deliverables')
+
+    await mounted.dispose()
+    expect((await ctx.systemPrompt.assemble()).sections
+      .some(entry => entry.name === 'ui:deliverable-final-artifacts')).toBe(false)
+  })
 })
