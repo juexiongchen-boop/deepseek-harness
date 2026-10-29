@@ -1,0 +1,41 @@
+{
+  "name": "dsh-canvas",
+  "version": "0.1.0",
+  "description": "Infinite canvas (tldraw) for DeepSeek Harness: visual planning, image annotation, AI image/HTML frames and slides inside the DSH Web GUI. Canvas app adapted from Cowart (MIT).",
+  "type": "module",
+  "main": "./host/index.js",
+  "exports": {
+    ".": "./host/index.js",
+    "./client": "./client/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host",
+    "client",
+    "app/dist",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "keywords": [
+    "canvas",
+    "tldraw",
+    "whiteboard",
+    "annotation",
+    "deepseek-harness"
+  ],
+  "license": "MIT"
+}

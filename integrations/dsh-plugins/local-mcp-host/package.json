@@ -1,0 +1,21 @@
+{
+  "name": "local-mcp-host",
+  "version": "0.2.0",
+  "description": "Hosts local MCP upstream processes inside the DSH lifecycle: spawns configured processes when dsh web starts (adopting already-running instances instead), stops the ones it spawned on dispose. Process code and config are owned by the user and must not be modified by the agent.",
+  "type": "module",
+  "main": "./host/index.js",
+  "exports": {
+    ".": "./host/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host",
+    "README.md"
+  ],
+  "keywords": [
+    "mcp",
+    "process-host",
+    "deepseek-harness"
+  ],
+  "license": "MIT"
+}

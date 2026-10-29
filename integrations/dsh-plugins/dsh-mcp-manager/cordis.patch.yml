@@ -1,0 +1,17 @@
+# dsh-mcp-manager bundle patch: mounted when the package is installed into a
+# profile. One row does both halves: the package main is the host plugin
+# (loader-entry projection + patch-yml surgery + transactional refresh), and
+# the `dsh.client` declaration exposes the browser bundle (workbench card +
+# sidepanel manager UI) through the client module table.
+#
+# config.patchPaths: the cordis patch files this manager is allowed to edit.
+# Entries discovered in ANY of these files show up in the panel; writes are
+# block-level text surgery that preserves comments and !!js expressions.
+
+- insert:
+    - id: mcp-manager
+      name: 'dsh-mcp-manager'
+      config:
+        patchPaths:
+          - 'C:/Users/14178/.dsh/profiles/web/cordis.patch.yml'
+          - 'C:/Users/14178/.dsh/cordis.patch.yml'

@@ -73,3 +73,6 @@ integrations/**/src/**/*.d.ts.map
 
 # 临时的 backport/构建日志
 backport-*.log
+# vendored plugins: keep runtime build output inside integrations/dsh-plugins
+!integrations/dsh-plugins/**/lib/
+!integrations/dsh-plugins/**/lib/**

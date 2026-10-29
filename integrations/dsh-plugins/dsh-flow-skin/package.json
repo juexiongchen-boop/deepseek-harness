@@ -1,0 +1,40 @@
+{
+  "name": "dsh-flow-skin",
+  "version": "0.1.0",
+  "description": "Deep Space Flow (深空流光) skin for the DeepSeek Harness Web GUI: deep-space navy palette, WebGL liquid-light orb behind the conversation area, starfield + halo backdrop, frosted noise composer, Orbitron/MiSans/Space Mono typography, glowing custom cursor.",
+  "type": "module",
+  "main": "./host/index.js",
+  "exports": {
+    ".": "./host/index.js",
+    "./client": "./client/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host",
+    "client",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
+  },
+  "keywords": [
+    "theme",
+    "skin",
+    "deep-space",
+    "aurora",
+    "deepseek-harness",
+    "dsh-theme"
+  ],
+  "license": "MIT"
+}

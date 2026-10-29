@@ -1,0 +1,11 @@
+{
+  "active": "minimax",
+  "tune": {
+    "pitch": "-15Hz",
+    "rate": "+0%"
+  },
+  "voices": {
+    "minimax": "male-qn-badao",
+    "edge": "zh-CN-XiaoxiaoNeural"
+  }
+}

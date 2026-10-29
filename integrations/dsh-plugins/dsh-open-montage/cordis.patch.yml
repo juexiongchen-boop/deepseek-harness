@@ -1,0 +1,21 @@
+- insert:
+    - id: open-montage
+      name: dsh-open-montage
+      config:
+        root: 'F:/DeepseekHarness/OpenMontage'
+        ffmpegDir: 'F:/DeepseekHarness/WorkingFile/WorkingFile_session40/WorkingFile_session40_taskOpenMontage克隆实测/ffmpeg/ffmpeg-9.0.2-essentials_build/bin'
+        ports: [4750, 4751, 4752]
+        watchdogMs: 15000
+        startupMs: 15000
+        probeMs: 2500
+        restartDelaysMs: [1000, 3000, 8000]
+        maxFailures: 5
+        analysisTimeoutMs: 600000
+        renderTimeoutMs: 900000
+        minFreeBytes: 5368709120
+        listLimit: 200
+        pollMs: 1500
+        defaultDepth: standard
+        defaultKeyframes: 20
+        defaultCrf: 23
+        defaultPreset: medium

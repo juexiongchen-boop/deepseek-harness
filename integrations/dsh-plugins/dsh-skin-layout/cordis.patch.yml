@@ -1,0 +1,4 @@
+# dsh-skin-layout bundle patch: mount into the profile's cordis tree.
+- insert:
+    - id: skin-layout
+      name: 'dsh-skin-layout'

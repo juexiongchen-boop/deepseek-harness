@@ -1,0 +1,8 @@
+# dsh-knowledge-graph bundle patch: mounted when the package is installed into
+# a profile. One row does both halves: the package main is the host plugin
+# (vault scan + watcher + SSE), and the `dsh.client` declaration exposes the
+# browser bundle (workbench card + drawer) through the client module table.
+
+- insert:
+    - id: knowledge-graph
+      name: 'dsh-knowledge-graph'

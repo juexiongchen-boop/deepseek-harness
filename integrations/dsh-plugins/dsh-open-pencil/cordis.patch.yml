@@ -1,0 +1,8 @@
+# dsh-open-pencil bundle patch: mounted when the package is installed into
+# a profile. One row does both halves: the package main is the host plugin
+# (status probe route), and the `dsh.client` declaration exposes the browser
+# bundle (workbench card + sidepanel iframe) through the client module table.
+
+- insert:
+    - id: open-pencil
+      name: 'dsh-open-pencil'
