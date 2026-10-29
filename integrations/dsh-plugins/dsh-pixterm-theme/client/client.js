@@ -241,6 +241,73 @@ window.__ModuleLoader__.load({
 
     var FONT_IMPORT = '@import url("https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap");';
 
+    // ---------------------------------------------------------------------
+    function buildLightExtras() {
+      var S = "body[data-ds-skin='" + LIGHT_SKIN_ID + "']";
+      var MASK = 'linear-gradient(to top, transparent 18.75%, #000 81.25%)';
+      return [
+        '/* 关闭官方与旧版圆斑阵列，改由真实 DOM 液态层接管 */',
+        S + ' .AmGqDq_logoRow::before,',
+        S + ' .AmGqDq_logoRow::after {',
+        '  animation: none !important;',
+        '  opacity: 0 !important;',
+        '}',
+        S + ' .dsh-pixterm-clock-liquid {',
+        '  position: absolute !important;',
+        '  inset: -30% -60% !important;',
+        '  z-index: 0 !important;',
+        '  overflow: hidden !important;',
+        '  pointer-events: none !important;',
+        '  filter: blur(12px) contrast(8) blur(7px) opacity(.58) !important;',
+        '  -webkit-mask-image: ' + MASK + ' !important;',
+        '  mask-image: ' + MASK + ' !important;',
+        '  -webkit-mask-repeat: no-repeat !important;',
+        '  mask-repeat: no-repeat !important;',
+        '}',
+        S + ' .dsh-pixterm-clock-liquid i {',
+        '  position: absolute !important;',
+        '  display: block !important;',
+        '  width: 46% !important;',
+        '  height: 66% !important;',
+        '  mix-blend-mode: multiply !important;',
+        '  clip-path: polygon(50% 0%,72% 6%,91% 20%,100% 42%,94% 68%,82% 88%,58% 100%,34% 94%,12% 82%,0% 58%,6% 30%,24% 8%);',
+        '  will-change: transform, clip-path !important;',
+        '}',
+        '@keyframes dsh-pixterm-liquid-a {',
+        '  0% { transform: translate(0%,10%) rotate(0deg) scale(1); border-radius: 58% 42% 63% 37% / 46% 55% 45% 54%; }',
+        '  33% { transform: translate(26%,-6%) rotate(24deg) scale(1.16); border-radius: 40% 60% 36% 64% / 62% 40% 60% 38%; }',
+        '  66% { transform: translate(10%,24%) rotate(-16deg) scale(.94); border-radius: 64% 36% 55% 45% / 38% 62% 36% 60%; }',
+        '  100% { transform: translate(36%,8%) rotate(12deg) scale(1.1); border-radius: 46% 54% 42% 58% / 56% 44% 63% 37%; }',
+        '}',
+        '@keyframes dsh-pixterm-liquid-b {',
+        '  0% { transform: translate(28%,38%) rotate(0deg) scale(1.05); border-radius: 45% 55% 40% 60% / 58% 42% 58% 44%; }',
+        '  40% { transform: translate(4%,16%) rotate(-22deg) scale(.9); border-radius: 62% 38% 58% 42% / 40% 60% 38% 62%; }',
+        '  75% { transform: translate(26%,52%) rotate(18deg) scale(1.18); border-radius: 38% 62% 46% 54% / 60% 40% 62% 38%; }',
+        '  100% { transform: translate(8%,28%) rotate(-10deg) scale(.98); border-radius: 54% 46% 62% 38% / 44% 56% 42% 58%; }',
+        '}',
+        '@keyframes dsh-pixterm-liquid-c {',
+        '  0% { transform: translate(-6%,34%) rotate(0deg) scale(.98); border-radius: 52% 48% 44% 56% / 50% 50% 55% 45%; }',
+        '  45% { transform: translate(20%,14%) rotate(28deg) scale(1.14); border-radius: 36% 64% 62% 38% / 58% 42% 46% 54%; }',
+        '  80% { transform: translate(0%,56%) rotate(-20deg) scale(.88); border-radius: 60% 40% 40% 60% / 42% 58% 60% 40%; }',
+        '  100% { transform: translate(16%,38%) rotate(14deg) scale(1.08); border-radius: 48% 52% 56% 44% / 54% 46% 38% 62%; }',
+        '}',
+        '@keyframes dsh-pixterm-liquid-d {',
+        '  0% { transform: translate(42%,18%) rotate(0deg) scale(1.08); border-radius: 50% 50% 46% 54% / 52% 48% 54% 46%; }',
+        '  50% { transform: translate(20%,40%) rotate(-26deg) scale(.94); border-radius: 42% 58% 60% 40% / 46% 54% 40% 60%; }',
+        '  100% { transform: translate(48%,48%) rotate(20deg) scale(1.12); border-radius: 58% 42% 44% 56% / 60% 40% 56% 44%; }',
+        '}',
+        '@keyframes dsh-pixterm-liquid-shape {',
+        '  0%,100% { clip-path: polygon(50% 0%,72% 6%,91% 20%,100% 42%,94% 68%,82% 88%,58% 100%,34% 94%,12% 82%,0% 58%,6% 30%,24% 8%); }',
+        '  33% { clip-path: polygon(44% 4%,66% 0%,88% 12%,98% 34%,92% 58%,100% 80%,70% 96%,46% 90%,22% 100%,4% 74%,0% 46%,18% 18%); }',
+        '  66% { clip-path: polygon(54% 6%,78% 0%,96% 26%,92% 48%,100% 70%,76% 94%,52% 100%,30% 88%,8% 96%,0% 66%,10% 36%,28% 14%); }',
+        '}',
+        S + ' .dsh-pixterm-clock-liquid i:nth-child(1) { left: 0%; top: -8%; background: #9db8e8 !important; box-shadow: 18px 0 24px rgba(110,145,215,.18) !important; animation: dsh-pixterm-liquid-a 14s ease-in-out infinite alternate, dsh-pixterm-liquid-shape 11s ease-in-out infinite !important; }',
+        S + ' .dsh-pixterm-clock-liquid i:nth-child(2) { left: 26%; top: 4%; background: #b8e2e5 !important; box-shadow: -18px 0 24px rgba(120,190,200,.13) !important; animation: dsh-pixterm-liquid-b 18s ease-in-out infinite alternate, dsh-pixterm-liquid-shape 15s ease-in-out infinite reverse !important; }',
+        S + ' .dsh-pixterm-clock-liquid i:nth-child(3) { left: 12%; top: 22%; background: #9db8e8 !important; box-shadow: 18px 0 24px rgba(110,145,215,.18) !important; animation: dsh-pixterm-liquid-c 22s ease-in-out infinite alternate, dsh-pixterm-liquid-shape 17s ease-in-out infinite !important; }',
+        S + ' .dsh-pixterm-clock-liquid i:nth-child(4) { left: 44%; top: 14%; background: #b8e2e5 !important; box-shadow: -18px 0 24px rgba(120,190,200,.13) !important; animation: dsh-pixterm-liquid-d 26s ease-in-out infinite alternate, dsh-pixterm-liquid-shape 19s ease-in-out infinite reverse !important; }',
+      ].join('\n');
+    }
+
     // Render the shared design-language template for one skin id + palette.
     // Every color is a palette reference, so light/dark can never drift apart
     // structurally — the only delta is the value table above.
@@ -1706,6 +1773,7 @@ window.__ModuleLoader__.load({
 
     var CSS = FONT_IMPORT + "\n\n"
       + buildCss(LIGHT_SKIN_ID, PALETTES.light) + "\n"
+      + buildLightExtras() + "\n"
       + buildCss(DARK_SKIN_ID, PALETTES.dark) + "\n"
       + buildDarkExtras() + "\n"
       + SETTINGS_CSS;
@@ -2098,6 +2166,48 @@ window.__ModuleLoader__.load({
           teardown();
         };
       }, "dsh-pixterm-theme: clock-flow");
+
+      // 3c. pixterm（浅色）专属时钟液态层：四个有机色体持续变形并交叠，
+      //     CSS gooey 滤波把接触区粘成连续液体。只在浅色皮肤挂载，切肤即移除。
+      ctx.effect(function () {
+        if (typeof document === "undefined") return function () {};
+        var LIQUID_CLASS = "dsh-pixterm-clock-liquid";
+        var row = null, layer = null;
+
+        function findRow() {
+          var clock = document.querySelector('[data-slot="sidebar"] div[aria-label*=":"]');
+          return clock ? clock.parentElement : null;
+        }
+
+        function teardown() {
+          if (layer && layer.parentNode) layer.parentNode.removeChild(layer);
+          row = null;
+          layer = null;
+        }
+
+        function sync() {
+          if (!document.body) return;
+          var next = document.body.getAttribute("data-ds-skin") === LIGHT_SKIN_ID ? findRow() : null;
+          if (!next) { teardown(); return; }
+          if (next === row && layer && layer.parentNode === row) return;
+          teardown();
+          row = next;
+          layer = document.createElement("div");
+          layer.className = LIQUID_CLASS;
+          layer.setAttribute("aria-hidden", "true");
+          layer.innerHTML = "<i></i><i></i><i></i><i></i>";
+          row.insertBefore(layer, row.firstChild);
+        }
+
+        var timer = setInterval(sync, 400);
+        if (typeof window !== "undefined") window.addEventListener("resize", sync);
+        sync();
+        return function () {
+          clearInterval(timer);
+          if (typeof window !== "undefined") window.removeEventListener("resize", sync);
+          teardown();
+        };
+      }, "dsh-pixterm-theme: clock-liquid");
 
       // 4. Settings section: upload -> convert -> preview -> confirm replace.
       if (ctx.slots && typeof ctx.slots.inject === "function") {

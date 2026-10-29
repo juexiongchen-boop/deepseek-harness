@@ -1,7 +1,7 @@
 {
   "name": "dsh-pixterm-theme",
-  "version": "1.0.0",
-  "description": "Pixel Terminal Blue (Light) theme for the DeepSeek Harness Web GUI: VT323 / Press Start 2P pixel fonts, CRT scanlines, hard pixel borders and shadows — recolored around #4176E6 on a clean white base.",
+  "version": "1.1.0",
+  "description": "Pixel Terminal Blue theme (light + dark) for the DeepSeek Harness Web GUI: VT323 / Press Start 2P pixel fonts, CRT scanlines, hard pixel borders and shadows — recolored around #4176E6 on a clean white base, with a matching dark surface that keeps text readable.",
   "type": "module",
   "main": "./host/index.js",
   "exports": {
@@ -33,6 +33,7 @@
     "pixel",
     "terminal",
     "retro",
+    "dark-mode",
     "deepseek-harness",
     "dsh-theme"
   ],
