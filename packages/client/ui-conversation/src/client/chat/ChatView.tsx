@@ -120,6 +120,12 @@ function scrollPosition(list: HTMLElement, scrollport: HTMLElement): ChatScrollP
   }
 }
 
+function lastAnswerHeight(column: HTMLElement): number {
+  const answers = column.querySelectorAll<HTMLElement>('[data-turn-section="answer"]')
+  const last = answers[answers.length - 1]
+  return last?.getBoundingClientRect().height ?? 0
+}
+
 function runningTurnStartTime(timeline: ConversationTimelineSnapshot): number | null {
   let latest: number | null = null
   for (const turn of timeline.turns.values()) {
@@ -516,17 +522,32 @@ export function ChatView({
     }
   }
   // Streaming, tool disclosures, and other flow changes resize the column;
-  // the sticky composer resizes outside it. This observer owns ChatView's
-  // dynamic-height follow decisions and writes only while the reader is pinned.
+  // the sticky composer resizes outside it. Only growth of the LAST answer
+  // area may drive main-chat follow. Process-card expansion and detail growth
+  // never pull the main scrollport.
+  const lastAnswerHeightRef = useRef(0)
   useEffect(() => {
     const column = columnRef.current
     const local = listRef.current
     if (column === null || local === null || typeof ResizeObserver === 'undefined') return
     const scrollport = scrollerOf(local)
     const composer = scrollport.querySelector<HTMLElement>('[data-composer-seat]')
-    const observer = new ResizeObserver(() => { followRef.current?.() })
+    lastAnswerHeightRef.current = lastAnswerHeight(column)
+    const observer = new ResizeObserver(() => {
+      const nextHeight = lastAnswerHeight(column)
+      const previousHeight = lastAnswerHeightRef.current
+      lastAnswerHeightRef.current = nextHeight
+      if (nextHeight > previousHeight) followRef.current?.()
+    })
     observer.observe(column)
-    if (composer !== null) observer.observe(composer)
+    if (composer !== null) {
+      const composerObserver = new ResizeObserver(() => { followRef.current?.() })
+      composerObserver.observe(composer)
+      return () => {
+        observer.disconnect()
+        composerObserver.disconnect()
+      }
+    }
     return () => { observer.disconnect() }
   }, [])
 

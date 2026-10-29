@@ -1138,33 +1138,52 @@ describe('ChatView', () => {
     expect(view.getByLabelText('回到底部')).toBeTruthy()
   })
 
-  it('one ResizeObserver owns pinned dynamic-height follow and ignores growth while away', () => {
-    let notify: (() => void) | undefined
-    const observe = vi.fn()
+  it('one ResizeObserver follows only answer growth and ignores process growth and scrolling away', () => {
+    const callbacks = new Map<HTMLElement, () => void>()
     class ResizeObserverStub {
+      private readonly callback: ResizeObserverCallback
       constructor(callback: ResizeObserverCallback) {
-        notify = () => { callback([], this as unknown as ResizeObserver) }
+        this.callback = callback
       }
 
-      observe = observe
+      observe = vi.fn((target: HTMLElement) => {
+        callbacks.set(target, () => { this.callback([], this as unknown as ResizeObserver) })
+      })
       disconnect = vi.fn()
     }
     vi.stubGlobal('ResizeObserver', ResizeObserverStub)
-    const h = makeHarness({ nodes: [user(1, 'q'), assistant(2, 'a')] })
+    const h = makeHarness({
+      nodes: [user(1, 'q'), assistant(2, 'stage'), Object.assign(toolResult(3, 'a'), { turn: 1 }), assistant(4, 'answer')],
+      running: true,
+    })
     const view = render(<h.ChatView {...h.props} />)
     const scroller = view.container.querySelector('[class*="scroll"]') as HTMLDivElement
-    Object.defineProperty(scroller, 'scrollHeight', { value: 1_000, writable: true })
-    Object.defineProperty(scroller, 'clientHeight', { value: 300, writable: true })
-    scroller.scrollTop = 700
-    fireEvent.scroll(scroller)
+    const column = view.container.querySelector('[data-chat-flow=""]') as HTMLElement
+    const answer = view.container.querySelector('[data-turn-section="answer"]') as HTMLElement
+    let answerHeight = 100
+    vi.spyOn(answer, 'getBoundingClientRect').mockImplementation(() => ({ height: answerHeight } as DOMRect))
     Object.defineProperty(scroller, 'scrollHeight', { value: 1_200, writable: true })
-    act(() => { notify?.() })
-    expect(scroller.scrollTop).toBe(1_200)
-    readerScroll(scroller, 200)
+    Object.defineProperty(scroller, 'clientHeight', { value: 300, writable: true })
+    act(() => { callbacks.get(column)?.() }) // Establish the mocked answer-height baseline.
+    scroller.scrollTop = 1_000
+    fireEvent.scroll(scroller)
+
+    // Process expansion and detail growth may enlarge the column, but the last
+    // answer height did not change, so the main scrollport must stay put.
+    fireEvent.click(view.getByRole('button', { name: /工作过程/ }))
     Object.defineProperty(scroller, 'scrollHeight', { value: 1_400, writable: true })
-    act(() => { notify?.() })
+    act(() => { callbacks.get(column)?.() })
+    expect(scroller.scrollTop).toBe(1_000)
+
+    // Only the last answer's own growth earns main-chat follow.
+    answerHeight = 200
+    act(() => { callbacks.get(column)?.() })
+    expect(scroller.scrollTop).toBe(1_400)
+    readerScroll(scroller, 200)
+    Object.defineProperty(scroller, 'scrollHeight', { value: 1_600, writable: true })
+    answerHeight = 300
+    act(() => { callbacks.get(column)?.() })
     expect(scroller.scrollTop).toBe(200)
-    expect(observe).toHaveBeenCalledTimes(1)
   })
 
   it('entering the at-bottom threshold does not snap the remaining scroll distance', () => {
