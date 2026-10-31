@@ -358,7 +358,6 @@ window.__ModuleLoader__.load({
         S + ' > div[role="button"][aria-label^="Copy"] {',
         '  background-color: ' + p.bubble + ' !important;',
         '  border: none !important;',
-        '  border-bottom: 2px solid ' + p.brandPrimary + ' !important;',
         '}',
         S + ' > div[role="button"][aria-label^="复制"] *,',
         S + ' > div[role="button"][aria-label^="Copy"] * {',
@@ -377,7 +376,7 @@ window.__ModuleLoader__.load({
         '/* user message bubble: frame + hard projection */',
         S + ' [data-time-hover-root]:not([data-turn-tail]) > div > div:last-child {',
         '  background-color: ' + p.bubble + ' !important;',
-        '  border: 2px solid ' + p.brandPrimary + ' !important;',
+        '  border: 0 !important;',
         '  box-shadow: 6px 6px 0 ' + p.hardShadow + ' !important;',
         '}',
         '',
@@ -423,7 +422,6 @@ window.__ModuleLoader__.load({
         S + ' button[aria-pressed="true"] {',
         '  background-color: ' + p.brandPrimary + ' !important;',
         '  font-weight: 700 !important;',
-        '  border-bottom-color: ' + p.pressedBorder + ' !important;',
         '}',
         S + ' button[aria-pressed="true"], ' + S + ' button[aria-pressed="true"] * {',
         '  color: ' + p.pressedFg + ' !important;',
@@ -480,15 +478,12 @@ window.__ModuleLoader__.load({
         S + ' a { color: ' + p.linkColor + '; }',
         S + ' a:hover { color: ' + p.linkHover + '; }',
         '',
-        '/* pixel buttons: bottom underline only (no full frame) */',
+        '/* Zero-Stroke: buttons carry no edge at all — hover/press live in the',
+        '   background layer (shell hover veil / accent fill), never in a border */',
         S + ' button, ' + S + ' [role="button"] {',
         '  border: none !important;',
-        '  border-bottom: 2px solid ' + p.brandPrimary + ' !important;',
         '  box-shadow: none !important;',
-        '  transition: border-bottom-color .12s steps(3), background-color .12s steps(3) !important;',
-        '}',
-        S + ' button:active, ' + S + ' [role="button"]:active {',
-        '  border-bottom-color: ' + p.pressedBorder + ' !important;',
+        '  transition: background-color .12s steps(3), color .12s steps(3) !important;',
         '}',
         '',
         '/* icon-only buttons (LOGO / glyph buttons): no frame */',
@@ -551,12 +546,14 @@ window.__ModuleLoader__.load({
         '/* block code stays a framed terminal panel */',
         S + ' pre {',
         '  background-color: ' + p.codeBg + ' !important;',
-        '  border: 2px solid ' + p.borderL1 + ' !important;',
+        '  border: 0 !important;',
         '  box-shadow: 6px 6px 0 ' + p.hardShadow + ';',
         '}',
         S + ' blockquote { border-left: 4px solid ' + p.brandPrimary + ' !important; background: ' + p.blockquoteBg + '; }',
         S + ' hr { border: none !important; border-top: 2px solid ' + p.borderL1 + ' !important; }',
+        '/* D3：数据表只留横向行线，竖线是矩形描边的变体 */',
         S + ' table, ' + S + ' th, ' + S + ' td { border-color: ' + p.borderL1 + ' !important; }',
+        S + ' th, ' + S + ' td { border-left: none !important; border-right: none !important; }',
         '',
         S + ' ::selection { background: ' + p.selectionBg + '; color: ' + p.selectionFg + '; }',
         '',
@@ -714,7 +711,7 @@ window.__ModuleLoader__.load({
         '/* 6c. body card 容器本体 (Figma #342:787): #6280B8 蓝 60% + 2px 纯白描边 + 蓝色内发光 + 磨砂 blur(2px) */',
         S + ' [class*="markdown"] {',
         '  background: rgba(98, 128, 184, 0.6) !important;',
-        '  border: 2px solid #ffffff !important;',
+        '  border: 0 !important;',
         '  border-radius: 24px !important;',
         '  box-shadow: 0 0 24px rgba(255, 255, 255, 0.6), inset 0 0 12px rgba(103, 145, 228, 1), inset 0 -3px 18px rgba(103, 145, 228, 1) !important;',
         '  backdrop-filter: blur(2px) !important;',
@@ -745,7 +742,7 @@ window.__ModuleLoader__.load({
         '/* 7. user bubble per Figma 327:3: rgba(31,98,255,.8) bg + 24px 圆角 + 玻璃发光 (白外发光 + 蓝/白内发光) + 24px 内边距 */',
         S + ' [data-time-hover-root]:not([data-turn-tail]) > div > div:last-child {',
         '  background-color: rgba(31, 98, 255, 0.8) !important;',
-        '  border: 1px solid #ffffff !important;',
+        '  border: 0 !important;',
         '  border-radius: 24px !important;',
         '  padding: 24px !important;',
         '  box-shadow: 0 0 24px rgba(255, 255, 255, 0.6), inset 0 -9px 18px rgba(92, 184, 255, 1), inset 0 0 12px rgba(92, 184, 255, 1), inset 0 0 13.9px rgba(255, 255, 255, 1) !important;',
@@ -798,7 +795,7 @@ window.__ModuleLoader__.load({
         '',
         '/* 11. framed content blocks softened to spec: 1px #2a3864, r6, no hard offset shadow */',
         S + ' pre {',
-        '  border: 1px solid ' + p.borderL1 + ' !important;',
+        '  border: 0 !important;',
         '  box-shadow: none !important;',
         '  border-radius: 6px !important;',
         '}',
@@ -806,10 +803,10 @@ window.__ModuleLoader__.load({
         '',
         '/* 11b. code + blockquote: VT323 / #2587FF / 下划线, 去背景 (适配透明玻璃) */',
         S + ' [class*="markdown"] code, ' + S + ' [class*="markdown"] kbd, ' + S + ' [class*="markdown"] samp { background: transparent !important; color: #73afff !important; font-family: "VT323", "Microsoft YaHei", monospace !important; font-weight: 300 !important; text-decoration: underline !important; }',
-        S + ' [class*="markdown"] pre { background: transparent !important; color: #e0e0e0 !important; font-family: "VT323", "Microsoft YaHei", monospace !important; font-weight: 300 !important; border-bottom: 2px solid #73afff !important; }',
+        S + ' [class*="markdown"] pre { background: transparent !important; color: #e0e0e0 !important; font-family: "VT323", "Microsoft YaHei", monospace !important; font-weight: 300 !important; }',
         S + ' [class*="markdown"] pre code, ' + S + ' [class*="markdown"] pre span, ' + S + ' [class*="markdown"] pre.shiki * { color: #e0e0e0 !important; font-family: "VT323", "Microsoft YaHei", monospace !important; font-weight: 300 !important; }',
         S + ' [class*="markdown"] blockquote, ' + S + ' [class*="markdown"] blockquote * { background: transparent !important; color: #73afff !important; font-weight: 300 !important; }',
-        S + ' [class*="markdown"] blockquote { border-left: none !important; border-bottom: 2px solid #73afff !important; }',
+        S + ' [class*="markdown"] blockquote { border: 0 !important; }',
         '',
         /* 11c/11d 已删除：旧的 #f1f1f1 / rgba(50,50,50,.8) 卡片面板规则被
            Figma #351:2642 同族规范（见第 14/15 节：#353638 卡 + #E0E0E0 banner）取代。
@@ -927,7 +924,7 @@ window.__ModuleLoader__.load({
         '  --dsl-terminal-font: 400 12px/18px "VT323", "Microsoft YaHei", monospace;',
         '  --dsl-terminal-line-height: 18px;',
         '  background: #353638 !important;',
-        '  border: 1px solid #859de6 !important;',
+        '  border: 0 !important;',
         '  border-radius: 9px !important;',
         '  letter-spacing: 0.0833em !important;',
         '  color: #e8edfb !important;',
@@ -939,7 +936,7 @@ window.__ModuleLoader__.load({
         '  border-top-right-radius: 8px !important;',
         '}',
         S + ' [data-terminal]:not([data-running]) > div:first-child {',
-        '  border-bottom: 1px solid #4176e6 !important;',
+        '  border-bottom: 0 !important;',
         '}',
         '/* 头部文字（cwd 标签 + 命令行）= #818181；排除状态点 span[data-state]（StateDot 的颜色走 currentColor） */',
         S + ' [data-terminal] > div:first-child > div:first-child span:not([data-state]) {',
@@ -983,7 +980,7 @@ window.__ModuleLoader__.load({
         '  --dsl-diff-line-height: 18px;',
         '  background: #353638 !important;',
         '  background-color: #353638 !important;',
-        '  border: 1px solid #859de6 !important;',
+        '  border: 0 !important;',
         '  border-radius: 9px !important;',
         '  letter-spacing: 0.0833em !important;',
         '  color: #e8edfb !important;',
@@ -1002,7 +999,7 @@ window.__ModuleLoader__.load({
         S + ' [data-read] > div:first-child,',
         S + ' [data-search] > div:first-child {',
         '  background: #e0e0e0 !important;',
-        '  border-bottom: 1px solid #4176e6 !important;',
+        '  border-bottom: 0 !important;',
         '  border-top-left-radius: 8px !important;',
         '  border-top-right-radius: 8px !important;',
         '}',
@@ -1037,7 +1034,7 @@ window.__ModuleLoader__.load({
         '/* 思考（Think）展开正文：同族卡片壳（DisclosureRow 展开时 children 直接落在 [data-open] 下） */',
         S + ' [data-variant="think"] [data-open] > div:not([data-disclosure-row]) {',
         '  background: #353638 !important;',
-        '  border: 1px solid #859de6 !important;',
+        '  border: 0 !important;',
         '  border-radius: 9px !important;',
         '  padding: 12px 14px !important;',
         '  margin: 4px 0 4px 4px !important;',
@@ -1049,7 +1046,7 @@ window.__ModuleLoader__.load({
         '/* 上下文注入展开正文：同族卡片壳（ContextInjectionRow 的 body 带稳定钩子） */',
         S + ' [data-context-injection-body] {',
         '  background: #353638 !important;',
-        '  border: 1px solid #859de6 !important;',
+        '  border: 0 !important;',
         '  border-radius: 9px !important;',
         '  padding: 12px 14px !important;',
         '  margin: 4px 0 4px 4px !important;',
@@ -1062,7 +1059,7 @@ window.__ModuleLoader__.load({
         '/* 16. 任务选择弹窗 QuestionComposer（Figma 398:306）：卡片 #0E1322、台头 #0A0E1A。 */',
         S + ' [data-question-key] > section {',
         '  background: #0e1322 !important;',
-        '  border-color: rgba(255, 255, 255, 0.06) !important;',
+        '  border: 0 !important;',
         '  border-radius: 18px !important;',
         '}',
         S + ' [data-question-key] > section > header { background: #0a0e1a !important; }',
@@ -1073,7 +1070,6 @@ window.__ModuleLoader__.load({
         S + ' [data-question-key] button[role="radio"][aria-checked="true"],',
         S + ' [data-question-key] button[role="checkbox"][aria-checked="true"] {',
         '  background: #3268e2 !important;',
-        '  border-color: #3268e2 !important;',
         '  box-shadow: none !important;',
         '  color: #e0e0e0 !important;',
         '  --dsw-alias-label-tertiary: #e0e0e0 !important;',
@@ -1748,35 +1744,132 @@ window.__ModuleLoader__.load({
       '.dsh-pa-desc{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#9db0d9)}',
       '.dsh-pa-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}',
       '.dsh-pa-label{font-size:12px;color:var(--dsw-alias-label-secondary,#9db0d9)}',
-      '.dsh-pa-fileBtn,.dsh-pa-modeBtn,.dsh-pa-primaryBtn{padding:7px 14px;border-radius:8px;font-size:12px;cursor:pointer;border:1px solid var(--dsw-alias-border-l2,#4176e6);background:transparent;color:var(--dsw-alias-label-primary,#e8edfb);font-family:inherit}',
+      '.dsh-pa-fileBtn,.dsh-pa-modeBtn,.dsh-pa-primaryBtn{padding:7px 14px;border-radius:8px;font-size:12px;cursor:pointer;background:transparent;color:var(--dsw-alias-label-primary,#e8edfb);font-family:inherit}',
       '.dsh-pa-fileBtn:hover,.dsh-pa-modeBtn:hover{background:var(--dsw-alias-bg-layer-1,#0e1322)}',
       '.dsh-pa-modeBtn.is-active{background:var(--dsw-alias-brand-primary,#4176e6);color:#fff;border-color:transparent}',
       '.dsh-pa-primaryBtn{background:var(--dsw-alias-brand-primary,#4176e6);color:#fff;border-color:transparent}',
       '.dsh-pa-primaryBtn:disabled{opacity:.45;cursor:default}',
       '.dsh-pa-range{accent-color:var(--dsw-alias-brand-primary,#4176e6)}',
-      '.dsh-pa-textInput{flex:1;min-width:240px;padding:7px 12px;font-size:13px;background:#0a0e1a;border:1px solid var(--dsw-alias-border-l1,#2a3864);border-radius:8px;color:var(--dsw-alias-label-primary,#e8edfb);font-family:inherit}',
+      '.dsh-pa-textInput{flex:1;min-width:240px;padding:7px 12px;font-size:13px;background:#0a0e1a;border-radius:8px;color:var(--dsw-alias-label-primary,#e8edfb);font-family:inherit}',
       '.dsh-pa-aiPanel{display:flex;flex-direction:column;gap:10px}',
-      '.dsh-pa-thumb{max-height:120px;max-width:220px;object-fit:contain;border:1px solid var(--dsw-alias-border-l1,#2a3864);border-radius:8px;background:#0a0e1a;padding:6px}',
-      '.dsh-pa-previewBox{background:#0a0e1a;border:1px solid var(--dsw-alias-border-l1,#2a3864);border-radius:8px;padding:14px;max-height:360px;overflow:auto}',
+      '.dsh-pa-thumb{max-height:120px;max-width:220px;object-fit:contain;border-radius:8px;background:#0a0e1a;padding:6px}',
+      '.dsh-pa-previewBox{background:#0a0e1a;border-radius:8px;padding:14px;max-height:360px;overflow:auto}',
       '.dsh-pa-preview{margin:0;color:rgba(126,166,245,.85);font-family:"VT323",monospace;font-size:12px;line-height:1;letter-spacing:2px;white-space:pre}',
       '.dsh-pa-grid{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start}',
-      '.dsh-pa-img{width:calc(50% - 5px);max-height:240px;object-fit:contain;border:1px solid var(--dsw-alias-border-l1,#2a3864);border-radius:6px;background:#0a0e1a;cursor:pointer}',
+      '.dsh-pa-img{width:calc(50% - 5px);max-height:240px;object-fit:contain;border-radius:6px;background:#0a0e1a;cursor:pointer}',
       '.dsh-pa-img.is-sel{outline:2px solid var(--dsw-alias-brand-primary,#4176e6);outline-offset:-2px}',
       '.dsh-pa-progressBox{display:flex;flex-direction:column;gap:8px}',
       '.dsh-pa-progressText{font-size:13px;color:#7ea6f5}',
       '.dsh-pa-progressTrack{height:8px;background:#141a30;border-radius:4px;overflow:hidden}',
       '.dsh-pa-progressFill{height:100%;background:#4176e6;transition:width .15s}',
-      '.dsh-pa-panBox{position:relative;width:100%;border:1px solid var(--dsw-alias-border-l1,#2a3864);border-radius:8px;background:#0a0e1a;cursor:grab;overflow:hidden;touch-action:none}',
+      '.dsh-pa-panBox{position:relative;width:100%;border-radius:8px;background:#0a0e1a;cursor:grab;overflow:hidden;touch-action:none}',
       '.dsh-pa-panBox:active{cursor:grabbing}',
       '.dsh-pa-panHint{position:absolute;left:8px;bottom:8px;font-size:11px;color:#9db0d9;background:rgba(10,14,26,.72);padding:3px 8px;border-radius:4px;pointer-events:none}',
     ].join("\n");
+
+    /* ------------------------------------------------------------------ *
+     * Zero-Stroke 覆盖层（设计规范 v1 / 2026-10-31）
+     *
+     * 皮肤不再给任何矩形元素画边：四边闭合的框、单边线、装饰线一律不设。
+     * 皮肤自有规则里的 border 声明已经直接删掉；这一段负责补齐两件事：
+     *   1) 覆盖 shell 与同屏插件自带的描边（输入卡、待办、面板列沿、dock、
+     *      文件树行、桌宠气泡……）。不改对方源码，只用皮肤作用域覆盖，
+     *      并用加倍类名 + !important 压住插件里的皮肤专用反向规则。
+     *   2) 把原本靠边框承担的分层与状态搬到「底色层 / 投影 / outline」，
+     *      保证层次、状态与键盘焦点都不回退。
+     *
+     * 白名单（不算矩形描边，保留）：blockquote 左竖条、hr、滚动条内缩
+     * 描边、桌宠圆形光环 .dsp-ring、表格横向行线。
+     * ------------------------------------------------------------------ */
+    function buildZeroStroke() {
+      var L = "body[data-ds-skin='" + LIGHT_SKIN_ID + "']";
+      var D = "body[data-ds-skin='" + DARK_SKIN_ID + "']";
+      // 同一后缀必须在两套皮肤下各展开一次：不能写成 L + ', ' + D + ' 后缀'
+      // （那会变成「裸 L, D 后缀」，浅色只剩 body 自己命中）。
+      function sel(suffix) { return L + ' ' + suffix + ', ' + D + ' ' + suffix; }
+      function selList(suffixes) {
+        var out = [];
+        for (var i = 0; i < suffixes.length; i++) out.push(sel(suffixes[i]));
+        return out.join(',\n');
+      }
+      // 表格不在 sweep 范围内：D3 要保留横向行线
+      var NT = ':not(table):not(thead):not(tbody):not(tr):not(th):not(td)';
+      var WORDS = [
+        'card', 'Card', 'panel', 'Panel', 'tab', 'Tab', 'box', 'Box', 'strip', 'Strip',
+        'frame', 'Frame', 'row', 'Row', 'column', 'Column', 'Col', 'trigger', 'Trigger',
+        'root', 'Root', 'header', 'Header', 'menu', 'Menu', 'item', 'Item', 'chip', 'Chip',
+        'pill', 'Pill', 'input', 'Input', 'field', 'Field', 'btn', 'Button', 'badge', 'Badge',
+        'toolbar', 'Toolbar', 'dock', 'Dock', 'drawer', 'Drawer', 'modal', 'Modal', 'dialog', 'Dialog'
+      ];
+      var SWEEP = WORDS.map(function (w) { return '[class*="' + w + '"]' + NT; }).concat([
+        '[data-terminal]', '[data-composer-card]', '[data-read]', '[data-search]',
+        '[data-diff]', '[data-web]', '[data-question-key] > section',
+        '[data-context-injection-body]', '[data-slot="details"] header'
+      ]).map(function (s) { return sel(s); }).join(',\n');
+
+      return [
+        '/* ===== Zero-Stroke 覆盖层：皮肤不画矩形描边 ===== */',
+        '',
+        '/* 0. 键盘焦点从 border 迁到 outline —— 去边后无障碍不回退 */',
+        sel(':focus-visible') + ' { outline: 2px solid #4176e6 !important; outline-offset: 1px !important; }',
+        '',
+        '/* 1. 卡片 / 面板 / 标签 / 行 / 条 / 盒 / 触发器等矩形面：描边清零 */',
+        SWEEP + ' {',
+        '  border: 0 !important;',
+        '}',
+        '',
+        '/* 2. 表格（D3）：只留横向行线，竖线去掉 */',
+        sel('table') + ', ' + sel('th') + ', ' + sel('td') + ' {',
+        '  border-left: 0 !important;',
+        '  border-right: 0 !important;',
+        '}',
+        '',
+        '/* 3. 输入卡：去 1px 细边，浮起感交给投影 */',
+        L + ' [data-composer-card] { box-shadow: 0 6px 18px rgba(28,44,86,.08), 0 2px 6px rgba(28,44,86,.05) !important; }',
+        D + ' [data-composer-card] { box-shadow: 0 8px 22px rgba(0,0,0,.42) !important; }',
+        '',
+        '/* 4. 待办盒：白底贴白页面 → 用偏移硬投影补边界 */',
+        L + ' .R2qilq_box { box-shadow: 4px 4px 0 #dbe3f7 !important; }',
+        D + ' .R2qilq_box { box-shadow: 4px 4px 0 #05070f !important; }',
+        '',
+        '/* 5. 待办勾选框：去边框，未选=淡蓝实心块，已选=蓝底白勾 */',
+        L + ' .R2qilq_check.R2qilq_check { border: 0 !important; background: rgba(65,118,230,.14) !important; box-shadow: none !important; }',
+        D + ' .R2qilq_check.R2qilq_check { border: 0 !important; background: rgba(126,166,245,.18) !important; box-shadow: none !important; }',
+        L + ' .R2qilq_root .R2qilq_item.R2qilq_item.R2qilq_item:hover .R2qilq_check.R2qilq_check.R2qilq_check { border: 0 !important; background: rgba(255,255,255,.34) !important; box-shadow: none !important; }',
+        D + ' .R2qilq_root .R2qilq_item.R2qilq_item.R2qilq_item:hover .R2qilq_check.R2qilq_check.R2qilq_check { border: 0 !important; background: rgba(255,255,255,.34) !important; box-shadow: none !important; }',
+        L + ' .R2qilq_root .R2qilq_item.R2qilq_done .R2qilq_check.R2qilq_check.R2qilq_check { border: 0 !important; background: #4176e6 !important; color: #ffffff !important; }',
+        D + ' .R2qilq_root .R2qilq_item.R2qilq_done .R2qilq_check.R2qilq_check.R2qilq_check { border: 0 !important; background: #4176e6 !important; color: #ffffff !important; }',
+        L + ' .R2qilq_root .R2qilq_item.R2qilq_done:hover .R2qilq_check.R2qilq_check.R2qilq_check { border: 0 !important; background: #ffffff !important; color: #4176e6 !important; }',
+        D + ' .R2qilq_root .R2qilq_item.R2qilq_done:hover .R2qilq_check.R2qilq_check.R2qilq_check { border: 0 !important; background: #ffffff !important; color: #4176e6 !important; }',
+        '',
+        '/* 5b. 待办就地编辑输入框：去 2px 边框，改底色块 */',
+        L + ' .R2qilq_editInput.R2qilq_editInput { border: 0 !important; background: rgba(65,118,230,.12) !important; }',
+        D + ' .R2qilq_editInput.R2qilq_editInput { border: 0 !important; background: rgba(126,166,245,.14) !important; }',
+        '',
+        '',
+        '/* 5c. 待办行删除 ✕：原先白字靠 2px 蓝底边才看得见，去边后必须给白纱底，',
+        '      否则行 hover 的蓝底上白字白底 = 不可见（2026-10 白 on 白 同族问题） */',
+        L + ' .R2qilq_root .R2qilq_item.R2qilq_item:hover .R2qilq_delete.R2qilq_delete.R2qilq_delete { background: rgba(255,255,255,.16) !important; color: #ffffff !important; }',
+        D + ' .R2qilq_root .R2qilq_item.R2qilq_item:hover .R2qilq_delete.R2qilq_delete.R2qilq_delete { background: rgba(255,255,255,.16) !important; color: #ffffff !important; }',
+        '/* 6. 今日聚焦条：去琥珀边框，改琥珀底色 */',
+        sel('.lfZoaq_strip') + ' { border: 0 !important; background: rgba(245,158,11,.12) !important; box-shadow: none !important; }',
+        '',
+        '/* 7. 面板列沿：去竖线，靠底色差分层（侧栏 / rail / dock 更浅一档） */',
+        L + ' ._8ApusW_sidebarCol, ' + L + ' .AmGqDq_railColumn, ' + L + ' .W-zNGW_panel { background: rgba(65,118,230,.035) !important; }',
+        D + ' ._8ApusW_sidebarCol, ' + D + ' .AmGqDq_railColumn, ' + D + ' .W-zNGW_panel { background: rgba(126,166,245,.045) !important; }',
+        '',
+        '/* 8. 桌宠气泡：去 1px 边，保留自身投影；圆形光环 .dsp-ring 不动 */',
+        sel('.dsp-bubble') + ' { border: 0 !important; }',
+      ].join('\n');
+    }
 
     var CSS = FONT_IMPORT + "\n\n"
       + buildCss(LIGHT_SKIN_ID, PALETTES.light) + "\n"
       + buildLightExtras() + "\n"
       + buildCss(DARK_SKIN_ID, PALETTES.dark) + "\n"
       + buildDarkExtras() + "\n"
-      + SETTINGS_CSS;
+      + SETTINGS_CSS + "\n"
+      + buildZeroStroke();
 
     /**
      * Client plugin body: register both skins, then inject the stylesheet.
