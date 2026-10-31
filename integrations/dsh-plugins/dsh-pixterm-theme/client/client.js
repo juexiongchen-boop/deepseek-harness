@@ -1881,13 +1881,92 @@ window.__ModuleLoader__.load({
       ].join('\n');
     }
 
+    /* ------------------------------------------------------------------ *
+     * 顶栏带统一（Top-Band v1 / 2026-10-31）
+     *
+     * 用户诉求：知识图谱图标列、待办/会话侧栏列、会话区标题栏、标题栏上的
+     * 模式 / session log / better-sidebar 展开按钮，以及展开后的内容，
+     * 纵向高度要统一 —— 现在同一顶边混着 44 / 34 / 32 / 56 / 28 / 26 六种高度。
+     *
+     * 统一刻度：
+     *   BAND 40  每个区域第一行工具条的高度（含上下内边距）
+     *   CTL  28  带内控件（模式 / session log / 工作区 / 待办面板头）
+     *   ROW  34  列表行（会话行 / 文件行 / 待办行）—— 不动
+     *   ICON 32  rail 图标按钮（40 带内上下各留 4）
+     *   PAD  12  顶栏内左右边距
+     * 换算：40 = 28 + 6 × 2；40 = 32 + 4 × 2；所有控件中心线统一 y = 20。
+     * ------------------------------------------------------------------ */
+    function buildTopBand() {
+      var L = "body[data-ds-skin='" + LIGHT_SKIN_ID + "']";
+      var D = "body[data-ds-skin='" + DARK_SKIN_ID + "']";
+      function sel(suffix) { return L + ' ' + suffix + ', ' + D + ' ' + suffix; }
+      return [
+        '/* ===== 顶栏带统一（BAND 40 / CTL 28 / ROW 34） ===== */',
+        '',
+        '/* 1. 会话区标题栏：44 → 40（上下各收 4），左右内边距 20/28 → 12 */',
+        sel('[data-slot="conversation.session.header"] header') + ' {',
+        '  padding: 4px 12px 0 !important;',
+        '  height: 40px !important;',
+        '  box-sizing: border-box !important;',
+        '}',
+        sel('[data-slot="conversation.session.header"] header > *') + ' { min-height: 32px !important; }',
+        '',
+        '/* 2. 右侧 dock 标签栏 + 标签：34 → 40（与标题栏同带） */',
+        sel('.W-zNGW_tabBar') + ', ' + sel('.W-zNGW_tab') + ' {',
+        '  height: 40px !important;',
+        '  box-sizing: border-box !important;',
+        '}',
+        '',
+        '/* 3. 底部 dock 标签栏：34 → 40（展开后内容从 40 带之下开始） */',
+        sel('.W-zNGW_bottomPanel [class*="tabBar"]') + ' {',
+        '  height: 40px !important;',
+        '  box-sizing: border-box !important;',
+        '}',
+        '',
+        '/* 4. 知识图谱图标列：顶部留白 12 → 2（图标组自带 2px 内边距，',
+        '      合计让 32px 图标落在 4..36，中心线正好 y=20） */',
+        sel('.AmGqDq_railColumn') + ' { padding-top: 2px !important; }',
+        '',
+        '/* 5. 侧栏时钟块：56 → 40（时间 30→24、日期 12→10，两行压进带内居中） */',
+        sel('[data-slot="sidebar"] div[aria-label*=":"]') + ' {',
+        '  height: 40px !important;',
+        '  /* 侧栏根有 6px 顶部内边距，时钟要顶到 0 才能与其它区域同带 */',
+        '  margin-top: -6px !important;',
+        '  padding: 0 0 0 4px !important;',
+        '  display: flex !important;',
+        '  flex-direction: column !important;',
+        '  justify-content: center !important;',
+        '}',
+        sel('[data-slot="sidebar"] div[aria-label*=":"] > span:first-child') + ' {',
+        '  font-size: 24px !important;',
+        '  line-height: 24px !important;',
+        '}',
+        sel('[data-slot="sidebar"] div[aria-label*=":"] > span:last-child') + ' {',
+        '  font-size: 10px !important;',
+        '  line-height: 12px !important;',
+        '}',
+        '',
+        '/* 6. 待办面板头：26 → 28（对齐控件高） */',
+        sel('.R2qilq_header') + ' {',
+        '  height: 28px !important;',
+        '  padding: 0 8px !important;',
+        '  box-sizing: border-box !important;',
+        '}',
+        '',
+        '/* 7. better-sidebar 展开按钮组：fixed 浮动 top 3 → 6（中心线对齐 y=20），',
+        '      右边距 10 → 12 与顶栏内边距统一 */',
+        sel('[class*="toggleCluster"]') + ' { top: 6px !important; right: 12px !important; }',
+      ].join('\n');
+    }
+
     var CSS = FONT_IMPORT + "\n\n"
       + buildCss(LIGHT_SKIN_ID, PALETTES.light) + "\n"
       + buildLightExtras() + "\n"
       + buildCss(DARK_SKIN_ID, PALETTES.dark) + "\n"
       + buildDarkExtras() + "\n"
       + SETTINGS_CSS + "\n"
-      + buildZeroStroke();
+      + buildZeroStroke() + "\n"
+      + buildTopBand();
 
     /**
      * Client plugin body: register both skins, then inject the stylesheet.
