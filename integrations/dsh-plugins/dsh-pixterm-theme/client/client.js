@@ -1889,44 +1889,52 @@ window.__ModuleLoader__.load({
      * 纵向高度要统一 —— 现在同一顶边混着 44 / 34 / 32 / 56 / 28 / 26 六种高度。
      *
      * 统一刻度：
-     *   BAND 56  每个区域第一行工具条的高度 —— 取**侧栏时钟块改动前的原高 56**，
-     *            其余各列向它对齐；时钟本身的高度与字号不改
+     *   BAND 56  每个区域第一行工具条的高度 —— 取侧栏时钟块改动前的原高 56；
+     *            **对齐基准是时钟块的中心线 y = 34**（时钟自 6 起、56 高 → 中心 34），
+     *            顶部所有内容（rail 首图标 / 会话标题 / dock 标签 / 展开按钮）都压这条线
      *   CTL  28  带内控件（模式 / session log / 工作区 / 待办面板头）
      *   ROW  34  列表行（会话行 / 文件行 / 待办行）—— 不动
      *   ICON 32  rail 图标按钮（40 带内上下各留 4）
      *   PAD  12  顶栏内左右边距
-     * 换算：56 = 28 + 14 × 2；56 = 32 + 12 × 2；所有控件中心线统一 y = 28。
+     * 换算：标题行 32 → 上内边 18（18+16=34）；图标 32 → 上留 18；控件 28 → top 20。
      * ------------------------------------------------------------------ */
     function buildTopBand() {
       var L = "body[data-ds-skin='" + LIGHT_SKIN_ID + "']";
       var D = "body[data-ds-skin='" + DARK_SKIN_ID + "']";
       function sel(suffix) { return L + ' ' + suffix + ', ' + D + ' ' + suffix; }
       return [
-        '/* ===== 顶栏带统一（BAND 56 = 原时钟块高 / CTL 28 / ROW 34） ===== */',
+        '/* ===== 顶栏带统一（中心线 y=34 = 时钟中心 / BAND 56 / CTL 28 / ROW 34） ===== */',
         '',
         '/* 1. 会话区标题栏：44 → 40（上下各收 4），左右内边距 20/28 → 12 */',
         sel('[data-slot="conversation.session.header"] header') + ' {',
-        '  padding: 12px 28px 0 20px !important;',
+        '  /* 时钟中心线 = 34 是全界面唯一标准：标题行 32 高 → 上内边距取 18 */',
+        '  padding: 18px 28px 0 20px !important;',
         '  height: 56px !important;',
         '  box-sizing: border-box !important;',
         '}',
         sel('[data-slot="conversation.session.header"] header > *') + ' { min-height: 32px !important; }',
         '',
         '/* 2. 右侧 dock 标签栏 + 标签：34 → 40（与标题栏同带） */',
-        sel('.W-zNGW_tabBar') + ', ' + sel('.W-zNGW_tab') + ' {',
+        sel('.W-zNGW_tabBar') + ' {',
         '  height: 56px !important;',
+        '  padding-top: 12px !important;',
+        '  box-sizing: border-box !important;',
+        '}',
+        sel('.W-zNGW_tab') + ' {',
+        '  height: 44px !important;',
         '  box-sizing: border-box !important;',
         '}',
         '',
         '/* 3. 底部 dock 标签栏：34 → 40（展开后内容从 40 带之下开始） */',
         sel('.W-zNGW_bottomPanel [class*="tabBar"]') + ' {',
         '  height: 56px !important;',
+        '  padding-top: 12px !important;',
         '  box-sizing: border-box !important;',
         '}',
         '',
-        '/* 4. 知识图谱图标列：图标 32 在 56 带内居中 → 上留 12，',
-        '      图标组自带 2px 内边距，故 padding-top 取 10（图标落在 12..44） */',
-        sel('.AmGqDq_railColumn') + ' { padding-top: 10px !important; }',
+        '/* 4. 知识图谱图标列：第一个图标中心对到时钟中心线 34 → 图标落 18..50，',
+        '      图标组自带 2px 内边距，故 padding-top 取 16 */',
+        sel('.AmGqDq_railColumn') + ' { padding-top: 16px !important; }',
         '',
         '/* 5. 侧栏时钟块：完全不动 —— 位置（自 6px 起）、高度 56、字号 26px/12px',
         '      全部是改动前原值。BAND 56 就是取它的原高，所以它不需要被搬动；',
@@ -1941,7 +1949,7 @@ window.__ModuleLoader__.load({
         '',
         '/* 7. better-sidebar 展开按钮组：fixed 定位，在 48 带内垂直居中（top 10），',
         '      右边距 10 → 12 与顶栏内边距统一。注意：带高不以它的 28px 为基准。 */',
-        sel('[class*="toggleCluster"]') + ' { top: 14px !important; right: 12px !important; }',
+        sel('[class*="toggleCluster"]') + ' { top: 20px !important; right: 12px !important; }',
       ].join('\n');
     }
 
