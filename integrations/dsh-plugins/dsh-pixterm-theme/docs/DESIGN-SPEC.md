@@ -68,13 +68,13 @@
 > 用户三处调整：① 对话轮次要「描边 + 投影」双层；② 用户消息气泡改浅蓝；③ 左栏图标列与待办列在背景色上分开。
 
 1. **对话轮次卡 `[data-turn-id]`（`.turnContainer`）——只有投影，没有描边**（第四轮修订：用户试过"描边+投影"后认为投影太浅、描边可去）。shell 自带的 `border: 1px solid border-l2` 被显式清掉（`border: 0 !important`），层次全部由白底 + 加深加大的柔和投影承担：
-   - 浅色：`background #FFFFFF` + `border: 2px solid #B9CBF0` + `box-shadow: 3px 3px 0 #B9CBF0`（描边与实体硬投影同色双层）
-   - 深色：`border: 2px solid #0D1C3D` + `box-shadow: 3px 3px 0 #0D1C3D`（不加底色，避免盖住 ASCII 背景层）
-   - 历史：第三轮＝1px 描边 + `0 10px 28px/.07` 浅投影；第四轮＝去描边 + `0 18px 48px rgba(28,44,86,.18)`；第五轮＝收小 + 饱和蓝 `rgba(23,58,150)`；第六轮＝零模糊 `6px 6px 0` 硬投影；第七轮＝去投影改 2px 同色描边；第八轮＝3px 描边 + 6px 硬投影；第九轮＝2px 描边 + 2px 投影；**第十轮＝投影偏移 2px → 3px（描边保持 2px，同色零模糊）**。
+   - 浅色：`background #FFFFFF` + `border: 2px solid #B9CBF0`，`box-shadow: none`
+   - 深色：`border: 2px solid #0D1C3D`，`box-shadow: none`（不加底色，避免盖住 ASCII 背景层）
+   - 历史：第三轮＝1px 描边 + `0 10px 28px/.07` 浅投影；第四轮＝去描边 + `0 18px 48px rgba(28,44,86,.18)`；第五轮＝收小 + 饱和蓝 `rgba(23,58,150)`；第六轮＝零模糊 `6px 6px 0` 硬投影；第七轮＝去投影改 2px 同色描边；第八轮＝3px 描边 + 6px 硬投影；第九轮＝2px 描边 + 2px 投影；第十轮＝投影偏移 3px；**第十一轮＝投影整层再去掉，只留 2px 同色描边**（当前定版）。
    - 轮次卡内部的分隔线（`.turnHeader` 的 border-bottom）按 D4 仍然去掉。
    - 注意：Zero-Stroke sweep 的关键词表不含 `Container`，轮次卡的边由本条规则显式管理（现在是 0）。
 2. **用户消息气泡浅蓝**：浅色 `palette.bubble` 由 `#FFFFFF` 改 `#EEF3FD`（`--dsw-specific-bubble`，复制 chip 同源）；暗色气泡本来就是 `rgba(31,98,255,.8)` 蓝底，不动。硬投影 `6px 6px 0 #C3D1F2` 保留。
-3. **左栏图标列浅蓝底**：`.AmGqDq_railColumn`（知识图谱 / OpenMontage / 看板 / 插件管理 / 设置）——浅色 `rgba(65,118,230,.06)`、深色 `rgba(126,166,245,.07)`，与右侧待办 / 会话列表（`#FFFFFF`）形成两列背景差；栏内不画线。
+3. **左栏图标列浅蓝底**：`.AmGqDq_railColumn`（知识图谱 / OpenMontage / 看板 / 插件管理 / 设置）——浅色 `#F7FAFF`（第十一轮：原 `rgba(65,118,230,.06)` 偏暗，掺白提亮但仍保留蓝调）、深色 `rgba(126,166,245,.11)`，与右侧待办 / 会话列表（`#FFFFFF`）形成两列背景差；栏内不画线。
 
 **验收断言**（探针在 live GUI 上遍历可见元素）：白名单外，`body[data-ds-skin]` 下可见描边元素数必须为 **0**；两套皮肤都过；Tab 焦点 outline 可见；布局位移 ≤ 2px。实测（2026-10-31）：72 → 1（仅 `.dsp-ring`）。
 
