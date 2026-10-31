@@ -67,11 +67,12 @@
 
 > 用户三处调整：① 对话轮次要「描边 + 投影」双层；② 用户消息气泡改浅蓝；③ 左栏图标列与待办列在背景色上分开。
 
-1. **对话轮次卡 `[data-turn-id]`（`.turnContainer`）是皮肤里唯一保留 1px 描边的容器**——它不是版面分区，而是"一次问答"的内容单位，靠 1px 边框划出轮次边界；在此基础上叠一层柔和投影做浮起：
-   - 浅色：`background #FFFFFF` + `box-shadow: 0 1px 2px rgba(28,44,86,.05), 0 10px 28px rgba(28,44,86,.07)`
-   - 深色：`box-shadow: 0 1px 2px rgba(0,0,0,.30), 0 12px 30px rgba(0,0,0,.34)`（不加底色，避免盖住 ASCII 背景层）
-   - 轮次卡内部的分隔线（`.turnHeader` 的 border-bottom）按 D4 仍然去掉，层次由轮次状态与留白承担。
-   - 注意：Zero-Stroke sweep 的关键词表刻意不含 `Container`，否则会把这条唯一的轮次描边一起清掉。
+1. **对话轮次卡 `[data-turn-id]`（`.turnContainer`）——只有投影，没有描边**（第四轮修订：用户试过"描边+投影"后认为投影太浅、描边可去）。shell 自带的 `border: 1px solid border-l2` 被显式清掉（`border: 0 !important`），层次全部由白底 + 加深加大的柔和投影承担：
+   - 浅色：`background #FFFFFF` + `box-shadow: 0 2px 6px rgba(28,44,86,.10), 0 18px 48px rgba(28,44,86,.18)`
+   - 深色：`box-shadow: 0 2px 6px rgba(0,0,0,.45), 0 20px 52px rgba(0,0,0,.50)`（不加底色，避免盖住 ASCII 背景层）
+   - 历史：第三轮曾保留 1px 描边 + `0 10px 28px/.07` 浅投影，因"看不清"被本轮取代。
+   - 轮次卡内部的分隔线（`.turnHeader` 的 border-bottom）按 D4 仍然去掉。
+   - 注意：Zero-Stroke sweep 的关键词表不含 `Container`，轮次卡的边由本条规则显式管理（现在是 0）。
 2. **用户消息气泡浅蓝**：浅色 `palette.bubble` 由 `#FFFFFF` 改 `#EEF3FD`（`--dsw-specific-bubble`，复制 chip 同源）；暗色气泡本来就是 `rgba(31,98,255,.8)` 蓝底，不动。硬投影 `6px 6px 0 #C3D1F2` 保留。
 3. **左栏图标列浅蓝底**：`.AmGqDq_railColumn`（知识图谱 / OpenMontage / 看板 / 插件管理 / 设置）——浅色 `rgba(65,118,230,.06)`、深色 `rgba(126,166,245,.07)`，与右侧待办 / 会话列表（`#FFFFFF`）形成两列背景差；栏内不画线。
 
