@@ -116,7 +116,8 @@
 - **列宽锁定 56px**：`.AmGqDq_railColumn { width: 56px; box-sizing: border-box }`（左侧 55 + 右沿 1px 描边 = 56），与折叠态侧栏宽度**完全一致**——展开/折叠切换时这一列不再变宽变窄。
 - 折叠态：`.AmGqDq_collapsed .AmGqDq_railColumn { width: 100%; border-right: 0 }`——整列就是图标列，宽度仍 56，且不画内部线（避免与列侧分区线叠成双线）。
 - **图标档位**：列内按钮热区 `36×36`、svg 字形 `20×20`（换算 `36 = 20 + 8×2`、`56 = 36 + 10×2`）；`padding-top: 14px`（图标组再带 2px）使首个图标落在 **16..52，中心 y=34**。
-  - 迭代记录：原始 18/32 → 试过 24/40（偏大）→ 定版 **20/36**。
+- **图标间距**：`.AmGqDq_workbenchRail` / `.AmGqDq_railFoot` 的 `gap: 9px`（原 6px）——相邻图标 top 步进 `45 = 36 + 9`；间距只影响堆叠，不影响首图标位置与中心线。
+  - 迭代记录：原始 18/32 → 试过 24/40（偏大）→ 定版 **20/36**；图标间距 6 → 12（过疏）→ 定版 **9px**。
 - 展开态：`.AmGqDq_root:not(.AmGqDq_collapsed) .AmGqDq_railColumn { border-right: 1px solid }`（浅 `#C3D1F2` / 深 `#2A3864`）——图标列与待办/会话列表之间的分隔线；折叠态不画（整列就是图标列）。
 - 图标列底部按钮：`.AmGqDq_railFoot button:not(:hover) { background-color: transparent }`——皮肤通用规则给 `[data-slot="sidebar.footer.action"] > button` 钉了 `#FFFFFF`，会把渐变打断；用 `:not(:hover)` 保留 hover 蓝底白图标。
 
