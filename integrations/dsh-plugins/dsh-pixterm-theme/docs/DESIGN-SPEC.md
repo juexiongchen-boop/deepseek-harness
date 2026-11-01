@@ -92,6 +92,40 @@
 **实测（两套皮肤）**：时钟 `6..62 cy34`；标题行（注入真实 titleRow 测得）`18..50 cy34`；dock 标签 `12..56 cy34`；底部 tabList 同构；rail 首图标 `18..50 cy34`；toggle `20..48 cy34` —— 全部压在同一条 y=34 线上。待办头 28、会话行 / 文件行 34 不变。
 
 ---
+## 0.3 沙箱验收回灌批次（2026-10-31，commit e9314524f3）
+
+> 本批 12 项全部先在独立沙箱实例（profile `pixterm-sandbox`，端口 3081，独立 DSH_HOME，皮肤指向沙箱副本）逐项实测，用户验收后按文件复制回灌。
+
+### 0.3.1 布局节奏 / 顶栏带
+
+| # | 对象 | 最终值 | 备注 |
+| --- | --- | --- | --- |
+| 1 | dock 标签栏 `.W-zNGW_tabBar` | `height 68px` + `padding-top: 0`；标签 `.W-zNGW_tab` `height 68` 且内容居中 | 选中背景块与图标/文字同心，中心 **y=34**；顶部无空白条 |
+| 2 | 底部 dock 标签栏 | 同上 68px | — |
+| 3 | 会话标题栏 | `height: auto` + `padding-top: 18px`（titleRow 32 → 18..50） | **不能写死高度**：真实会话是两行（titleRow 32 + 对话/轨迹 tabs 32），写死 56 会裁掉第二行 |
+| 4 | 侧栏时钟块 | `height: 56px` 保持；`> span:last-child { display: none }` | 只留时分秒；块高与位置未变，中心仍 **y=34** |
+| 5 | 待办面板头 | 只留标题 + 「清除已完成」按钮；`.R2qilq_badge` / `.badgePending` / `.focusBadge` 全部 `display:none` | 头高见 #7 |
+| 6 | 待办 + 工作区 | `.R2qilq_root { margin-top: -14px }` | 时钟↔待办间距 14 → 0，整列（含 `.AmGqDq_regionArea`）同步上移 |
+| 7 | 待办面板头高度 | `height: 32px` + flex 居中 | 与会话标题行（titleRow 32）等高 |
+
+对齐基准仍是**侧栏时钟块中心线 y = 34**；本批新增的 dock 标签栏（68 → 中心 34）加入这条线。
+
+### 0.3.2 左栏配色（知识图谱图标列）
+
+- 底色＝`#18A3FF` 同色相渐变，**顶部纯白**：`linear-gradient(180deg, #ffffff 0%, #ffffff 12%, rgba(24,163,255,.08) 55%, rgba(24,163,255,.18) 100%)`；深色：`rgba(24,163,255,.03) 0–12% → .24 100%`。
+- 折叠态：`.AmGqDq_collapsed .AmGqDq_railColumn { width: 100% }`——折叠列 56px、图标列原本 44px，不撑满会在右侧留 12px 白洞。
+- 展开态：`.AmGqDq_root:not(.AmGqDq_collapsed) .AmGqDq_railColumn { border-right: 1px solid }`（浅 `#C3D1F2` / 深 `#2A3864`）——图标列与待办/会话列表之间的分隔线；折叠态不画（整列就是图标列）。
+- 图标列底部按钮：`.AmGqDq_railFoot button:not(:hover) { background-color: transparent }`——皮肤通用规则给 `[data-slot="sidebar.footer.action"] > button` 钉了 `#FFFFFF`，会把渐变打断；用 `:not(:hover)` 保留 hover 蓝底白图标。
+
+### 0.3.3 今日聚焦条 `.lfZoaq_strip`
+
+- 底色：**实色**（`background-color: #FFFFFF`）+ `linear-gradient(90deg, #FCE3BA 0%, #FFF3DD 55%, #FFFFFF 100%)`；去掉原来的 `rgba(245,158,11,.12)` 半透明琥珀底。
+- 标题 `.lfZoaq_eyebrow`：`#FF7654`（星标 svg 随 `currentColor`）。
+- 空态 `.lfZoaq_empty`（用 `:has()` 判定）：`#B8860B` 金黄。
+
+**实测（回灌后 3080）**：header `0..86`；dock tab `0..68` 中心 34；rail 44 宽 + 渐变 + 右沿 1px；时钟 `6..62` 中心 34、仅 1 行可见；待办头 `62..94` h32、文字只剩「待办事项」；待办根/工作区 `62` / `326`；聚焦条底色 `#FFF` + 渐变、标题 `rgb(255,118,84)`、空态 `rgb(184,134,11)`。
+
+---
 ### 0.1.2 轮次卡与侧栏配色（2026-10-31 第三轮修订）
 
 > 用户三处调整：① 对话轮次要「描边 + 投影」双层；② 用户消息气泡改浅蓝；③ 左栏图标列与待办列在背景色上分开。
