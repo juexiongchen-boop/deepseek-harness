@@ -113,7 +113,10 @@
 ### 0.3.2 左栏配色（知识图谱图标列）
 
 - 底色＝`#18A3FF` 同色相渐变，**顶部纯白**：`linear-gradient(180deg, #ffffff 0%, #ffffff 12%, rgba(24,163,255,.08) 55%, rgba(24,163,255,.18) 100%)`；深色：`rgba(24,163,255,.03) 0–12% → .24 100%`。
-- 折叠态：`.AmGqDq_collapsed .AmGqDq_railColumn { width: 100% }`——折叠列 56px、图标列原本 44px，不撑满会在右侧留 12px 白洞。
+- **列宽锁定 56px**：`.AmGqDq_railColumn { width: 56px; box-sizing: border-box }`（左侧 55 + 右沿 1px 描边 = 56），与折叠态侧栏宽度**完全一致**——展开/折叠切换时这一列不再变宽变窄。
+- 折叠态：`.AmGqDq_collapsed .AmGqDq_railColumn { width: 100%; border-right: 0 }`——整列就是图标列，宽度仍 56，且不画内部线（避免与列侧分区线叠成双线）。
+- **图标档位**：列内按钮热区 `36×36`、svg 字形 `20×20`（换算 `36 = 20 + 8×2`、`56 = 36 + 10×2`）；`padding-top: 14px`（图标组再带 2px）使首个图标落在 **16..52，中心 y=34**。
+  - 迭代记录：原始 18/32 → 试过 24/40（偏大）→ 定版 **20/36**。
 - 展开态：`.AmGqDq_root:not(.AmGqDq_collapsed) .AmGqDq_railColumn { border-right: 1px solid }`（浅 `#C3D1F2` / 深 `#2A3864`）——图标列与待办/会话列表之间的分隔线；折叠态不画（整列就是图标列）。
 - 图标列底部按钮：`.AmGqDq_railFoot button:not(:hover) { background-color: transparent }`——皮肤通用规则给 `[data-slot="sidebar.footer.action"] > button` 钉了 `#FFFFFF`，会把渐变打断；用 `:not(:hover)` 保留 hover 蓝底白图标。
 
@@ -123,7 +126,7 @@
 - 标题 `.lfZoaq_eyebrow`：`#FF7654`（星标 svg 随 `currentColor`）。
 - 空态 `.lfZoaq_empty`（用 `:has()` 判定）：`#B8860B` 金黄。
 
-**实测（回灌后 3080）**：header `0..86`；dock tab `0..68` 中心 34；rail 44 宽 + 渐变 + 右沿 1px；时钟 `6..62` 中心 34、仅 1 行可见；待办头 `62..94` h32、文字只剩「待办事项」；待办根/工作区 `62` / `326`；聚焦条底色 `#FFF` + 渐变、标题 `rgb(255,118,84)`、空态 `rgb(184,134,11)`。
+**实测（回灌后 3080）**：header `0..86`；dock tab `0..68` 中心 34；rail **56 宽（=折叠态）** + 渐变 + 右沿 1px + 图标热区 36 / 字形 20；时钟 `6..62` 中心 34、仅 1 行可见；待办头 `62..94` h32、文字只剩「待办事项」；待办根/工作区 `62` / `326`；聚焦条底色 `#FFF` + 渐变、标题 `rgb(255,118,84)`、空态 `rgb(184,134,11)`。
 
 ---
 ### 0.1.2 轮次卡与侧栏配色（2026-10-31 第三轮修订）
