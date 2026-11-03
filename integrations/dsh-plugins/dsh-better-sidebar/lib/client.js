@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
 		/** Fallback prefs used whenever the settings document is unreachable or malformed. */
 		const SIDEBAR_PREFS_DEFAULTS = {
 			openByDefault: true,
-			defaultWidthPercent: 20,
+			defaultWidthPercent: 24,
 			autoOpenSubagent: true,
 			autoOpenJobs: true,
 			agentTerminalTools: false,
