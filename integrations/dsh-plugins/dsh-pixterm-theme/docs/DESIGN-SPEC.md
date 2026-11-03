@@ -95,6 +95,8 @@
 ## 0.3 沙箱验收回灌批次（2026-10-31，commit e9314524f3）
 
 > 本批 12 项全部先在独立沙箱实例（profile `pixterm-sandbox`，端口 3081，独立 DSH_HOME，皮肤指向沙箱副本）逐项实测，用户验收后按文件复制回灌。
+>
+> **第四批（2026-10-31，同流程）**：只动左栏与分区宽度——图标列 56→48、侧栏/聊天区轨道 313·807→305·815（dock 481 不动）、图标列底色改为与 composer 背板同源、白段下移到 90%。条目并入下方 §0.3.2，不新增小节。
 
 ### 0.3.1 布局节奏 / 顶栏带
 
@@ -112,12 +114,21 @@
 
 ### 0.3.2 左栏配色（知识图谱图标列）
 
-- 底色＝`#18A3FF` 同色相渐变，**顶部纯白**：`linear-gradient(180deg, #ffffff 0%, #ffffff 12%, rgba(24,163,255,.08) 55%, rgba(24,163,255,.18) 100%)`；深色：`rgba(24,163,255,.03) 0–12% → .24 100%`。
-- **列宽锁定 56px**：`.AmGqDq_railColumn { width: 56px; box-sizing: border-box }`（左侧 55 + 右沿 1px 描边 = 56），与折叠态侧栏宽度**完全一致**——展开/折叠切换时这一列不再变宽变窄。
-- 折叠态：`.AmGqDq_collapsed .AmGqDq_railColumn { width: 100%; border-right: 0 }`——整列就是图标列，宽度仍 56，且不画内部线（避免与列侧分区线叠成双线）。
-- **图标档位**：列内按钮热区 `36×36`、svg 字形 `20×20`（换算 `36 = 20 + 8×2`、`56 = 36 + 10×2`）；`padding-top: 14px`（图标组再带 2px）使首个图标落在 **16..52，中心 y=34**。
+- **底色与聊天区 composer 背板同源**（第四批修订，2026-10-31）：两处共用同一条蓝白渐变公式，白色（透明）段刻意下压到 **90%**，蓝只在最后 10% 的窄带内起势；浅/深两套参数走同一组停靠点。
+  - 浅色：`linear-gradient(180deg, rgba(207,221,248,0) 0%, rgba(207,221,248,0) 90%, #EEF3FD 94%, #E3ECFC 97%, #D3E0F9 100%)`
+  - 深色：`linear-gradient(180deg, rgba(13,21,38,0) 0%, rgba(13,21,38,0) 90%, #0D1526 94%, #101B33 97%, #14264D 100%)`
+  - 聊天区背板（`[data-phase="active"] div:has(> [data-composer-card])`）走同一公式，参数名 `composerGradTop / Grad1 / Grad2 / Grad3`，停靠点同为 `0% / 90% / 94% / 97% / 100%`。
+  - 停靠点迭代：`0/38/72/100`（原）→ 白到 `50%`（`68/85/100`）→ 白到 `78%`（`86/93/100`）→ **白到 `90%`（`94/97/100`）**。白段每次下移后，蓝三档按比例压进剩余窄带，不留无色空档。
+- **列宽锁定 48px**：`.AmGqDq_railColumn { width: 48px; box-sizing: border-box }`（左侧 47 + 右沿 1px 描边 = 48）。
+- **分区宽度只能改 grid 轨道**：`._8ApusW_frame` 的列宽来自**内联** `grid-template-columns: 313px minmax(0,1fr) 0 0`；只改 `._8ApusW_sidebarCol` 宽度无效（内联轨道不变 → 聊天区留在 807，中间空出 8px 白条）。直接覆盖第一条轨道：
+  - 展开：`._8ApusW_frame:not(:has(.AmGqDq_collapsed)) { grid-template-columns: 305px minmax(0px,1fr) 0 0 }` → 侧栏 313→**305**，让出的 8px 全给聊天区 807→**815**；右侧 dock **481 不动**。
+  - 折叠：`._8ApusW_frame:has(.AmGqDq_collapsed) { grid-template-columns: 48px minmax(0px,1fr) 0 0 }` → 与图标列同宽。
+  - 容器配套：`.AmGqDq_root.AmGqDq_collapsed { width: 47px; min-width: 0 }`、`._8ApusW_sidebarCol:has(.AmGqDq_collapsed) { width: auto; min-width: 0 }`（宽度交给轨道）。
+  - 代价（已告知并接受）：轨道覆盖带 `!important`，会冻结设置里的「侧栏宽度」，不再跟随用户拖动。
+- 折叠态：`.AmGqDq_collapsed .AmGqDq_railColumn { width: 100%; border-right: 0 }`——整列就是图标列，实测 **47**（48 轨道 − 1），且不画内部线（避免与列侧分区线叠成双线）。
+- **图标档位**：列内按钮热区 `36×36`、svg 字形 `20×20`（换算 `36 = 20 + 8×2`、`48 = 36 + 6×2`）；`padding-top: 14px`（图标组再带 2px）使首个图标中心仍是 **y=34**。
 - **图标间距**：`.AmGqDq_workbenchRail` / `.AmGqDq_railFoot` 的 `gap: 9px`（原 6px）——相邻图标 top 步进 `45 = 36 + 9`；间距只影响堆叠，不影响首图标位置与中心线。
-  - 迭代记录：原始 18/32 → 试过 24/40（偏大）→ 定版 **20/36**；图标间距 6 → 12（过疏）→ 定版 **9px**。
+  - 迭代记录：原始 18/32 → 试过 24/40（偏大）→ 定版 **20/36**；图标间距 6 → 12（过疏）→ 定版 **9px**；列宽 56 → **48px**（第四批）。
 - 展开态：`.AmGqDq_root:not(.AmGqDq_collapsed) .AmGqDq_railColumn { border-right: 1px solid }`（浅 `#C3D1F2` / 深 `#2A3864`）——图标列与待办/会话列表之间的分隔线；折叠态不画（整列就是图标列）。
 - 图标列底部按钮：`.AmGqDq_railFoot button:not(:hover) { background-color: transparent }`——皮肤通用规则给 `[data-slot="sidebar.footer.action"] > button` 钉了 `#FFFFFF`，会把渐变打断；用 `:not(:hover)` 保留 hover 蓝底白图标。
 
@@ -127,7 +138,7 @@
 - 标题 `.lfZoaq_eyebrow`：`#FF7654`（星标 svg 随 `currentColor`）。
 - 空态 `.lfZoaq_empty`（用 `:has()` 判定）：`#B8860B` 金黄。
 
-**实测（回灌后 3080）**：header `0..86`；dock tab `0..68` 中心 34；rail **56 宽（=折叠态）** + 渐变 + 右沿 1px + 图标热区 36 / 字形 20；时钟 `6..62` 中心 34、仅 1 行可见；待办头 `62..94` h32、文字只剩「待办事项」；待办根/工作区 `62` / `326`；聚焦条底色 `#FFF` + 渐变、标题 `rgb(255,118,84)`、空态 `rgb(184,134,11)`。
+**实测（回灌后 3080）**：header `0..86`；dock tab `0..68` 中心 34；rail **48 宽**（展开 48 / 折叠 47）+ 蓝白渐变（白到 90%）+ 右沿 1px + 图标热区 36 / 字形 20；grid 轨道 **305 / 815**（折叠 48 / 1072）；时钟 `6..62` 中心 34、仅 1 行可见；待办头 `62..94` h32、文字只剩「待办事项」；待办根/工作区 `62` / `326`；聚焦条底色 `#FFF` + 渐变、标题 `rgb(255,118,84)`、空态 `rgb(184,134,11)`。
 
 ---
 ### 0.1.2 轮次卡与侧栏配色（2026-10-31 第三轮修订）
