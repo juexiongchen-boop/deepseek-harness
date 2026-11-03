@@ -96,7 +96,9 @@
 
 > 本批 12 项全部先在独立沙箱实例（profile `pixterm-sandbox`，端口 3081，独立 DSH_HOME，皮肤指向沙箱副本）逐项实测，用户验收后按文件复制回灌。
 >
-> **第四批（2026-10-31，同流程）**：只动左栏与分区宽度——图标列 56→48、侧栏/聊天区轨道 313·807→305·815（dock 481 不动）、图标列底色改为与 composer 背板同源、白段下移到 90%。条目并入下方 §0.3.2，不新增小节。
+> **第四批（2026-10-31，同流程）**：只动左栏与分区宽度——图标列 56→48、图标列底色改为与 composer 背板同源、白段下移到 90%。
+>
+> **第五批（2026-10-31，纠错批次）**：上一批的「侧栏轨道 313→305 覆盖」把侧栏内容裁掉 8px 并让拖拽手柄失效，**已整条撤销**（根因与结论写进 §0.3.2）；同时右侧插件侧栏（`dsh-better-sidebar`）默认宽度 30%→20% 并加了一次性迁移。改的是另一个插件，不属本规范范围。
 
 ### 0.3.1 布局节奏 / 顶栏带
 
@@ -120,11 +122,12 @@
   - 聊天区背板（`[data-phase="active"] div:has(> [data-composer-card])`）走同一公式，参数名 `composerGradTop / Grad1 / Grad2 / Grad3`，停靠点同为 `0% / 90% / 94% / 97% / 100%`。
   - 停靠点迭代：`0/38/72/100`（原）→ 白到 `50%`（`68/85/100`）→ 白到 `78%`（`86/93/100`）→ **白到 `90%`（`94/97/100`）**。白段每次下移后，蓝三档按比例压进剩余窄带，不留无色空档。
 - **列宽锁定 48px**：`.AmGqDq_railColumn { width: 48px; box-sizing: border-box }`（左侧 47 + 右沿 1px 描边 = 48）。
-- **分区宽度只能改 grid 轨道**：`._8ApusW_frame` 的列宽来自**内联** `grid-template-columns: 313px minmax(0,1fr) 0 0`；只改 `._8ApusW_sidebarCol` 宽度无效（内联轨道不变 → 聊天区留在 807，中间空出 8px 白条）。直接覆盖第一条轨道：
-  - 展开：`._8ApusW_frame:not(:has(.AmGqDq_collapsed)) { grid-template-columns: 305px minmax(0px,1fr) 0 0 }` → 侧栏 313→**305**，让出的 8px 全给聊天区 807→**815**；右侧 dock **481 不动**。
-  - 折叠：`._8ApusW_frame:has(.AmGqDq_collapsed) { grid-template-columns: 48px minmax(0px,1fr) 0 0 }` → 与图标列同宽。
-  - 容器配套：`.AmGqDq_root.AmGqDq_collapsed { width: 47px; min-width: 0 }`、`._8ApusW_sidebarCol:has(.AmGqDq_collapsed) { width: auto; min-width: 0 }`（宽度交给轨道）。
-  - 代价（已告知并接受）：轨道覆盖带 `!important`，会冻结设置里的「侧栏宽度」，不再跟随用户拖动。
+- **展开态绝不覆盖 `._8ApusW_frame` 的 grid 轨道**（第五批修订，2026-10-31，`commit` 见下）：侧栏宽度是 **JS 状态**驱动的双份事实——`panels.sidebar`（`ui-layout` 默认 313）既写进 frame 的**内联** `grid-template-columns`，又通过 `renderSlot('sidebar', { width })` 传给**内容**。用 CSS `!important` 覆盖轨道会让两者打架：
+  - 内容仍按 313 渲染、列只有 305 → **待办面板右侧被裁 8px**；
+  - 拖拽手柄写的是 JS 状态，被 `!important` 吃掉 → **侧栏拖不动**。
+  - 结论：展开态轨道交还原生（313 默认，可拖 **264–420**）；只改 `._8ApusW_sidebarCol` 宽度同样无效（内联轨道不变 → 中间留白条）。
+- **只允许覆盖折叠态轨道**：`._8ApusW_frame:has(.AmGqDq_collapsed) { grid-template-columns: 48px minmax(0px,1fr) 0 0 }` + `._8ApusW_sidebarCol:has(.AmGqDq_collapsed) { width: auto; min-width: 0 }` + `.AmGqDq_root.AmGqDq_collapsed { width: 47px }`。折叠态**没有拖拽手柄**，且必须与图标列 48 同宽，覆盖是安全的。
+  - 框架事实（别忘）：`ui-layout` 的侧栏宽度**不落盘**（无 localStorage/设置项），刷新必回默认值——想要「默认更窄」只能改框架常量 `columns.ts` 的 `SIDEBAR_DEFAULT`，改皮肤无效。
 - 折叠态：`.AmGqDq_collapsed .AmGqDq_railColumn { width: 100%; border-right: 0 }`——整列就是图标列，实测 **47**（48 轨道 − 1），且不画内部线（避免与列侧分区线叠成双线）。
 - **图标档位**：列内按钮热区 `36×36`、svg 字形 `20×20`（换算 `36 = 20 + 8×2`、`48 = 36 + 6×2`）；`padding-top: 14px`（图标组再带 2px）使首个图标中心仍是 **y=34**。
 - **图标间距**：`.AmGqDq_workbenchRail` / `.AmGqDq_railFoot` 的 `gap: 9px`（原 6px）——相邻图标 top 步进 `45 = 36 + 9`；间距只影响堆叠，不影响首图标位置与中心线。
@@ -138,7 +141,7 @@
 - 标题 `.lfZoaq_eyebrow`：`#FF7654`（星标 svg 随 `currentColor`）。
 - 空态 `.lfZoaq_empty`（用 `:has()` 判定）：`#B8860B` 金黄。
 
-**实测（回灌后 3080）**：header `0..86`；dock tab `0..68` 中心 34；rail **48 宽**（展开 48 / 折叠 47）+ 蓝白渐变（白到 90%）+ 右沿 1px + 图标热区 36 / 字形 20；grid 轨道 **305 / 815**（折叠 48 / 1072）；时钟 `6..62` 中心 34、仅 1 行可见；待办头 `62..94` h32、文字只剩「待办事项」；待办根/工作区 `62` / `326`；聚焦条底色 `#FFF` + 渐变、标题 `rgb(255,118,84)`、空态 `rgb(184,134,11)`。
+**实测（回灌后 3080）**：header `0..86`；dock tab `0..68` 中心 34；rail **48 宽**（展开 48 / 折叠 47）+ 蓝白渐变（白到 90%）+ 右沿 1px + 图标热区 36 / 字形 20；frame 轨道 **313 / 807**（折叠 48），侧栏可拖 **264–420**、待办面板右边距 12px 不裁切；时钟 `6..62` 中心 34、仅 1 行可见；待办头 `62..94` h32、文字只剩「待办事项」；待办根/工作区 `62` / `326`；聚焦条底色 `#FFF` + 渐变、标题 `rgb(255,118,84)`、空态 `rgb(184,134,11)`。
 
 ---
 ### 0.1.2 轮次卡与侧栏配色（2026-10-31 第三轮修订）
