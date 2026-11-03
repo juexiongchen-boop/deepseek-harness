@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
 		/** Fallback prefs used whenever the settings document is unreachable or malformed. */
 		const SIDEBAR_PREFS_DEFAULTS = {
 			openByDefault: true,
-			defaultWidthPercent: 30,
+			defaultWidthPercent: 20,
 			autoOpenSubagent: true,
 			autoOpenJobs: true,
 			agentTerminalTools: false,
@@ -686,6 +686,18 @@ window.__ModuleLoader__.load({
 		function defaultWidthFor(viewport, percent) {
 			return Math.min(viewport, Math.max(280, Math.round(viewport * percent / 100)));
 		}
+				/** Legacy default width percent: a stored width still equal to this
+		* percent of the window was never dragged by the user, so it re-seeds
+		* from the current prefs default when that default changes. A width the
+		* user actually dragged stays untouched. */
+		const LEGACY_WIDTH_PERCENT_DEFAULT = 30;
+		function applyDefaultWidthMigration(state, prefs) {
+			const viewport = typeof window !== "undefined" ? window.innerWidth : void 0;
+			if (viewport === void 0) return state;
+			const legacy = defaultWidthFor(viewport, LEGACY_WIDTH_PERCENT_DEFAULT);
+			const next = defaultWidthFor(viewport, prefs.defaultWidthPercent);
+			return Math.abs(state.width - legacy) <= 2 && next !== legacy ? { ...state, width: next } : state;
+		}
 		function loadState(sessionId, prefs) {
 			try {
 				const raw = localStorage.getItem(`${STORAGE_PREFIX}:${sessionId}`);
@@ -693,7 +705,7 @@ window.__ModuleLoader__.load({
 					const parsed = JSON.parse(raw);
 					nextIdCounter = maxCounterId(parsed);
 					const sanitized = sanitizeState(parsed);
-					if (sanitized !== void 0) return sanitized;
+					if (sanitized !== void 0) return applyDefaultWidthMigration(sanitized, prefs);
 				}
 			} catch {}
 			const viewport = typeof window !== "undefined" ? window.innerWidth : void 0;

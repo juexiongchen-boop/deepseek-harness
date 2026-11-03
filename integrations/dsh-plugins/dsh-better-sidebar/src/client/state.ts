@@ -747,6 +747,30 @@ export function defaultWidthFor(viewport: number, percent: number): number {
   return Math.min(viewport, Math.max(PANEL_MIN, Math.round(viewport * percent / 100)))
 }
 
+/**
+ * The default width percent this build replaced (30). A restored width that
+ * still sits on it was never dragged by the user — it is just the seed of the
+ * previous default — so it re-seeds from the current prefs default. A width the
+ * user actually dragged is left alone, and the migration is idempotent: once
+ * the value moves it never matches `legacy` again.
+ */
+export const LEGACY_WIDTH_PERCENT_DEFAULT = 30
+
+/**
+ * Re-seed a restored width that still equals the legacy default (±2px tolerates
+ * the one-pixel rounding and drag artifacts) to the current default width.
+ * @param state - the state restored from localStorage.
+ * @param prefs - the current side card prefs.
+ * @returns the state to use, with the migrated width when it applied.
+ */
+function applyDefaultWidthMigration(state: SidebarState, prefs: SidebarPrefs): SidebarState {
+  const viewport = typeof window !== 'undefined' ? window.innerWidth : undefined
+  if (viewport === undefined) return state
+  const legacy = defaultWidthFor(viewport, LEGACY_WIDTH_PERCENT_DEFAULT)
+  const next = defaultWidthFor(viewport, prefs.defaultWidthPercent)
+  return Math.abs(state.width - legacy) <= 2 && next !== legacy ? { ...state, width: next } : state
+}
+
 function loadState(sessionId: string, prefs: SidebarPrefs): SidebarState {
   try {
     const raw = localStorage.getItem(`${STORAGE_PREFIX}:${sessionId}`)
@@ -756,7 +780,7 @@ function loadState(sessionId: string, prefs: SidebarPrefs): SidebarState {
       // sanitize re-ids any duplicates the pre-seeding counter left behind.
       nextIdCounter = maxCounterId(parsed)
       const sanitized = sanitizeState(parsed)
-      if (sanitized !== undefined) return sanitized
+      if (sanitized !== undefined) return applyDefaultWidthMigration(sanitized, prefs)
     }
   } catch {
     // Corrupt or unavailable storage: fall through to the default.
