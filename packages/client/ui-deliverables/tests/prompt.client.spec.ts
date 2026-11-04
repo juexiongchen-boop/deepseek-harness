@@ -49,4 +49,25 @@ describe('ui-deliverables node plugin', () => {
     expect((await ctx.systemPrompt.assemble()).sections
       .some(entry => entry.name === 'ui:deliverable-final-artifacts')).toBe(false)
   })
+
+  it('registers fence-protocol guidance after the artifact boundaries and removes it on dispose', async () => {
+    ctx = new Context()
+    await ctx.plugin(SystemPrompt, { persona: '' })
+    const mounted = ctx.plugin({ apply, inject })
+    await mounted.await()
+
+    const sections = (await ctx.systemPrompt.assemble()).sections
+    const section = sections.find(entry => entry.name === 'ui:deliverable-fence-protocol')
+    expect(sections.findIndex(entry => entry.name === 'ui:deliverable-fence-protocol'))
+      .toBeGreaterThan(sections.findIndex(entry => entry.name === 'ui:deliverable-final-artifacts'))
+    expect(section?.text).toContain('```artifact fence')
+    expect(section?.text).toContain('```html fence renders as source code only')
+    expect(section?.text).toContain('## level-2 headings')
+    expect(section?.text).toContain('### headings never create cards')
+    expect(section?.text).toContain('```ui fence')
+
+    await mounted.dispose()
+    expect((await ctx.systemPrompt.assemble()).sections
+      .some(entry => entry.name === 'ui:deliverable-fence-protocol')).toBe(false)
+  })
 })
