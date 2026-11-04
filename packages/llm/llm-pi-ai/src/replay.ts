@@ -156,12 +156,28 @@ function foreignAssistant(message: Message): AssistantMessage {
   }
 }
 
+/**
+ * Match only the historical assembler projection that removed tool calls from a
+ * length-truncated response while retaining its original replay state. Durable
+ * content remains authoritative; native ids and signatures are discarded.
+ */
+function isLegacyMaxTokensProjection(message: Message, state: PiAiReplayState): boolean {
+  if (state.stopReason !== 'length') return false
+  const projected = state.blocks.filter(block => block.type !== 'tool-call')
+  return projected.length === message.content.length
+    && projected.every((block, index) => block.type === message.content[index]?.type)
+}
+
 /** Recombine durable Harness content with validated pi-ai replay metadata. */
 function replayedAssistant(message: Message, source: ModelMessageSource, rawState: unknown): AssistantMessage {
   const state = readReplayState(rawState)
   if (state.provider !== source.provider) return invalidReplay('provider does not match assistant source')
   if (state.model !== source.model) return invalidReplay('model does not match assistant source')
-  if (state.blocks.length !== message.content.length) return invalidReplay('block count does not match assistant content')
+  if (state.blocks.length !== message.content.length) {
+    return isLegacyMaxTokensProjection(message, state)
+      ? foreignAssistant(message)
+      : invalidReplay('block count does not match assistant content')
+  }
   const content: AssistantMessage['content'] = message.content.map((block, index) => {
     const replay = state.blocks[index]
     if (replay === undefined || replay.type !== block.type) return invalidReplay(`block ${index} does not match assistant content`)

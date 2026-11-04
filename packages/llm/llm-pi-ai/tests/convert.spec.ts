@@ -473,6 +473,62 @@ describe('toPiContext', () => {
     })).toThrow(/block count does not match assistant content/)
   })
 
+  it('downgrades legacy max-tokens replay after its tool call was filtered from durable content', () => {
+    const state = toPiReplayState(assistant({
+      stopReason: 'length',
+      responseId: 'msg_truncated',
+      content: [
+        { type: 'thinking', thinking: 'private reasoning', thinkingSignature: 'think-sig' },
+        { type: 'toolCall', id: 'c1', name: 'pwsh', arguments: { command: 'start sandbox' }, thoughtSignature: 'tool-sig' },
+      ],
+    }))
+    const context = toPiContext({
+      provider: 'deepseek',
+      model: 'next-model',
+      messages: [createMessage({
+        role: 'assistant',
+        content: [{ type: 'reasoning', text: 'private reasoning' }],
+        source: {
+          kind: 'model',
+          ...{ provider: 'deepseek', model: 'deepseek-v4-flash', replayState: state },
+        },
+      })],
+    })
+
+    expect(context.messages[0]).toMatchObject({
+      role: 'assistant',
+      api: 'dsh-foreign',
+      provider: 'deepseek',
+      model: 'deepseek-v4-flash',
+      stopReason: 'stop',
+      content: [{ type: 'thinking', thinking: 'private reasoning' }],
+    })
+    expect(context.messages[0]).not.toHaveProperty('responseId')
+    expect(context.messages[0]).not.toHaveProperty('content[0].thinkingSignature')
+  })
+
+  it('does not downgrade a length mismatch when the remaining block types differ', () => {
+    const state = toPiReplayState(assistant({
+      stopReason: 'length',
+      content: [
+        { type: 'thinking', thinking: 'private reasoning' },
+        { type: 'toolCall', id: 'c1', name: 'f', arguments: {} },
+      ],
+    }))
+    expect(() => toPiContext({
+      provider: 'deepseek',
+      model: 'm',
+      messages: [createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'not reasoning' }],
+        source: {
+          kind: 'model',
+          ...{ provider: 'deepseek', model: 'deepseek-v4-flash', replayState: state },
+        },
+      })],
+    })).toThrow(/block count does not match assistant content/)
+  })
+
   const validReplay = {
     kind: 'pi-ai',
     version: 1,

@@ -148,8 +148,18 @@ export class BlockAssembler {
     return this._finish ?? { kind: 'stop' }
   }
 
-  /** Adapter-private replay state from the terminal finish chunk, if any. */
+  /**
+   * Adapter-private replay state from the terminal finish chunk, if it still
+   * describes the assembled content. Max-token tool-call filtering changes the
+   * durable projection, so the original provider-native metadata must exit with
+   * the filtered blocks rather than poison later history reconstruction.
+   */
   get replayState(): unknown {
+    if (this._replayState === undefined || this.finish.kind !== 'max-tokens') return this._replayState
+    for (const index of this.order) {
+      // Match blocks(): a closing block is authoritative over its start/deltas.
+      if (this.assemble(this.mustGet(index), index).type === 'tool-call') return undefined
+    }
     return this._replayState
   }
 

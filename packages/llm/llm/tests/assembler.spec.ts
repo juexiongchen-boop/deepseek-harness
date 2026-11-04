@@ -116,6 +116,59 @@ describe('BlockAssembler', () => {
     assembler.push({ type: 'usage', usage: { inputTokens: 5, outputTokens: 3 } })
     expect(assembler.usage).toEqual({ inputTokens: 5, outputTokens: 3 })
   })
+
+  it('drops replay state when max-token truncation filters a tool call', () => {
+    const replayState = { kind: 'test-replay', blocks: [{ type: 'reasoning' }, { type: 'tool-call' }] }
+    const assembler = new BlockAssembler()
+    assembler.push({ type: 'block-end', index: 0, block: { type: 'reasoning', text: 'safe content' } })
+    assembler.push({ type: 'block-start', index: 1, blockType: 'tool-call' })
+    assembler.push({ type: 'tool-call-delta', index: 1, id: CallId('c1'), name: 'echo', argumentsDelta: '{"text"' })
+    assembler.push({ type: 'finish', reason: { kind: 'max-tokens' }, replayState })
+
+    expect(assembler.blocks()).toEqual([{ type: 'reasoning', text: 'safe content' }])
+    expect(assembler.replayState).toBeUndefined()
+  })
+
+  it('keeps replay state when max-token truncation filters no blocks', () => {
+    const replayState = { kind: 'test-replay', blocks: [{ type: 'text' }] }
+    const assembler = new BlockAssembler()
+    assembler.push({ type: 'block-end', index: 0, block: { type: 'text', text: 'safe content' } })
+    assembler.push({ type: 'finish', reason: { kind: 'max-tokens' }, replayState })
+
+    expect(assembler.blocks()).toEqual([{ type: 'text', text: 'safe content' }])
+    expect(assembler.replayState).toBe(replayState)
+  })
+
+  it('keeps replay state for a completed tool-call response', () => {
+    const replayState = { kind: 'test-replay', blocks: [{ type: 'tool-call' }] }
+    const assembler = new BlockAssembler()
+    assembler.push({ type: 'block-end', index: 0, block: { type: 'tool-call', id: CallId('c1'), name: 'echo', arguments: '{}' } })
+    assembler.push({ type: 'finish', reason: { kind: 'tool-calls' }, replayState })
+
+    expect(assembler.replayState).toBe(replayState)
+  })
+
+  it('drops replay state when an authoritative block-end introduces a filtered tool call', () => {
+    const replayState = { kind: 'test-replay', blocks: [{ type: 'tool-call' }] }
+    const assembler = new BlockAssembler()
+    assembler.push({ type: 'block-start', index: 0, blockType: 'text' })
+    assembler.push({ type: 'block-end', index: 0, block: { type: 'tool-call', id: CallId('c1'), name: 'echo', arguments: '{}' } })
+    assembler.push({ type: 'finish', reason: { kind: 'max-tokens' }, replayState })
+
+    expect(assembler.blocks()).toEqual([])
+    expect(assembler.replayState).toBeUndefined()
+  })
+
+  it('keeps replay state when an authoritative block-end replaces a tool-call start with text', () => {
+    const replayState = { kind: 'test-replay', blocks: [{ type: 'text' }] }
+    const assembler = new BlockAssembler()
+    assembler.push({ type: 'block-start', index: 0, blockType: 'tool-call' })
+    assembler.push({ type: 'block-end', index: 0, block: { type: 'text', text: 'authoritative text' } })
+    assembler.push({ type: 'finish', reason: { kind: 'max-tokens' }, replayState })
+
+    expect(assembler.blocks()).toEqual([{ type: 'text', text: 'authoritative text' }])
+    expect(assembler.replayState).toBe(replayState)
+  })
 })
 
 describe('assertNever', () => {

@@ -139,7 +139,7 @@ The selected model descriptor supplies the protocol implementation. This include
 
 Successful assistant responses store a versioned, lossless-JSON replay state beside the provider and model that produced them. At request time, `LlmRuntime` passes replay state only when the historical provider route and target provider route are currently owned by this same `PiAiAdapter` instance. The adapter validates the state and restores pi-ai response ids and provider signatures even when the target provider or model changes; pi-ai then decides which metadata its target API can reuse. History without replay state is translated as foreign provider-neutral content and never impersonates a native pi-ai response.
 
-If a listener rewrites assembled assistant content, the loop drops replay state before logging the message because its provider metadata no longer describes the content. Invalid versions, malformed metadata, provider/model mismatches between the message and replay state, and content/block mismatches fail explicitly with `LlmError('INVALID_REPLAY_STATE')`.
+If a listener rewrites assembled assistant content, the loop drops replay state before logging the message because its provider metadata no longer describes the content. Max-token assembly that removes tool calls likewise drops replay state before persistence. For logs written before that guard, only the exact legacy `length` projection whose non-tool replay blocks match the durable content is downgraded to foreign history without rewriting the log; native response ids and signatures are discarded. Every other invalid version, malformed metadata, provider/model mismatch, or content/block mismatch fails explicitly with `LlmError('INVALID_REPLAY_STATE')`.
 
 ## Vocabulary differences
 
