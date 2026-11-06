@@ -113,7 +113,7 @@ function interruptCompactions(
 
 function applyTurnErrors(
   requests: RequestView[],
-  endings: readonly { turn: number; time: number; error?: string }[],
+  endings: readonly { turn: number; seq: number; time: number; error?: string }[],
 ): void {
   const lastAssistantByTurn = new Map<number, number>()
   for (const [index, request] of requests.entries()) {
@@ -124,7 +124,7 @@ function applyTurnErrors(
     const index = lastAssistantByTurn.get(ending.turn)
     if (index === undefined) continue
     const request = requests[index]
-    if (request?.purpose !== 'assistant') continue
+    if (request?.purpose !== 'assistant' || request.startSeq > ending.seq) continue
     requests[index] = {
       ...request,
       completedAt: request.completedAt ?? ending.time,
@@ -183,7 +183,7 @@ export class TrajectorySnapshotBuilder implements ConversationViewBuilder<
     const eventLocations = new Map<number, TrajectoryConversationViewNode['location']>()
     const requests: RequestView[] = []
     const boundaries: { seq: number; time: number }[] = []
-    const turnEndings: { turn: number; time: number; error?: string }[] = []
+    const turnEndings: { turn: number; seq: number; time: number; error?: string }[] = []
     const callSchemas = new Map<string, ToolSchema>()
     const consumedPromptChanges = new Set<number>()
     let previousHeader: TrajectoryRequestHeaderState | undefined
@@ -235,6 +235,7 @@ export class TrajectorySnapshotBuilder implements ConversationViewBuilder<
       }
       turnEndings.push({
         turn: data.turn,
+        seq: contribution.anchorSeq,
         time: data.time,
         ...(data.error === undefined ? {} : { error: data.error }),
       })

@@ -49,7 +49,8 @@ export const turnMaxTokensDefinition: ConversationNodeDefinition<TurnMaxTokensSt
   target: 'chat',
   match: (event) => {
     if (event.type === 'turn/end' && event.data.reason.kind === 'max-tokens') {
-      return { id: String(event.data.turn), role: 'start' }
+      // A turn may hit the cap again after a legal resume; retain each notice.
+      return { id: `${event.data.turn}:${event.seq}`, role: 'start' }
     }
     return null
   },

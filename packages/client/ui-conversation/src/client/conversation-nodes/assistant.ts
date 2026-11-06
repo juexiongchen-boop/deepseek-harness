@@ -69,7 +69,7 @@ function hasInterruptionEvidence(blocks: readonly AssistantBlock[]): boolean {
   })
 }
 
-function resetForRetry(state: AssistantState): AssistantState {
+function resetForAttempt(state: AssistantState): AssistantState {
   return {
     ...initialState(state.turn, state.step),
     firstTokenTime: state.firstTokenTime,
@@ -183,6 +183,12 @@ function finalNode(
 function fallbackState(context: ConversationNodeContext<AssistantState>): AssistantState | undefined {
   let state: AssistantState | undefined
   for (const match of context.matches) {
+    if (match.event.type === 'step/start') {
+      state = state === undefined
+        ? initialState(match.event.data.turn, match.event.data.step)
+        : resetForAttempt(state)
+      continue
+    }
     if (match.event.type === 'assistant/chunk') {
       state ??= initialState(match.event.data.turn, match.event.data.step)
       state = updateChunk(state, match)
@@ -200,7 +206,7 @@ function fallbackState(context: ConversationNodeContext<AssistantState>): Assist
       continue
     }
     if (match.event.type === 'llm/retry' && state !== undefined) {
-      state = resetForRetry(state)
+      state = resetForAttempt(state)
     }
   }
   return state
@@ -244,8 +250,13 @@ function projectAssistant(context: ConversationNodeContext<AssistantState>): Ass
 export const assistantDefinition: ConversationNodeDefinition<AssistantState> = {
   kind: 'assistant-step',
   target: 'chat',
-  match: (event) => {
-    if (event.type === 'step/start') return { id: `${event.data.turn}:${event.data.step}`, role: 'start' }
+  match: (event, environment) => {
+    if (event.type === 'step/start') {
+      return {
+        id: `${event.data.turn}:${event.data.step}`,
+        role: environment?.resumedStepStart === true ? 'update' : 'start',
+      }
+    }
     if (event.type === 'assistant/chunk'
       || (event.type === 'assistant/message' && isAppendSurfaceEvent(event))) {
       return { id: `${event.data.turn}:${event.data.step}`, role: 'update' }
@@ -270,8 +281,8 @@ export const assistantDefinition: ConversationNodeDefinition<AssistantState> = {
         usage: match.event.data.usage,
       }
     }
-    if (match.event.type === 'llm/retry') {
-      return resetForRetry(context.state)
+    if (match.event.type === 'step/start' || match.event.type === 'llm/retry') {
+      return resetForAttempt(context.state)
     }
     return context.state
   },

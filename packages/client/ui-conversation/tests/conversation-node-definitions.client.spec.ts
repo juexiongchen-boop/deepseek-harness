@@ -260,6 +260,150 @@ describe('built-in conversation node Definitions', () => {
     })
   })
 
+  it('resumes one interrupted Assistant step across history, live append, and prepend', () => {
+    const events = [
+      at(1, 'turn/start', { turn: 64 }),
+      at(2, 'step/start', { turn: 64, step: 29 }),
+      at(3, 'assistant/chunk', {
+        turn: 64, step: 29, chunk: { type: 'text-delta', index: 0, text: 'failed attempt' },
+      }),
+      at(4, 'step/end', { turn: 64, step: 29 }),
+      at(5, 'turn/end', {
+        turn: 64, reason: { kind: 'error', error: { code: 'RATE_LIMIT', message: 'retry later' } },
+      }),
+      at(6, 'turn/resume', { turn: 64, fromStep: 29 }),
+      at(7, 'step/start', { turn: 64, step: 29 }),
+      at(8, 'assistant/chunk', {
+        turn: 64, step: 29, chunk: { type: 'text-delta', index: 0, text: 'resumed attempt' },
+      }),
+      at(9, 'assistant/message', {
+        turn: 64, step: 29, message: assistantMessage('assistant-resumed', 'resumed final'),
+      }, { surfaceOp: 'append' }),
+      at(10, 'step/end', { turn: 64, step: 29 }),
+      at(11, 'turn/end', { turn: 64, reason: { kind: 'completed' } }),
+      at(12, 'turn/start', { turn: 65 }),
+      at(13, 'step/start', { turn: 65, step: 1 }),
+      at(14, 'assistant/message', {
+        turn: 65, step: 1, message: assistantMessage('assistant-next', 'next turn final'),
+      }, { surfaceOp: 'append' }),
+      at(15, 'step/end', { turn: 65, step: 1 }),
+      at(16, 'turn/end', { turn: 65, reason: { kind: 'completed' } }),
+    ]
+    const expectRunning = (value: ConversationNodeAssembler) => {
+      const resumed = [...snapshot(value).nodes.values()]
+        .find(candidate => candidate.kind === 'assistant-step' && candidate.id === '64:29')
+      expect(resumed?.data).toMatchObject({
+        status: 'running',
+        blocks: [{ kind: 'text', text: 'resumed attempt' }],
+      })
+      expect(JSON.stringify(resumed?.data)).not.toContain('failed attempt')
+      return resumed
+    }
+    const expectRecovered = (value: ConversationNodeAssembler, includeNextTurn = true) => {
+      const assistants = [...snapshot(value).nodes.values()]
+        .filter(candidate => candidate.kind === 'assistant-step')
+      const resumed = assistants.find(candidate => candidate.id === '64:29')
+      expect(resumed?.data).toMatchObject({
+        status: 'settled',
+        blocks: [{ kind: 'text', text: 'resumed final' }],
+        finalNode: {
+          messageId: 'assistant-resumed',
+          timing: { stepStartTime: 1_700_000_000_002, firstTokenTime: 1_700_000_000_003 },
+        },
+      })
+      expect(JSON.stringify(resumed?.data)).not.toContain('failed attempt')
+      if (includeNextTurn) {
+        expect(assistants.find(candidate => candidate.id === '65:1')?.data).toMatchObject({
+          status: 'settled', finalNode: { messageId: 'assistant-next' },
+        })
+      }
+    }
+
+    expectRecovered(assembler(events))
+
+    const live = assembler(events.slice(0, 5))
+    const originalKey = [...snapshot(live).nodes.values()]
+      .find(candidate => candidate.kind === 'assistant-step' && candidate.id === '64:29')?.key
+    for (const entry of events.slice(5)) {
+      live.append(entry)
+      live.flush()
+      if (entry.event.seq === 7) {
+        const reopened = [...snapshot(live).nodes.values()]
+          .find(candidate => candidate.kind === 'assistant-step' && candidate.id === '64:29')
+        expect(reopened?.key).toBe(originalKey)
+      }
+      if (entry.event.seq === 8) expect(expectRunning(live)?.key).toBe(originalKey)
+    }
+    expectRecovered(live)
+
+    const paged = assembler(events.slice(6, 11), true)
+    paged.prepend(events.slice(0, 6), false)
+    paged.flush()
+    expectRecovered(paged, false)
+    for (const entry of events.slice(11)) {
+      paged.append(entry)
+      paged.flush()
+    }
+    expectRecovered(paged)
+
+    const orphan = assembler(events.slice(5, 8), true)
+    expectRunning(orphan)
+    orphan.prepend(events.slice(0, 5), false)
+    orphan.flush()
+    expectRunning(orphan)
+    for (const entry of events.slice(8)) {
+      orphan.append(entry)
+      orphan.flush()
+    }
+    expectRecovered(orphan)
+
+    const newer = assembler(events.slice(12), true)
+    const newerBefore = [...snapshot(newer).nodes.values()]
+      .find(candidate => candidate.kind === 'assistant-step' && candidate.id === '65:1')
+    newer.prepend(events.slice(0, 11), false)
+    newer.flush()
+    expect([...snapshot(newer).nodes.values()]
+      .find(candidate => candidate.kind === 'assistant-step' && candidate.id === '65:1')).toBe(newerBefore)
+    expectRecovered(newer)
+  })
+
+  it('resumes the same Assistant step again after a second failed attempt', () => {
+    const value = assembler([
+      at(1, 'turn/start', { turn: 1 }),
+      at(2, 'step/start', { turn: 1, step: 1 }),
+      at(3, 'assistant/chunk', {
+        turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: 'first failed attempt' },
+      }),
+      at(4, 'step/end', { turn: 1, step: 1 }),
+      at(5, 'turn/end', {
+        turn: 1, reason: { kind: 'error', error: { code: 'RATE_LIMIT', message: 'first error' } },
+      }),
+      at(6, 'turn/resume', { turn: 1, fromStep: 1 }),
+      at(7, 'step/start', { turn: 1, step: 1 }),
+      at(8, 'assistant/chunk', {
+        turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: 'second failed attempt' },
+      }),
+      at(9, 'step/end', { turn: 1, step: 1 }),
+      at(10, 'turn/end', {
+        turn: 1, reason: { kind: 'error', error: { code: 'RATE_LIMIT', message: 'second error' } },
+      }),
+      at(11, 'turn/resume', { turn: 1, fromStep: 1 }),
+      at(12, 'step/start', { turn: 1, step: 1 }),
+      at(13, 'assistant/message', {
+        turn: 1, step: 1, message: assistantMessage('assistant-twice-resumed', 'third attempt final'),
+      }, { surfaceOp: 'append' }),
+      at(14, 'step/end', { turn: 1, step: 1 }),
+      at(15, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    ])
+    const resumed = node(snapshot(value), 'assistant-step')
+    expect(resumed?.data).toMatchObject({
+      status: 'settled',
+      blocks: [{ kind: 'text', text: 'third attempt final' }],
+      finalNode: { messageId: 'assistant-twice-resumed' },
+    })
+    expect(JSON.stringify(resumed?.data)).not.toContain('failed attempt')
+  })
+
   it('keeps one keyed Tool node from running through settlement and replays nested dispatch after prepend', () => {
     const value = assembler([
       at(1, 'turn/start', { turn: 1 }),
@@ -856,6 +1000,22 @@ describe('built-in conversation node Definitions', () => {
     ], true)
     const notice = node(snapshot(value), 'turn-max-tokens')
     expect(notice?.data).toMatchObject({ kind: 'turn-max-tokens', seq: 9, turn: 3 })
+  })
+
+  it('retains independent max-tokens notices when a resumed turn hits the cap again', () => {
+    const value = assembler([
+      at(1, 'turn/start', { turn: 1 }),
+      at(2, 'step/start', { turn: 1, step: 1 }),
+      at(3, 'step/end', { turn: 1, step: 1 }),
+      at(4, 'turn/end', { turn: 1, reason: { kind: 'max-tokens' } }),
+      at(5, 'turn/resume', { turn: 1, fromStep: 1 }),
+      at(6, 'step/start', { turn: 1, step: 1 }),
+      at(7, 'step/end', { turn: 1, step: 1 }),
+      at(8, 'turn/end', { turn: 1, reason: { kind: 'max-tokens' } }),
+    ])
+    const notices = [...snapshot(value).nodes.values()]
+      .filter(candidate => candidate.kind === 'turn-max-tokens')
+    expect(notices.map(candidate => (candidate.data as { seq: number }).seq)).toEqual([4, 8])
   })
 
   it('pins the max-tokens Definition edges the engine cannot reach', () => {

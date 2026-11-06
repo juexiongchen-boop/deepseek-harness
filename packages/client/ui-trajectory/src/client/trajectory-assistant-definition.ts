@@ -176,11 +176,29 @@ function closedBoundary(
   return undefined
 }
 
+function resetForResume(state: AssistantState, match: ConversationMatch): AssistantState {
+  if (match.event.type !== 'step/start') return state
+  return {
+    ...initialState(
+      state.turn,
+      state.step,
+      match.event.seq,
+      match.event.time,
+      true,
+    ),
+    usage: state.usage,
+  }
+}
+
 function fallbackState(context: ConversationNodeContext<AssistantState>): AssistantState | undefined {
   let state: AssistantState | undefined
   for (const match of context.matches) {
     const event = match.event
-    if (event.type === 'assistant/chunk') {
+    if (event.type === 'step/start') {
+      state = state === undefined
+        ? initialState(event.data.turn, event.data.step, event.seq, event.time, true)
+        : resetForResume(state, match)
+    } else if (event.type === 'assistant/chunk') {
       state ??= initialState(event.data.turn, event.data.step, event.seq, event.time, false)
       state = updateChunk(state, match)
     } else if (event.type === 'assistant/message') {
@@ -278,9 +296,12 @@ function assistantRequest(
 const trajectoryAssistantDefinition: ConversationNodeDefinition<AssistantState> = {
   kind: 'trajectory-assistant-step',
   target: 'trajectory',
-  match: (event) => {
+  match: (event, environment) => {
     if (event.type === 'step/start') {
-      return { id: `${event.data.turn}:${event.data.step}`, role: 'start' }
+      return {
+        id: `${event.data.turn}:${event.data.step}`,
+        role: environment?.resumedStepStart === true ? 'update' : 'start',
+      }
     }
     if (event.type === 'assistant/chunk'
       || event.type === 'assistant/message'
@@ -303,6 +324,7 @@ const trajectoryAssistantDefinition: ConversationNodeDefinition<AssistantState> 
     )
   },
   update: (context, match) => {
+    if (match.event.type === 'step/start') return resetForResume(context.state, match)
     if (match.event.type === 'assistant/chunk') return updateChunk(context.state, match)
     if (match.event.type === 'assistant/message') {
       return {

@@ -17,6 +17,12 @@ export interface ConversationMatchResult {
   readonly role: 'start' | 'update'
 }
 
+/** Engine-derived lifecycle facts available without exposing Context history to a Definition. */
+export interface ConversationMatchEnvironment {
+  /** This step/start is the immediate reopening step of its matching turn/resume. */
+  readonly resumedStepStart: boolean
+}
+
 /** Merge-extensible business values published against one Turn. */
 export interface ConversationTurnDataMap {}
 
@@ -175,9 +181,10 @@ export interface ConversationNodeDefinition<State = unknown> {
   /**
    * Extract this Definition's stable business identity from one event.
    * @param event - raw Session event; no Context or history access is available.
+   * @param environment - optional engine-derived lifecycle facts for this event.
    * @returns identity and lifecycle role, or null when unrelated.
    */
-  match(event: SessionEvent): ConversationMatchResult | null
+  match(event: SessionEvent, environment?: ConversationMatchEnvironment): ConversationMatchResult | null
   /**
    * Create State from the unique start Match.
    * @param context - complete evidence currently collected for the Context.

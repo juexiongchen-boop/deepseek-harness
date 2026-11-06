@@ -62,12 +62,15 @@ function at(
   }
 }
 
-function assembler(events: readonly ConversationEventInput[]): ConversationNodeAssembler {
+function assembler(
+  events: readonly ConversationEventInput[],
+  hasMore = false,
+): ConversationNodeAssembler {
   const value = new ConversationNodeAssembler(
     new TestEventDefinitions(),
     new TestViewDefinitions(),
   )
-  value.replaceWindow(events, false)
+  value.replaceWindow(events, hasMore)
   value.flush()
   return value
 }
@@ -147,6 +150,61 @@ describe('Trajectory conversation Definitions', () => {
       retryDelayMs: 25,
       usage: { inputTokens: 10, outputTokens: 3 },
     }])
+  })
+
+  it('reopens a resumed Assistant attempt without retaining the old closed boundary', () => {
+    const entries = [
+      at(1, 'turn/start', { turn: 64 }),
+      at(2, 'step/start', { turn: 64, step: 29 }),
+      at(3, 'assistant/chunk', {
+        turn: 64, step: 29, chunk: { type: 'text-delta', index: 0, text: 'failed attempt' },
+      }),
+      at(4, 'step/end', { turn: 64, step: 29 }),
+      at(5, 'turn/end', {
+        turn: 64, reason: { kind: 'error', error: { code: 'RATE_LIMIT', message: 'retry later' } },
+      }),
+      at(6, 'turn/resume', { turn: 64, fromStep: 29 }),
+      at(7, 'step/start', { turn: 64, step: 29 }),
+      at(8, 'assistant/chunk', {
+        turn: 64, step: 29, chunk: { type: 'text-delta', index: 0, text: 'resumed attempt' },
+      }),
+    ]
+    const value = assembler(entries)
+
+    const running = snapshot(value)
+    expect(running.partial?.blocks).toEqual([{ kind: 'text', text: 'resumed attempt' }])
+    expect(running.requests).toMatchObject([{
+      purpose: 'assistant', status: 'running', startSeq: 7, startedAt: 1_700_000_000_007,
+    }])
+    expect(JSON.stringify(running.eventNodes)).not.toContain('failed attempt')
+
+    const orphan = assembler(entries.slice(5), true)
+    expect(snapshot(orphan).requests).toMatchObject([{
+      purpose: 'assistant', status: 'running', startSeq: 7, startedAt: 1_700_000_000_007,
+    }])
+    expect(snapshot(orphan).partial?.blocks).toEqual([{ kind: 'text', text: 'resumed attempt' }])
+    orphan.prepend(entries.slice(0, 5), false)
+    orphan.flush()
+    expect(snapshot(orphan).requests).toMatchObject([{ purpose: 'assistant', status: 'running', startSeq: 7 }])
+
+    for (const entry of [
+      at(9, 'assistant/message', {
+        turn: 64, step: 29, message: assistantMessage('assistant-resumed', 'resumed final'),
+      }),
+      at(10, 'step/end', { turn: 64, step: 29 }),
+      at(11, 'turn/end', { turn: 64, reason: { kind: 'completed' } }),
+    ]) value.append(entry)
+    value.flush()
+
+    const settled = snapshot(value)
+    expect(settled.partial).toBeNull()
+    expect(settled.eventNodes).toMatchObject([{
+      kind: 'assistant',
+      messageId: 'assistant-resumed',
+      blocks: [{ kind: 'text', text: 'resumed final' }],
+      timing: { stepStartTime: 1_700_000_000_007, firstTokenTime: 1_700_000_000_008 },
+    }])
+    expect(settled.requests).toMatchObject([{ purpose: 'assistant', status: 'complete', startSeq: 7 }])
   })
 
   it('keeps parallel interrupted roots and nests Code Dispatch results', () => {

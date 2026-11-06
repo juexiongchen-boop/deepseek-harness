@@ -75,6 +75,7 @@ interface TurnDraft {
   readonly turn: number
   firstSeq: number
   start?: SessionEvent<'turn/start'>
+  resume?: SessionEvent<'turn/resume'>
   end?: SessionEvent<'turn/end'>
   readonly steps: Map<number, StepDraft>
 }
@@ -234,7 +235,7 @@ export class ConversationLocationIndex {
 
     for (const { event } of entries) {
       const explicit = payloadCoordinates(event)
-      if (event.type === 'turn/start') {
+      if (event.type === 'turn/start' || event.type === 'turn/resume') {
         currentTurn = event.data.turn
         currentStep = undefined
       }
@@ -248,7 +249,8 @@ export class ConversationLocationIndex {
         if (explicit.step !== undefined) currentStep = explicit.step
       }
       const turn = explicit.session === true ? undefined : explicit.turn ?? currentTurn
-      const step = explicit.session === true || event.type === 'turn/start' || event.type === 'turn/end'
+      const step = explicit.session === true || event.type === 'turn/start' || event.type === 'turn/resume'
+        || event.type === 'turn/end'
         ? undefined
         : explicit.step ?? (turn === currentTurn ? currentStep : undefined)
       coordinates.set(event.seq, {
@@ -259,11 +261,19 @@ export class ConversationLocationIndex {
       if (turn !== undefined && step !== undefined) stepDraft(turn, step, event.seq)
 
       if (event.type === 'turn/start') {
-        turnDraft(event.data.turn, event.seq).start = event
+        const draft = turnDraft(event.data.turn, event.seq)
+        draft.start = event
+        delete draft.end
+      } else if (event.type === 'turn/resume') {
+        const draft = turnDraft(event.data.turn, event.seq)
+        draft.resume = event
+        delete draft.end
       } else if (event.type === 'turn/end') {
         turnDraft(event.data.turn, event.seq).end = event
       } else if (event.type === 'step/start') {
-        stepDraft(event.data.turn, event.data.step, event.seq).start = event
+        const draft = stepDraft(event.data.turn, event.data.step, event.seq)
+        draft.start = event
+        delete draft.end
       } else if (event.type === 'step/end') {
         stepDraft(event.data.turn, event.data.step, event.seq).end = event
       }
@@ -303,7 +313,7 @@ export class ConversationLocationIndex {
         turn: draft.turn,
         start: draft.start,
         end: draft.end,
-        status: draft.end !== undefined ? 'closed' : draft.start === undefined ? 'unknown' : 'open',
+        status: draft.end !== undefined ? 'closed' : draft.start === undefined && draft.resume === undefined ? 'unknown' : 'open',
         steps,
         data: this.turnData(draft.turn),
       }
@@ -353,13 +363,13 @@ export class ConversationLocationIndex {
    * @returns seqs whose immutable Location reference changed.
    */
   appendBoundary(event: SessionEvent): ReadonlySet<number> {
-    if (event.type !== 'turn/start' && event.type !== 'turn/end'
+    if (event.type !== 'turn/start' && event.type !== 'turn/resume' && event.type !== 'turn/end'
       && event.type !== 'step/start' && event.type !== 'step/end') {
       throw new Error(`conversation Location boundary expected, received ${event.type}`)
     }
 
     const explicit = payloadCoordinates(event)
-    if (event.type === 'turn/start') {
+    if (event.type === 'turn/start' || event.type === 'turn/resume') {
       this.currentTurn = event.data.turn
       this.currentStep = undefined
     } else if (event.type === 'step/start') {
@@ -373,7 +383,7 @@ export class ConversationLocationIndex {
     }
     const turnNumber = explicit.turn ?? this.currentTurn
     if (turnNumber === undefined) throw new Error(`conversation boundary ${event.type} has no turn`)
-    const stepNumber = event.type === 'turn/start' || event.type === 'turn/end'
+    const stepNumber = event.type === 'turn/start' || event.type === 'turn/resume' || event.type === 'turn/end'
       ? undefined
       : explicit.step ?? (turnNumber === this.currentTurn ? this.currentStep : undefined)
     this.coordinates.set(event.seq, {
@@ -391,8 +401,8 @@ export class ConversationLocationIndex {
         turn: turnNumber,
         step: number,
         start: event.type === 'step/start' ? event : previousStep?.start,
-        end: event.type === 'step/end' ? event : previousStep?.end,
-        status: event.type === 'step/end' || previousStep?.end !== undefined ? 'closed' : 'open',
+        end: event.type === 'step/start' ? undefined : event,
+        status: event.type === 'step/start' ? 'open' : 'closed',
         data: this.stepData(turnNumber, number),
       }
       const nextStep = sameStep(previousStep, candidate) ? previousStep as StepLocation : candidate
@@ -401,13 +411,17 @@ export class ConversationLocationIndex {
         ? [...steps, nextStep]
         : steps.map((step, at) => at === index ? nextStep : step)
     }
+    const turnEnd = event.type === 'turn/resume'
+      ? undefined
+      : event.type === 'turn/end' ? event : previousTurn?.end
     const candidate: TurnLocation = {
       turn: turnNumber,
       start: event.type === 'turn/start' ? event : previousTurn?.start,
-      end: event.type === 'turn/end' ? event : previousTurn?.end,
-      status: event.type === 'turn/end' || previousTurn?.end !== undefined
+      end: turnEnd,
+      status: turnEnd !== undefined
         ? 'closed'
-        : event.type === 'turn/start' || previousTurn?.start !== undefined ? 'open' : 'unknown',
+        : event.type === 'turn/start' || event.type === 'turn/resume' || previousTurn?.start !== undefined
+          ? 'open' : 'unknown',
       steps,
       data: this.turnData(turnNumber),
     }

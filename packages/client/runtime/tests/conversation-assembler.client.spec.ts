@@ -1020,6 +1020,66 @@ describe('ConversationNodeAssembler', () => {
     )).toThrow(/Definition "undefined-update" returned undefined from update/)
   })
 
+  it('marks only a resume-linked step start as a continuation update', () => {
+    const seen: { seq: number; role: string; resumed: boolean }[] = []
+    const definition: ConversationNodeDefinition<number> = {
+      kind: 'resume-probe',
+      match: (event, environment) => {
+        if (event.type !== 'step/start') return null
+        const resumed = environment?.resumedStepStart === true
+        seen.push({ seq: event.seq, role: resumed ? 'update' : 'start', resumed })
+        return { id: `${event.data.turn}:${event.data.step}`, role: resumed ? 'update' : 'start' }
+      },
+      start: (_context, match) => match.event.seq,
+      update: (_context, match) => match.event.seq,
+      target: 'chat',
+      buildViewNode: context => node(context, context.state),
+    }
+    const assembler = new ConversationNodeAssembler(
+      new TestEventDefinitions([definition]),
+      new TestViewDefinitions([testView()]),
+    )
+    assembler.replaceWindow([
+      input(at(1, 'turn/start', { turn: 64 })),
+      input(at(2, 'step/start', { turn: 64, step: 29 })),
+      input(at(3, 'step/end', { turn: 64, step: 29 })),
+      input(at(4, 'turn/end', {
+        turn: 64, reason: { kind: 'error', error: { code: 'RATE_LIMIT', message: 'retry later' } },
+      })),
+    ], false)
+    assembler.append(input(at(5, 'turn/resume', { turn: 64, fromStep: 29 })))
+    assembler.append(input(at(6, 'step/start', { turn: 64, step: 29 })))
+    assembler.flush()
+
+    expect(seen).toEqual([
+      { seq: 2, role: 'start', resumed: false },
+      { seq: 6, role: 'update', resumed: true },
+    ])
+    expect([...chatSnapshot(assembler)?.nodes.values() ?? []][0]?.data).toBe(6)
+    expect(() => assembler.append(
+      input(at(7, 'step/start', { turn: 64, step: 29 })),
+    )).toThrow(/received more than one start Match/)
+
+    for (const resume of [{ turn: 63, fromStep: 29 }, { turn: 64, fromStep: 28 }]) {
+      const invalid = new ConversationNodeAssembler(
+        new TestEventDefinitions([definition]),
+        new TestViewDefinitions([testView()]),
+      )
+      invalid.replaceWindow([
+        input(at(1, 'turn/start', { turn: 64 })),
+        input(at(2, 'step/start', { turn: 64, step: 29 })),
+        input(at(3, 'step/end', { turn: 64, step: 29 })),
+        input(at(4, 'turn/end', {
+          turn: 64, reason: { kind: 'error', error: { code: 'RATE_LIMIT', message: 'retry later' } },
+        })),
+      ], false)
+      invalid.append(input(at(5, 'turn/resume', resume)))
+      expect(() => invalid.append(
+        input(at(6, 'step/start', { turn: 64, step: 29 })),
+      )).toThrow(/received more than one start Match/)
+    }
+  })
+
   it('rejects a duplicate start before mutating the existing Context', () => {
     const definition: ConversationNodeDefinition<number> = {
       kind: 'single-start',

@@ -1,6 +1,6 @@
 import type {
   ConversationContextReader, ConversationEventInput, ConversationLocationData, ConversationMatch,
-  ConversationNodeContext, ConversationNodeDefinition, ConversationPreviousContext,
+  ConversationMatchEnvironment, ConversationNodeContext, ConversationNodeDefinition, ConversationPreviousContext,
   ConversationLocationDataScope, ConversationPublication, ConversationViewBuilder,
   ConversationViewDefinition, ConversationViewNode, ConversationViewSnapshotMap,
   ConversationViewSnapshotStore,
@@ -61,6 +61,29 @@ function maximumPublication(
   right: ConversationPublication,
 ): ConversationPublication {
   return PUBLICATION_RANK[left] >= PUBLICATION_RANK[right] ? left : right
+}
+
+function isResumedStepStart(
+  previous: ConversationEventInput | undefined,
+  current: ConversationEventInput,
+): boolean {
+  const resume = previous?.event
+  const start = current.event
+  return start.type === 'step/start' && resume?.type === 'turn/resume'
+    && resume.data.turn === start.data.turn && resume.data.fromStep === start.data.step
+}
+
+function collectResumedStepStarts(entries: readonly ConversationEventInput[]): Set<number> {
+  const seqs = new Set<number>()
+  for (let index = 1; index < entries.length; index++) {
+    const current = entries[index]
+    if (current !== undefined && isResumedStepStart(entries[index - 1], current)) seqs.add(current.event.seq)
+  }
+  return seqs
+}
+
+function sameSeqs(left: ReadonlySet<number>, right: ReadonlySet<number>): boolean {
+  return left.size === right.size && [...left].every(seq => right.has(seq))
 }
 
 function startSeq(context: InternalContext): number | undefined {
@@ -139,6 +162,8 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
   private readonly contextsByKind = new Map<string, InternalContext[]>()
   private readonly contextsBySeq = new Map<number, Set<InternalContext>>()
   private readonly inputs = new Map<number, ConversationEventInput>()
+  private resumedStepStarts = new Set<number>()
+  private latestInput: ConversationEventInput | undefined
   private readonly locationIndex = new ConversationLocationIndex()
   private readonly dirty = new Set<InternalContext>()
   private readonly revised = new Set<InternalContext>()
@@ -175,6 +200,8 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     this.dependents.clear()
     this.hasMore = hasMore
     const sorted = [...entries].sort((left, right) => left.event.seq - right.event.seq)
+    this.resumedStepStarts = collectResumedStepStarts(sorted)
+    this.latestInput = sorted.at(-1)
     for (const entry of sorted) this.inputs.set(entry.event.seq, entry)
     this.locationIndex.rebuild(sorted)
     this.timelineDirty = true
@@ -194,6 +221,8 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
   append(input: ConversationEventInput): ConversationPublication {
     if (this.inputs.has(input.event.seq)) return 'none'
     this.revised.clear()
+    if (isResumedStepStart(this.latestInput, input)) this.resumedStepStarts.add(input.event.seq)
+    this.latestInput = input
     this.inputs.set(input.event.seq, input)
     let publication: ConversationPublication = 'none'
     if (isLocationBoundary(input.event.type)) {
@@ -227,10 +256,23 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     const fresh = entries
       .filter(entry => !this.inputs.has(entry.event.seq))
       .sort((left, right) => left.event.seq - right.event.seq)
+    const previouslyLoaded = new Set(this.inputs.keys())
     for (const entry of fresh) this.inputs.set(entry.event.seq, entry)
+    const sorted = this.sortedInputs()
+    const resumedStepStarts = collectResumedStepStarts(sorted)
+    const reclassifiesLoadedStart = !sameSeqs(this.resumedStepStarts, resumedStepStarts)
+      && ([...resumedStepStarts].some(seq => previouslyLoaded.has(seq) && !this.resumedStepStarts.has(seq))
+        || [...this.resumedStepStarts].some(seq => previouslyLoaded.has(seq) && !resumedStepStarts.has(seq)))
+    if (reclassifiesLoadedStart) {
+      // Only a changed classification of an existing event requires a rebuild.
+      // A self-contained resume cycle wholly inside the older page does not.
+      return this.replaceWindow(sorted, hasMore)
+    }
+    this.resumedStepStarts = resumedStepStarts
+    this.latestInput = sorted.at(-1)
     this.hasMore = hasMore
     const previousTimeline = this.locationIndex.snapshot()
-    const changedLocations = this.locationIndex.rebuild(this.sortedInputs())
+    const changedLocations = this.locationIndex.rebuild(sorted)
     if (this.locationIndex.snapshot() !== previousTimeline) this.timelineDirty = true
     const affected = this.refreshMatchLocations(changedLocations)
     const pending = new Map<string, PendingMatch[]>()
@@ -366,9 +408,12 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     ) => ConversationPublication,
   ): ConversationPublication {
     const matchedTargets = new Set<string>()
+    const environment: ConversationMatchEnvironment = {
+      resumedStepStart: this.resumedStepStarts.has(input.event.seq),
+    }
     let publication: ConversationPublication = 'none'
     for (const definition of this.eventDefinitions.entries()) {
-      const result = definition.match(input.event)
+      const result = definition.match(input.event, environment)
       if (result === null) continue
       if (definition.target !== undefined) matchedTargets.add(definition.target)
       publication = maximumPublication(publication, accept(definition, result.id, result.role))
@@ -376,7 +421,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     const fallback = this.eventDefinitions.fallbackEntry()
     const target = fallback?.target
     if (fallback !== undefined && target !== undefined && !matchedTargets.has(target)) {
-      const result = fallback.match(input.event)
+      const result = fallback.match(input.event, environment)
       if (result !== null) {
         publication = maximumPublication(publication, accept(fallback, result.id, result.role))
       }
@@ -787,7 +832,8 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
 }
 
 function isLocationBoundary(type: string): boolean {
-  return type === 'turn/start' || type === 'turn/end' || type === 'step/start' || type === 'step/end'
+  return type === 'turn/start' || type === 'turn/resume' || type === 'turn/end'
+    || type === 'step/start' || type === 'step/end'
 }
 
 function requireState(
