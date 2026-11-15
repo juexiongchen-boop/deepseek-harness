@@ -111,6 +111,7 @@ function drag(handle: Element, fromX: number, toX: number): void {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   frameWidth = 1920
   selectedSession.current = 's-test' as SessionId
   selectedSessionBlank.current = false
@@ -259,6 +260,29 @@ describe('AppFrame', () => {
     expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
     const lastSidebarCall = slotCalls.filter(c => c.key === 'sidebar').at(-1)!
     expect(lastSidebarCall.props).toEqual({ collapsed: true, width: SIDEBAR_COLLAPSED })
+  })
+
+  it('keeps the manual sidebar choice through session switches, empty, and new-session states', () => {
+    const { frame, instance, rerenderFrame } = mountFrame()
+    act(() => { instance.actions.toggleSidebar() })
+    selectedSession.current = 's-next' as SessionId
+    act(() => { rerenderFrame() })
+    expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 0, 0])
+    expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
+
+    selectedSession.current = undefined
+    act(() => { rerenderFrame() })
+    expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 0, 0])
+    selectedSession.current = 's-new' as SessionId
+    act(() => { rerenderFrame() })
+    expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 0, 0])
+    expect(instance.getSnapshot().sidebar).toBe(0)
+
+    act(() => { instance.actions.toggleSidebar() })
+    selectedSession.current = 's-test' as SessionId
+    act(() => { rerenderFrame() })
+    expect(tracks(frame)).toEqual([313, 0, 0])
+    expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(false)
   })
 
   it('viewport shrink triggers the concession chain via ResizeObserver', () => {

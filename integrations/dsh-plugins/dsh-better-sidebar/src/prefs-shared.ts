@@ -132,10 +132,10 @@ export const TERMINAL_FONT_SIZE_DEFAULT = 13
 
 /** Fallback prefs used whenever the settings document is unreachable or malformed. */
 export const SIDEBAR_PREFS_DEFAULTS: SidebarPrefs = {
-  openByDefault: true,
+  openByDefault: false,
   defaultWidthPercent: WIDTH_PERCENT_DEFAULT,
-  autoOpenSubagent: true,
-  autoOpenJobs: true,
+  autoOpenSubagent: false,
+  autoOpenJobs: false,
   agentTerminalTools: false,
   bottomPanelAutoTerminal: true,
   terminalFontFamily: '',

@@ -1,6 +1,8 @@
 /**
- * The root entry's transient layout store: panel geometry as plain widths in
- * px (0 = closed). Module level exports the factory only — a module-level
+ * The root entry's layout store: panel geometry as plain widths in px
+ * (0 = closed). Only the sidebar's deliberate open/closed and drag preference
+ * is durable; details, sidepanel, and narrow-viewport state stay transient.
+ * Module level exports the factory only — a module-level
  * handle would pin the store's identity in the module
  * cache (a de-facto singleton surviving plugin reloads). register() receives
  * the factory (exclusive use: the framework instantiates per entry), AppFrame
@@ -40,6 +42,50 @@ type LayoutActions = {
   toggleSidepanel: (draft: LayoutState) => void
 }
 
+const SIDEBAR_STORAGE_KEY = 'dsh.layout.sidebar.v1'
+
+/**
+ * Restore only the deliberate sidebar preference before the first render.
+ * Values outside the action contract are treated as corrupt input, not as a
+ * request to resurrect an obsolete geometry.
+ * @returns the persisted closed/open width, or the contract default.
+ */
+function readSidebarPreference(): number {
+  try {
+    if (typeof localStorage === 'undefined') return SIDEBAR_DEFAULT
+    const raw = localStorage.getItem(SIDEBAR_STORAGE_KEY)
+    if (raw === null) return SIDEBAR_DEFAULT
+    const value: unknown = JSON.parse(raw)
+    if (value === 0) return 0
+    if (typeof value !== 'number' || !Number.isInteger(value)
+      || value < SIDEBAR_MIN || value > SIDEBAR_MAX) return SIDEBAR_DEFAULT
+    return value
+  } catch {
+    // Private mode, denied storage, and malformed JSON only disable restore.
+    return SIDEBAR_DEFAULT
+  }
+}
+
+/** Persist the sidebar preference without making storage availability a UI dependency. */
+function writeSidebarPreference(sidebar: number): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, JSON.stringify(sidebar))
+    }
+  } catch {
+    // Quota/private-mode failures retain the in-memory interaction.
+  }
+}
+
+/** Remove this feature's own durable value; all transient geometry is untouched. */
+function clearSidebarPreference(): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(SIDEBAR_STORAGE_KEY)
+  } catch {
+    // Cleanup follows the same best-effort storage contract as read/write.
+  }
+}
+
 /**
  * Create the layout panel store handle. The preference IS the width, so
  * closing a panel forgets its drag width — reopening restores the contract
@@ -47,12 +93,15 @@ type LayoutActions = {
  * into the panel's contract range and never cross the open/closed line;
  * open/close transitions write 0 / the default explicitly. Below the
  * auto-collapse breakpoint (AppFrame feeds setNarrow) the sidebar toggle
- * flips the narrowExpanded override instead of the preference.
+ * flips the narrowExpanded override instead of the preference. The durable
+ * adapter around the engine instance reads the sidebar preference during
+ * init and writes only when that one field actually changes; no other panel
+ * geometry is persisted.
  * @returns the store handle (spec + type + identity + factory in one).
  */
 export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutActions>  {
   const handle = defineStore({
-    init: (): LayoutState => ({ sidebar: SIDEBAR_DEFAULT, details: 0, sidepanel: 0, narrow: false, narrowExpanded: false }),
+    init: (): LayoutState => ({ sidebar: readSidebarPreference(), details: 0, sidepanel: 0, narrow: false, narrowExpanded: false }),
     actions: {
       setSidebar: (d, px: number) => { d.sidebar = clampWidth(px, SIDEBAR_MIN, SIDEBAR_MAX) },
       setDetails: (d, px: number) => { d.details = clampWidth(px, DETAILS_MIN, DETAILS_MAX) },
@@ -77,5 +126,24 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
       toggleSidepanel: (d) => { d.sidepanel = d.sidepanel === 0 ? SIDEPANEL_DEFAULT : 0 },
     },
   })
-  return handle
+  return {
+    spec: handle.spec,
+    create(scopeKey?: string) {
+      const instance = handle.create(scopeKey)
+      let persistedSidebar = instance.getSnapshot().sidebar
+      instance.store.subscribe(() => {
+        const sidebar = instance.getSnapshot().sidebar
+        if (sidebar === persistedSidebar) return
+        persistedSidebar = sidebar
+        writeSidebarPreference(sidebar)
+      })
+      return {
+        ...instance,
+        clearPersisted: () => {
+          instance.clearPersisted()
+          clearSidebarPreference()
+        },
+      }
+    },
+  }
 }

@@ -51,7 +51,7 @@ export const Config: z<SidebarConfig> = z.object({
   listLimit: z.number().step(1).min(1).default(1000),
   terminalsPerSession: z.number().step(1).min(1).default(3),
   reconnectGraceMs: z.number().step(1).min(0).default(30_000),
-})
+}) as z<SidebarConfig>
 
 /** Fully defaulted sidebar host settings. */
 export interface ResolvedSidebarConfig {
@@ -82,10 +82,10 @@ export function resolveSidebarConfig(config: SidebarConfig | undefined): Resolve
 
 /** Schemastery schema for the user-facing preferences (validated by the settings service). */
 export const PrefsSchema: z<SidebarPrefs> = z.object({
-  openByDefault: z.boolean().default(true),
+  openByDefault: z.boolean().default(SIDEBAR_PREFS_DEFAULTS.openByDefault),
   defaultWidthPercent: z.number().step(1).min(WIDTH_PERCENT_MIN).max(WIDTH_PERCENT_MAX).default(WIDTH_PERCENT_DEFAULT),
-  autoOpenSubagent: z.boolean().default(true),
-  autoOpenJobs: z.boolean().default(true),
+  autoOpenSubagent: z.boolean().default(SIDEBAR_PREFS_DEFAULTS.autoOpenSubagent),
+  autoOpenJobs: z.boolean().default(SIDEBAR_PREFS_DEFAULTS.autoOpenJobs),
   agentTerminalTools: z.boolean().default(false),
   bottomPanelAutoTerminal: z.boolean().default(true),
   terminalFontFamily: z.string().default(''),
@@ -105,4 +105,4 @@ export const PrefsSchema: z<SidebarPrefs> = z.object({
   // "settings seam" opening — without it the seam would drop third-party
   // keys as unknown schema fields.
   pluginSettings: z.dict(z.dict(z.any())).default({}),
-})
+}) as z<SidebarPrefs>
