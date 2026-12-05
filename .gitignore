@@ -1,0 +1,78 @@
+CLAUDE.local.md
+.env
+node_modules/
+lib/
+*.tsbuildinfo
+pnpm-debug.log
+.pnpm-store/
+.cache/
+examples/*/*.jsonl
+.storages/
+.sessions/
+examples/*/.sessions/
+coverage/
+.doc-typecheck-*/
+.node-next-types-*/
+.oxlint-contract-*/
+.oxlintrc.contract-*.json
+oxlint-contract-*.ts
+.humanize/
+tmp/
+.claude/commands/
+.claude/launch.json
+.claude/settings.json
+.vscode/
+.DS_Store
+.idea
+mise.toml
+dist-exe/
+python/sdk-runtime/src/deepseek_harness_runtime/runtime/dsh-jsonrpc-agent-*
+python/sdk-runtime/src/deepseek_harness_runtime/runtime/node/
+python/**/__pycache__/
+python/**/.pytest_cache/
+apps/web/dist/
+.artifacts/
+.playwright-mcp/
+.orig
+.worktrees/
+worktrees/
+.agents/worktrees/
+.typert-*/
+build-lib-video.log
+
+sandbox-instance.log
+_smoke-*.cjs
+_probe-*.cjs
+
+# ---- tsc 泄漏到 src/ 的构建残留（2026-10-25 加） -------------------------
+# composite/tsc -b 若把产物吐在源码旁，.js/.d.ts/.map 会与 .ts 并排落进 src/，
+# 而 vite/tsx 解析时 src 下的 .js 优先级高于 .ts —— 改源码却不生效就是这么来的。
+# 这些是构建产物，永远不入库。
+packages/**/src/**/*.js
+packages/**/src/**/*.js.map
+packages/**/src/**/*.d.ts
+packages/**/src/**/*.d.ts.map
+apps/**/src/**/*.js
+apps/**/src/**/*.js.map
+apps/**/src/**/*.d.ts
+apps/**/src/**/*.d.ts.map
+integrations/**/src/**/*.js
+integrations/**/src/**/*.js.map
+integrations/**/src/**/*.d.ts
+integrations/**/src/**/*.d.ts.map
+
+# 例外：这些 .d.ts 是手写的环境声明，本来就住在 src/ 里，不能忽略。
+# 新增手写 .d.ts 时，必须在这里补一条 ! 规则，否则 git 会静默看不见它。
+!packages/**/src/**/css-modules.d.ts
+!packages/**/src/**/vite-env.d.ts
+!packages/**/src/**/env.d.ts
+!packages/**/src/**/use-sync-external-store.d.ts
+!packages/**/src/**/ripgrep.d.ts
+!packages/**/src/**/turndown-plugin-gfm.d.ts
+!integrations/**/src/**/vite-env.d.ts
+
+# 临时的 backport/构建日志
+backport-*.log
+# vendored plugins: keep runtime build output inside integrations/dsh-plugins
+!integrations/dsh-plugins/**/lib/
+!integrations/dsh-plugins/**/lib/**

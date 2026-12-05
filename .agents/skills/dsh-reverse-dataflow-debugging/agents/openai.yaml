@@ -1,0 +1,4 @@
+interface:
+  display_name: "DSH Reverse-Dataflow Debugging"
+  short_description: "Trace a UI misbehavior back along the data lineage to the contract break"
+  default_prompt: "Use $dsh-reverse-dataflow-debugging to find why this UI surface misbehaves while its sibling works, and fix the contract break at the producer."

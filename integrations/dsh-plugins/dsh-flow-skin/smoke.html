@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>dsh-flow-skin smoke</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0a0e14; }
+  [data-phase] { position: relative; width: 100%; height: 100%; overflow: hidden; }
+  .fake-hero { position: absolute; top: 62%; left: 50%; transform: translate(-50%,-50%); z-index: 1; text-align: center; color: #fff; }
+  .fake-composer { position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%); width: 620px; height: 64px; z-index: 1; }
+</style>
+</head>
+<body data-ds-skin="flow-deep">
+<div data-phase="hero">
+  <div class="fake-hero"><h1>探索未至之境</h1><p style="font-family:monospace">FLOW ENGINE — STANDBY</p></div>
+  <div class="fake-composer" data-composer-card></div>
+</div>
+<script>
+  // 假模块表 + 假 ctx（真实 DOM/浏览器 API）
+  var captured = null;
+  window.__ModuleLoader__ = { load: function (m) { captured = m; } };
+</script>
+<script src="./client/client.js"></script>
+<script>
+  var factory = captured.factory;
+  var mod = factory(function (name) { return { createElement: function () { return null; } }; });
+  var effects = [];
+  var ctx = {
+    get: function (name) {
+      if (name === "theme") return { registerSkin: function (s) { window.__skinRegistered = s; return function () {}; } };
+      return undefined;
+    },
+    effect: function (fn, label) { effects.push({ label: label, dispose: fn() }); }
+  };
+  mod.apply(ctx);
+  // 同步层 600ms 间隔——等一拍后把结果写进标题供无头验证
+  setTimeout(function () {
+    var ok = {
+      skin: window.__skinRegistered && window.__skinRegistered.id,
+      effects: effects.length,
+      style: !!document.querySelector("style[data-plugin-css='dsh-flow-skin/css']"),
+      links: document.querySelectorAll("link[data-plugin='dsh-flow-skin']").length,
+      layers: document.querySelectorAll(".dsh-flow-bg").length,
+      ball: !!document.querySelector(".dsh-flow-ball"),
+      cursor: !!document.getElementById("dsh-flow-cursor"),
+      webgl: (function () { var c = document.querySelector(".dsh-flow-ball"); return !!(c && (c.getContext("webgl") || c.__proto__)); })()
+    };
+    document.title = "SMOKE " + JSON.stringify(ok);
+  }, 1500);
+</script>
+</body>
+</html>

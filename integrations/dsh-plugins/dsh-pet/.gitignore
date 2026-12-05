@@ -1,0 +1,5 @@
+node_modules/
+*.log
+Thumbs.db
+.DS_Store
+server/_tts_cache/

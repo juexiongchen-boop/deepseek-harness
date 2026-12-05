@@ -1,0 +1,295 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`sidebar shell snapshots > renders the collapsed rail after the crossfade settles, in place 1`] = `
+<div
+  data-slot="sidebar"
+  style="display: contents;"
+>
+  <div
+    class="root collapsed quietBars"
+    style=""
+  >
+    <div
+      class="railColumn"
+    >
+      <button
+        aria-label="Open sidebar"
+        class="iconButton toggle"
+        type="button"
+      >
+        <svg
+          aria-hidden="true"
+          class="railFish"
+          data-content="965fe321"
+          fill="none"
+          height="17.6580310880829"
+          viewBox="0 0 23.16 17.04"
+          width="24"
+        />
+        <svg
+          class="panelIcon"
+          data-content="35f95b0c"
+          fill="none"
+          height="18"
+          viewBox="0 0 16 16"
+          width="18"
+          xmlns="http://www.w3.org/2000/svg"
+        />
+      </button>
+      <div
+        class="workbenchRail"
+      >
+        <div
+          data-slot="sidebar.workbench"
+          style="display: contents;"
+        />
+      </div>
+      <div
+        class="railSpacer"
+      />
+      <div
+        class="railFoot"
+      >
+        <div
+          data-slot="sidebar.footer.action"
+          style="display: contents;"
+        />
+        <div
+          data-slot="sidebar.settings"
+          style="display: contents;"
+        />
+      </div>
+    </div>
+    <div
+      class="contentColumn contentHidden"
+    >
+      <div
+        class="logoRow"
+      >
+        <div
+          aria-label="15:04:05"
+          class="clock"
+        >
+          <span
+            class="clockTime"
+          >
+            15:04:05
+          </span>
+          <span
+            class="clockDate"
+          >
+            2026/01/02周五
+          </span>
+        </div>
+        <button
+          aria-label="Collapse sidebar"
+          class="iconButton toggle"
+          type="button"
+        >
+          <svg
+            class="panelIcon"
+            data-content="35f95b0c"
+            fill="none"
+            height="16"
+            viewBox="0 0 16 16"
+            width="16"
+            xmlns="http://www.w3.org/2000/svg"
+          />
+        </button>
+      </div>
+      <div
+        data-slot="sidebar.todo"
+        style="display: contents;"
+      />
+      <div
+        class="regionArea"
+      >
+        <div
+          data-slot="sidebar.workspaces"
+          style="display: contents;"
+        />
+      </div>
+    </div>
+  </div>
+</div>
+`;
+
+exports[`sidebar shell snapshots > renders the expanded column (clock, toggle, empty holes) 1`] = `
+<div
+  data-slot="sidebar"
+  style="display: contents;"
+>
+  <div
+    class="root quietBars"
+    style="width: 300px;"
+  >
+    <div
+      class="railColumn"
+    >
+      <div
+        class="workbenchRail"
+      >
+        <div
+          data-slot="sidebar.workbench"
+          style="display: contents;"
+        />
+      </div>
+      <div
+        class="railSpacer"
+      />
+      <div
+        class="railFoot"
+      >
+        <div
+          data-slot="sidebar.footer.action"
+          style="display: contents;"
+        />
+        <div
+          data-slot="sidebar.settings"
+          style="display: contents;"
+        />
+      </div>
+    </div>
+    <div
+      class="contentColumn"
+    >
+      <div
+        class="logoRow"
+      >
+        <div
+          aria-label="15:04:05"
+          class="clock"
+        >
+          <span
+            class="clockTime"
+          >
+            15:04:05
+          </span>
+          <span
+            class="clockDate"
+          >
+            2026/01/02周五
+          </span>
+        </div>
+        <button
+          aria-label="Collapse sidebar"
+          class="iconButton toggle"
+          type="button"
+        >
+          <svg
+            class="panelIcon"
+            data-content="35f95b0c"
+            fill="none"
+            height="16"
+            viewBox="0 0 16 16"
+            width="16"
+            xmlns="http://www.w3.org/2000/svg"
+          />
+        </button>
+      </div>
+      <div
+        data-slot="sidebar.todo"
+        style="display: contents;"
+      />
+      <div
+        class="regionArea"
+      >
+        <div
+          data-slot="sidebar.workspaces"
+          style="display: contents;"
+        />
+      </div>
+    </div>
+  </div>
+</div>
+`;
+
+exports[`sidebar shell snapshots > renders the expanded column in the default locale (zh, no setLocale) 1`] = `
+<div
+  data-slot="sidebar"
+  style="display: contents;"
+>
+  <div
+    class="root quietBars"
+    style="width: 300px;"
+  >
+    <div
+      class="railColumn"
+    >
+      <div
+        class="workbenchRail"
+      >
+        <div
+          data-slot="sidebar.workbench"
+          style="display: contents;"
+        />
+      </div>
+      <div
+        class="railSpacer"
+      />
+      <div
+        class="railFoot"
+      >
+        <div
+          data-slot="sidebar.footer.action"
+          style="display: contents;"
+        />
+        <div
+          data-slot="sidebar.settings"
+          style="display: contents;"
+        />
+      </div>
+    </div>
+    <div
+      class="contentColumn"
+    >
+      <div
+        class="logoRow"
+      >
+        <div
+          aria-label="15:04:05"
+          class="clock"
+        >
+          <span
+            class="clockTime"
+          >
+            15:04:05
+          </span>
+          <span
+            class="clockDate"
+          >
+            2026/01/02周五
+          </span>
+        </div>
+        <button
+          aria-label="收起侧边栏"
+          class="iconButton toggle"
+          type="button"
+        >
+          <svg
+            class="panelIcon"
+            data-content="35f95b0c"
+            fill="none"
+            height="16"
+            viewBox="0 0 16 16"
+            width="16"
+            xmlns="http://www.w3.org/2000/svg"
+          />
+        </button>
+      </div>
+      <div
+        data-slot="sidebar.todo"
+        style="display: contents;"
+      />
+      <div
+        class="regionArea"
+      >
+        <div
+          data-slot="sidebar.workspaces"
+          style="display: contents;"
+        />
+      </div>
+    </div>
+  </div>
+</div>
+`;

@@ -1,0 +1,19 @@
+{
+  "profile": "web",
+  "patches": [],
+  "requiredEnv": [],
+  "timeoutMs": 90000,
+  "shutdownMs": 5000,
+  "httpTimeoutMs": 3000,
+  "outputLimit": 2097152,
+  "debounceMs": 3000,
+  "watchRoots": ["packages", "apps", "integrations/dsh-plugins", "scripts", "package.json", "pnpm-lock.yaml", "tsconfig.base.json"],
+  "checks": [
+    { "id": "cordis-config", "args": ["--import", "tsx/esm", "scripts/verify-cordis-config.ts"], "timeoutMs": 90000 },
+    { "id": "host-types", "args": ["node_modules/typescript/bin/tsc", "-b", "tsconfig.host.json"], "timeoutMs": 300000 },
+    { "id": "host-bundles", "args": ["node_modules/tsdown/dist/run.mjs", "--env.DSH_BUILD_FACE", "host"], "timeoutMs": 300000 },
+    { "id": "client-types", "args": ["node_modules/typescript/bin/tsc", "-b", "tsconfig.client.json"], "timeoutMs": 300000 },
+    { "id": "client-bundles", "args": ["node_modules/tsdown/dist/run.mjs", "--env.DSH_BUILD_FACE", "client"], "timeoutMs": 300000 },
+    { "id": "web-build", "args": ["apps/web/node_modules/vite/bin/vite.js", "build", "apps/web"], "timeoutMs": 120000 }
+  ]
+}

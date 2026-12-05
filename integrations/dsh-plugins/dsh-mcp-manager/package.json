@@ -1,0 +1,37 @@
+{
+  "name": "dsh-mcp-manager",
+  "version": "0.1.0",
+  "description": "MCP unified manager for DeepSeek Harness: lists every dsh-mcp-client loader entry with live status and tool counts, and manages them (enable/disable, reconnect, add/edit/remove) by editing the profile cordis.patch.yml with a transactional include refresh — no DSH restart needed. Sidebar workbench card + right sidepanel UI.",
+  "type": "module",
+  "main": "./host/index.js",
+  "exports": {
+    ".": "./host/index.js",
+    "./client": "./client/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host",
+    "client",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "keywords": [
+    "mcp",
+    "manager",
+    "deepseek-harness"
+  ],
+  "license": "MIT"
+}

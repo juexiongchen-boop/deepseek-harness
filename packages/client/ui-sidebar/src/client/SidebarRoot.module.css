@@ -1,0 +1,290 @@
+/* Sidebar: two independent columns. The icon rail (44px, always mounted)
+   holds the workbench tool icons and — pinned to its bottom — the footer
+   actions and settings seat; the collapse/expand toggle guests at its top
+   while folded. The content column beside it holds the live clock, the todo
+   board, and the workspace browser.
+   Collapse = hide the content column only: it fades out (never unmounts,
+   keeping region state) while the AppFrame track slides the whole sidebar
+   down to rail width; the rail itself never changes between states. */
+
+.root {
+  --dsh-sidebar-inline-padding: 12px;
+  display: flex;
+  flex-direction: row;
+  height: 100%;
+  padding: 6px 0;
+  box-sizing: border-box;
+  background: var(--dsw-specific-sidebar-fill);
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  /* The sidebar is elevated above the conversation surface, so a revealed
+     scrollbar uses the l2 pair. .quietBars hides it without changing layout. */
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+/* Scrollbars in the column are a pointer affordance: the shell adds this
+   class whenever the pointer is not inside (SidebarRoot.tsx owns the linger),
+   and rebinding ui-theme's indirection pair to `transparent` takes the thumb
+   out of every scroll region nested under it — the workspace browser's
+   session list today. `transparent` rather than `display: none` on the bar:
+   the reservation (`scrollbar-gutter: stable` on the list) stays in force, so
+   revealing the thumb never reflows a row. Rebinding contract and the two
+   rendering paths it reaches: ui-theme's README. */
+.root.quietBars {
+  --dsh-scrollbar-thumb: transparent;
+  --dsh-scrollbar-thumb-hover: transparent;
+}
+
+/* Collapse phase 1: the content column fades out in place over 150ms; at
+   settle .contentHidden takes it out of layout (state preserved). */
+.fading .contentColumn {
+  opacity: 0;
+  transition: opacity 150ms var(--ds-ease-in-out);
+}
+
+/* Expanding re-reveals the content column; display:none -> block restarts
+   this animation, so every expand gets the same soft fade-in. */
+.contentColumn:not(.contentHidden) {
+  animation: wide-in 200ms var(--ds-ease-in-out);
+}
+
+@keyframes wide-in {
+  from { opacity: 0; }
+}
+
+/* ---------------------------------------------------------------------------
+ * Icon rail (always mounted)
+ * ------------------------------------------------------------------------ */
+
+.railColumn {
+  flex: none;
+  width: 44px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  /* 负外边距抵消根的 6px 垂直内边距，让右侧分隔线贯通全高（图标原位
+     由对应增加的 padding 保持）。 */
+  margin: -6px 0;
+  padding: 12px 0 14px;
+  border-right: 1px solid var(--dsw-alias-border-l2);
+}
+
+/* 收起态整栏就是图标列：右侧分隔线失去分隔对象，去掉（外缘 1px 边框由
+   布局列自己绘制）。 */
+.collapsed .railColumn {
+  border-right: none;
+}
+
+/* Rail controls are 32px hit boxes; the workbench occupants render their own
+   32px icon buttons to the same geometry. */
+.railColumn .iconButton {
+  width: 32px;
+  height: 32px;
+}
+
+/* Workbench icon strip: tool plugin icons, each opening the occupant's own
+   floating panel. Capped at half the rail so the settings foot can never be
+   pushed off-screen; the strip scrolls when icons outgrow it. */
+.workbenchRail {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  max-height: 50%;
+  overflow-y: auto;
+  padding: 2px 0;
+}
+
+.railSpacer {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Footer actions + settings, pinned to the rail bottom (icons, top-down). */
+.railFoot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Content column (clock + todo + workspace browser)
+ * ------------------------------------------------------------------------ */
+
+.contentColumn {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--dsh-sidebar-inline-padding);
+}
+
+.contentHidden {
+  display: none;
+}
+
+/* Logo row: the live clock rides the aurora bleed. 负外边距让多彩光效出血到
+   内容列的顶/左/右边缘（抵消内容列的 12px 内边距与根的 6px 上内边距）。 */
+.logoRow {
+  flex: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 68px;
+  margin: -6px calc(-1 * var(--dsh-sidebar-inline-padding)) 8px;
+  padding: 6px var(--dsh-sidebar-inline-padding) 6px calc(var(--dsh-sidebar-inline-padding) + 2px);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* 多彩光效：四层彩色径向光斑缓慢漂移、旋转、呼吸并流转色相（hue-rotate），
+   边缘透明渐隐 + 高斯模糊。inset 负值越界出血，配合 overflow:hidden 裁出
+   柔和边缘；文字经 z-index 浮在光斑层之上。 */
+.logoRow::before {
+  content: '';
+  position: absolute;
+  inset: -30%;
+  background:
+    radial-gradient(45% 70% at 20% 30%, rgba(59, 130, 246, 0.34), transparent 70%),
+    radial-gradient(40% 65% at 78% 22%, rgba(168, 85, 247, 0.30), transparent 70%),
+    radial-gradient(50% 75% at 52% 82%, rgba(34, 211, 238, 0.32), transparent 70%),
+    radial-gradient(38% 58% at 88% 72%, rgba(244, 114, 182, 0.26), transparent 70%);
+  filter: blur(12px);
+  animation: clock-aurora 10s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes clock-aurora {
+  0% { transform: translate(-9%, -7%) rotate(-5deg) scale(1); filter: blur(12px) hue-rotate(0deg); }
+  33% { transform: translate(6%, 4%) rotate(3deg) scale(1.1); filter: blur(14px) hue-rotate(50deg); }
+  66% { transform: translate(-5%, 7%) rotate(-3deg) scale(1.06); filter: blur(13px) hue-rotate(-40deg); }
+  100% { transform: translate(8%, -5%) rotate(5deg) scale(1.12); filter: blur(15px) hue-rotate(30deg); }
+}
+
+/* Live clock (replaces the brand wordmark): tabular digits keep the width
+   stable as the seconds tick; the date line rides the secondary ink. */
+.clock {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  overflow: hidden;
+  padding-left: 4px;
+  user-select: none;
+}
+
+.clockTime {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 30px;
+  letter-spacing: 0.5px;
+  font-variant-numeric: tabular-nums;
+  color: #1e40af;
+  /* 纯白外投影：贴身短影勾边 + 远影拉纵深 + 左上反弹光，三层纯白叠加。 */
+  text-shadow:
+    1px 1px 2px rgba(255, 255, 255, 0.95),
+    3px 3px 10px rgba(255, 255, 255, 0.75),
+    -2px -2px 6px rgba(255, 255, 255, 0.9);
+  white-space: nowrap;
+}
+
+.clockDate {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+/* 文字浮在光斑层之上。 */
+.clockTime,
+.clockDate {
+  position: relative;
+  z-index: 1;
+}
+
+.iconButton {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.iconButton:hover {
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+}
+
+/* Rail logo swap: collapsed, the toggle rests as the whale mark (no hover
+   circle) and hovering reveals the panel icon — the expand affordance.
+   Expanded it is a plain panel icon. */
+.collapsed .toggle .panelIcon {
+  display: none;
+}
+
+.collapsed .toggle:hover .panelIcon {
+  display: inline;
+}
+
+.collapsed .toggle:hover .railFish {
+  display: none;
+}
+
+/* Rail icons ride the primary ink while collapsed (figma rail spec);
+   expanded keeps the secondary icon-button ink. */
+.collapsed .iconButton {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The base rail ink must not outrank the hover flip back to white. */
+.collapsed .iconButton:hover {
+  color: var(--dsw-alias-button-hover-fg);
+}
+
+/* Region seat (workspace browser): fills the content column below the todo
+   board. Its trailing margin cancels the content column's inline padding so
+   the nested scrollbar can sit at the sidebar edge; the browser restores
+   that inset inside its own rows. */
+.regionArea {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-left: -4px;
+  margin-right: calc(-1 * var(--dsh-sidebar-inline-padding));
+  padding-left: 4px;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fading .contentColumn,
+  .contentColumn:not(.contentHidden),
+  .logoRow::before {
+    transition: none;
+    animation: none;
+  }
+}

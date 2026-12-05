@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-10-28-media-display-isolation.md
+2026-10-28-media-display-isolation.md: 643a34e69ec9b5e7cd715de8689602e6f04c732d
+2026-10-28-media-display-isolation.zh.md: c15b167b4415b6c446027551718cbe1b64732d8e

@@ -1,0 +1,12 @@
+{
+  "commands": [
+    {
+      "name": "doctor",
+      "description": "Check local startup prerequisites; run pnpm run doctor for build and fresh-boot verification."
+    }
+  ],
+  "result": {
+    "kind": "error",
+    "text": "/doctor does not accept arguments."
+  }
+}

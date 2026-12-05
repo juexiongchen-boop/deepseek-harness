@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+/canvas/
+/output/
+.codex-plugin/analytics.local.json
+
+# 恢复被 dsh 根 .gitignore 全局 `lib/` 规则忽略的 mcp/lib/（MCP 源码）
+!lib/
+!lib/**

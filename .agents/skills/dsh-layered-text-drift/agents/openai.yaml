@@ -1,0 +1,4 @@
+interface:
+  display_name: "DSH Layered Text Drift"
+  short_description: "Diagnose caret/glyph drift in overlaid text layers"
+  default_prompt: "Use $dsh-layered-text-drift to diagnose why a text control's caret drifts from its visible glyphs."

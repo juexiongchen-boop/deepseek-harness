@@ -1,0 +1,38 @@
+{
+  "name": "dsh-pet",
+  "version": "0.1.0",
+  "description": "Desktop pet for DeepSeek Harness: draggable black-cat companion with state animations, task reminders, session summaries and voice interaction.",
+  "type": "module",
+  "main": "./host/index.js",
+  "exports": {
+    ".": "./host/index.js",
+    "./client": "./client/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host",
+    "client",
+    "assets",
+    "server",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime"
+      ]
+    }
+  },
+  "keywords": [
+    "desktop-pet",
+    "companion",
+    "deepseek-harness"
+  ],
+  "license": "MIT"
+}

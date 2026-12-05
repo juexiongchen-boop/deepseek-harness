@@ -1,0 +1,4 @@
+[
+  { "id": "commands", "name": "../../../../packages/interaction/commands/src/index.ts" },
+  { "id": "doctor", "name": "../index.mjs" }
+]

@@ -1,0 +1,437 @@
+/* Chat flow: one 16px rhythm everywhere through the column gap. Input
+   padding cap rides the skeleton. Under
+   `[data-conversation-scroll]` the column host owns overflow and this view
+   is ordinary flow (see ConversationRoot active-phase rules). */
+
+.root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* Sides = composer clearance + 16px: on narrow viewports the transcript
+     stays exactly 32px narrower than the input card (the shared width rule). */
+  padding: 16px calc(var(--dsh-composer-side-clearance) + 16px);
+}
+
+:global([data-conversation-scroll]) .root {
+  flex: 0 0 auto;
+  min-height: auto;
+  height: auto;
+}
+
+:global([data-conversation-scroll]) .scroll {
+  overflow: visible;
+  flex: 0 0 auto;
+  min-height: auto;
+}
+
+/* Message column: shared chat width (ConversationRoot --dsh-chat-content-width),
+   centered on the same axis as the input box (which caps at chat + 16px); the
+   scroller itself stays full-bleed. */
+.column {
+  max-width: var(--dsh-chat-content-width);
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Settled-flow identity boundary. It is neutral today and becomes the natural
+   measurement/mount unit for a virtualizer without changing the column gap. */
+.flowItem {
+  min-width: 0;
+}
+
+/* A keyed renderer may intentionally decline its row after dispatch (the
+   completed-turn tail does this when it owns neither actions nor extensions).
+   An empty flex item must not consume the column gap. */
+.flowItem:empty {
+  display: none;
+}
+
+/* Same rule, one level down: the slot machinery wraps every node in a
+   display:contents [data-slot] div, so a declined renderer leaves the seat
+   with a CHILDLESS wrapper instead of being :empty itself. Those seats are
+   invisible but still stack the 16px column gap into a blank band between
+   the process card and the answer (实测: 10 seats ≈ 160px+). */
+.flowItem:has(> [data-slot]:empty) {
+  display: none;
+}
+
+.callRow {
+  border-radius: 6px;
+}
+
+/* Turn container (对话体验重构 P1 + 过程卡 v1.1): one card per turn — header
+   轮号/状态/耗时, question area, bounded folded process card, document answer
+   area, tail footer. Neutral tokens only; skins adapt via data-turn-* hooks. */
+.turnContainer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 14px;
+}
+
+.turnHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+
+.turnBadge {
+  flex: none;
+  font: var(--dsw-font-s-strong-14);
+  color: var(--dsw-alias-label-primary);
+}
+
+.turnExcerpt {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.turnState {
+  flex: none;
+  font-size: 12px;
+  color: var(--dsw-alias-label-caption);
+}
+
+.turnState[data-state='running'] {
+  color: var(--dsw-static-deepseek-500);
+}
+
+.turnState[data-state='interrupted'],
+.turnState[data-state='error'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.turnDuration {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-caption);
+}
+
+.turnQuestion {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 14px 0;
+}
+
+.turnAnswer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.turnQuestion + .turnAnswer {
+  padding-top: 12px;
+}
+
+.turnProcess {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 0;
+}
+
+.turnTail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 14px 12px;
+}
+
+/* Breakpoint marker (路线 B): divider between the aborted segment and the
+   resumed continuation inside one turn container. */
+.turnBreakpoint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 14px 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.turnBreakpoint::before,
+.turnBreakpoint::after {
+  content: '';
+  flex: 1 1 auto;
+  border-top: 1px dashed var(--dsw-alias-border-l2);
+}
+
+/* Selection still sets data-selected for details linkage; no outline —
+   tool rows match Think chrome (no selected ring). */
+
+/* Turn activity keeps the former loader's one-line footprint. A pale
+   brand-blue band sweeps from left to right; reduced-motion keeps it static. */
+.turnStatus {
+  align-self: flex-start;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  font: var(--dsw-font-s-strong-14);
+  white-space: nowrap;
+  background: linear-gradient(
+    90deg,
+    var(--dsw-static-deepseek-500) 0%,
+    var(--dsw-static-deepseek-500) 40%,
+    var(--dsw-static-deepseek-200) 50%,
+    var(--dsw-static-deepseek-500) 60%,
+    var(--dsw-static-deepseek-500) 100%
+  );
+  background-position: 100% 0;
+  background-size: 250% 100%;
+  background-clip: text;
+  color: transparent;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: dsh-turn-status-shimmer 1.8s linear infinite;
+}
+
+.turnStatusClock {
+  margin-left: 8px;
+  font: var(--dsw-font-xs-13);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-caption);
+  -webkit-text-fill-color: var(--dsw-alias-label-caption);
+}
+
+@keyframes dsh-turn-status-shimmer {
+  to {
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turnStatus {
+    background-position: 0 0;
+    background-size: 100% 100%;
+    animation: none;
+  }
+}
+
+.hint {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.openError {
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.older {
+  display: flex;
+  justify-content: center;
+}
+
+.older button {
+  border: none;
+  border-radius: 14px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-interactive-bg-hover-solid);
+  cursor: pointer;
+}
+
+.older button:hover:not(:disabled) {
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+}
+
+.older button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Back-to-bottom: zero-height sticky slot so the control does not extend
+   scrollHeight; the button translates up into the viewport. Under the
+   conversation host, clearance sits above the sticky composer stack. */
+.toBottomSlot {
+  position: sticky;
+  bottom: 16px;
+  /* Above the sticky composer (z-index 7) so the control stays clickable and
+     visible over the input card. */
+  z-index: 8;
+  height: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding-right: max(0px, calc((100% - var(--dsh-chat-content-width)) / 2));
+  pointer-events: none;
+}
+
+:global([data-conversation-scroll]) .toBottomSlot {
+  /* Clears the sticky composer stack (docks + input card + stats): the live
+     height rides --dsh-composer-height (ConversationRoot's seat observer) so
+     the control follows a growing textarea; the fallback covers the first
+     paint before the observer fires. */
+  bottom: calc(var(--dsh-composer-height, 152px) + 16px);
+}
+
+.toBottom {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-top: -34px;
+  padding: 0;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 100px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-floating-fill);
+  box-shadow: var(--dsw-shadow-lv2);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.toBottom:hover {
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+  border-color: transparent;
+}
+
+/* Breakpoint continuation entry (P3 续跑): one ghost button at the card's
+   bottom, only on the latest closed resumable turn. */
+.turnResume {
+  display: flex;
+  justify-content: flex-start;
+  padding: 0 14px 12px;
+}
+
+.turnResumeButton {
+  padding: 5px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 100px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.turnResumeButton:hover {
+  background: var(--dsw-alias-button-hover-fill);
+  color: var(--dsw-alias-button-hover-fg);
+  border-color: transparent;
+}
+
+/* Turn rail (对话体验重构 P3): zero-height sticky dock at the viewport top so
+   the rail never extends scrollHeight; the rail floats in the right gutter
+   beside the chat column (hugging the column edge like the to-bottom control,
+   pushed one rail-width further into the gutter). */
+.railDock {
+  position: sticky;
+  top: 18vh;
+  z-index: 8;
+  height: 0;
+  display: flex;
+  /* Do NOT stretch the rail to the dock's zero height — it sizes to its dot
+     list (capped by max-height) and overflows the dock downward. */
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding-right: max(0px, calc((100% - var(--dsh-chat-content-width)) / 2 - 34px));
+  pointer-events: none;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  /* 38vh keeps the pill clear of the right-bottom floating panels (版本历史/
+     用量监控, ~bottom 40vh zone); overflow stays reachable via the rail's
+     own scrollbox (scrollspy keeps the current dot in view). */
+  max-height: 38vh;
+  overflow-y: auto;
+  padding: 9px 6px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 100px;
+  background: var(--dsw-alias-button-floating-fill);
+  box-shadow: var(--dsw-shadow-lv2);
+  pointer-events: auto;
+  scrollbar-width: none;
+}
+
+.rail::-webkit-scrollbar {
+  display: none;
+}
+
+.railDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-caption);
+  opacity: 0.55;
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+
+.railDot[data-state='running'] {
+  background: var(--dsw-static-deepseek-500);
+  opacity: 1;
+  animation: railDotPulse 1.2s ease-in-out infinite;
+}
+
+.railDot[data-state='interrupted'],
+.railDot[data-state='error'] {
+  background: var(--dsw-alias-state-error-primary);
+  opacity: 0.9;
+}
+
+/* Turns outside the loaded window: dimmed hollow dots that page history in. */
+.railDot[data-unloaded] {
+  width: 7px;
+  height: 7px;
+  background: transparent;
+  border: 1.5px solid var(--dsw-alias-border-l2);
+  opacity: 1;
+}
+
+.railDot[data-current] {
+  outline: 2px solid var(--dsw-static-deepseek-500);
+  outline-offset: 2px;
+  opacity: 1;
+}
+
+.railDot[data-loading] {
+  animation: railDotPulse 1.2s ease-in-out infinite;
+}
+
+.railDot:hover {
+  opacity: 1;
+  transform: scale(1.3);
+}
+
+@keyframes railDotPulse {
+  50% {
+    opacity: 0.3;
+  }
+}

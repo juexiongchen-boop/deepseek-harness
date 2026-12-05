@@ -1,0 +1,38 @@
+{
+  "name": "dsh-knowledge-graph",
+  "version": "0.1.0",
+  "description": "LLM Wiki knowledge graph for DeepSeek Harness: scans a vault's knowledge/** markdown, builds a wikilink node/edge graph, watches the vault for add/remove/change and streams live updates over SSE to a sidebar workbench card + drawer.",
+  "type": "module",
+  "main": "./host/index.js",
+  "exports": {
+    ".": "./host/index.js",
+    "./client": "./client/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host",
+    "client",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "keywords": [
+    "knowledge-graph",
+    "wikilink",
+    "llm-wiki",
+    "deepseek-harness"
+  ],
+  "license": "MIT"
+}

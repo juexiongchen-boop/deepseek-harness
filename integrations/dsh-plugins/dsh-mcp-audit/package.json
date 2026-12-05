@@ -1,0 +1,12 @@
+{
+  "name": "dsh-mcp-audit",
+  "version": "0.1.0",
+  "description": "Unified MCP tool-call audit plugin for DSH: logs mcp__* tool invocations (name, args summary, outcome) to a local JSONL file.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "license": "MIT"
+}

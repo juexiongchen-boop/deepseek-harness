@@ -1,0 +1,145 @@
+/* ProcessSummaryRow: closed-turn summary bar + open-turn live progress card.
+   Colors read dsw semantic tokens so both follow the active skin. */
+
+.icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  margin: 4px 0;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  margin: 0;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.summary:hover {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 5%, transparent);
+}
+
+.viewport {
+  max-height: 180px;
+  overflow-y: auto;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--dsw-static-deepseek-500) 35%, transparent) transparent;
+}
+
+.viewport::-webkit-scrollbar {
+  width: 4px;
+}
+
+.viewport::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--dsw-static-deepseek-500) 35%, transparent);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+}
+
+.summaryCheck {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--dsw-alias-state-success-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent);
+}
+
+.checkIcon {
+  width: 13px;
+  height: 13px;
+}
+
+.summaryText {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.summaryTitle {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.summaryStats {
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.chevron {
+  margin-left: auto;
+  color: var(--dsw-alias-label-caption);
+  transition: transform 0.2s ease;
+}
+
+.chevronUp {
+  transform: rotate(180deg);
+}
+
+/* The live card's status dot: amber pulse in the same 24px leading box the
+   closed bar's check occupies (the box's success tint is overridden to warn). */
+.summary:has(.livePulse) .summaryCheck {
+  color: var(--dsw-alias-state-warn-label);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent);
+}
+
+.livePulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-warn-primary);
+  animation: dsh-process-live-pulse 1.2s ease infinite;
+}
+
+@keyframes dsh-process-live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+/* The current-step fragment inside the live card's stats line: caption tone,
+   ellipsized with the stats when the row gets narrow. */
+.liveCurrent {
+  color: var(--dsw-alias-label-caption);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .livePulse {
+    animation: none;
+  }
+}

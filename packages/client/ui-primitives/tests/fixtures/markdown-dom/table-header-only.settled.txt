@@ -1,0 +1,27 @@
+<div class="_markdown_404681">
+  <section class="_modCard_99e73c">
+    <div class="_modHead_99e73c">
+      <span class="_modIcon_99e73c">
+        <svg aria-hidden="true" class="_icon_99e73c" viewBox="0 0 24 24">
+          <path d="M3 3v18h18M8 17V9m5 8V5m5 12v-6">
+      <span class="_modName_99e73c">
+        #text "统计"
+    <div class="_modBody_99e73c">
+      <div class="_root_4c9e9d">
+        <div class="_toggle_4c9e9d" role="tablist">
+          <button aria-selected="true" class="_toggleChip_4c9e9d _toggleOn_4c9e9d" role="tab" type="button">
+            #text "表格"
+          <button aria-selected="false" class="_toggleChip_4c9e9d " role="tab" type="button">
+            #text "柱状"
+          <button aria-selected="false" class="_toggleChip_4c9e9d " role="tab" type="button">
+            #text "饼图"
+        <table class="_table_4c9e9d">
+          <thead>
+            <tr>
+              <th>
+                #text "a"
+              <th>
+                #text "b"
+          <tbody>
+  <p>
+    #text "after"

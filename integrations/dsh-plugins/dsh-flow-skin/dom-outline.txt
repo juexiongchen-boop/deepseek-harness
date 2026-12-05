@@ -1,0 +1,236 @@
+div
+  div[data-slot="root"]
+    div._8ApusW_frame[data-details-collapsed="true"][data-sidepanel-collapsed="true"]
+      div._8ApusW_sidebarCol
+        div[data-slot="sidebar"]
+          div.AmGqDq_root.AmGqDq_quietBars
+            div.AmGqDq_logoRow
+              div.AmGqDq_clock.AmGqDq_wide
+                span.AmGqDq_clockTime ⟪19:09:38⟫
+                span.AmGqDq_clockDate ⟪2026/09/23周三⟫
+              button.AmGqDq_iconButton.AmGqDq_toggle
+                svg
+                  path
+            div.AmGqDq_workbenchArea
+              div.AmGqDq_workbenchHeader
+                span.AmGqDq_workbenchTitle ⟪工作台⟫
+              div.AmGqDq_workbenchScroll
+                div[data-slot="sidebar.workbench"]
+                  button.dsh-taskboard-card
+                    svg
+                      path
+                    span.dsh-taskboard-cardText
+                      span.dsh-taskboard-cardTitle ⟪任务看板⟫
+                  button.dsh-kg-card
+                    svg
+                      circle
+                      circle
+                      circle
+                      path
+                    span.dsh-kg-cardText
+                      span.dsh-kg-cardTitle ⟪知识图谱⟫
+            div[data-slot="sidebar.todo"]
+              section.R2qilq_root
+                div.R2qilq_header
+                  span.R2qilq_title ⟪待办事项⟫
+                  span.R2qilq_badge ⟪6⟫
+                  span.R2qilq_spacer
+                  button.R2qilq_clearDone ⟪🧹⟫
+                div.R2qilq_box
+                  div.R2qilq_list
+                    div.R2qilq_item
+                      button.R2qilq_check
+                      span.R2qilq_label ⟪深度任务数据清洗，整理过程内容以及个人思路发视频⟫
+                      button.R2qilq_delete ⟪✕⟫
+                    div.R2qilq_item
+                      button.R2qilq_check
+                      span.R2qilq_label ⟪新页面交互形式修改（侧边用户问题半弧形圆环应该有⟫
+                      button.R2qilq_delete ⟪✕⟫
+                    div.R2qilq_item
+                      button.R2qilq_check
+                      span.R2qilq_label ⟪视频剪辑工作⟫
+                      button.R2qilq_delete ⟪✕⟫
+                    div.R2qilq_item
+                      button.R2qilq_check
+                      span.R2qilq_label ⟪知识图谱是否可以做成与运行状态知识调用的知识调用⟫
+                      button.R2qilq_delete ⟪✕⟫
+                    div.R2qilq_item
+                      button.R2qilq_check
+                      span.R2qilq_label ⟪第二款游戏构思（超级泡泡堂、高楼爆破、钓鱼达人、⟫
+                      button.R2qilq_delete ⟪✕⟫
+                    div.R2qilq_item
+                      button.R2qilq_check
+                      span.R2qilq_label ⟪逸剑风云决的技能系统拆解⟫
+                      button.R2qilq_delete ⟪✕⟫
+                    div.R2qilq_item.R2qilq_done
+                      button.R2qilq_check
+                        svg
+                      span.R2qilq_label ⟪【便当物语】后台配置⟫
+                      button.R2qilq_delete ⟪✕⟫
+                    div.R2qilq_item.R2qilq_done
+                      button.R2qilq_check
+                        svg
+                      span.R2qilq_label ⟪运行待机状态⟫
+                      button.R2qilq_delete ⟪✕⟫
+                    div.R2qilq_item.R2qilq_done
+                      button.R2qilq_check
+                        svg
+                      span.R2qilq_label ⟪知识图谱的功能及概念重构（弄清楚你想从知识图谱中⟫
+                      button.R2qilq_delete ⟪✕⟫
+                    div.R2qilq_item.R2qilq_done
+                      button.R2qilq_check
+                        svg
+                      span.R2qilq_label ⟪DSH修改插件时会出现直接改源码或者缺少测试环节⟫
+                      button.R2qilq_delete ⟪✕⟫
+                    div.R2qilq_item.R2qilq_done
+                      button.R2qilq_check
+                        svg
+                      span.R2qilq_label ⟪DSH移除插件时的问题以及后面如果进行规避⟫
+                      button.R2qilq_delete ⟪✕⟫
+                    div.R2qilq_item.R2qilq_done
+                      button.R2qilq_check
+                        svg
+                      span.R2qilq_label ⟪黑白底图片/视频去除背景的Web界面部署⟫
+                      button.R2qilq_delete ⟪✕⟫
+                  div.R2qilq_inputRow
+                    input.R2qilq_input
+                    button.R2qilq_addButton ⟪＋⟫
+            div.AmGqDq_regionArea
+              div[data-slot="sidebar.workspaces"]
+                div.mdmLLW_root
+                  div.mdmLLW_sectionHeader
+                    span.mdmLLW_sectionLabel.mdmLLW_wide ⟪工作区⟫
+                    div.mdmLLW_searchSlot
+                      div.mdmLLW_search
+                        button.mdmLLW_searchButton
+                        input.mdmLLW_searchInput
+                    div.mdmLLW_headerActions
+                      span._root_19372_1
+                        button.mdmLLW_iconButton.mdmLLW_wide
+                      button.mdmLLW_iconButton
+                        svg
+                    span._root_19372_1
+                    div[data-slot="sidebar.workspaces.directoryFlow"]
+                  div.mdmLLW_listArea
+                    div.mdmLLW_treeBody.mdmLLW_wide
+                      div.mdmLLW_list
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                        div.mdmLLW_groupSection
+                      span.mdmLLW_fade
+            div.AmGqDq_footArea
+              div.AmGqDq_footerActions
+                div[data-slot="sidebar.footer.action"]
+              div.AmGqDq_settingsArea
+                div[data-slot="sidebar.settings"]
+                  button.HNPZaW_trigger
+                    div[data-slot="settings.trigger"]
+                      svg
+                        g
+                        defs
+                      span.HBvTiG_triggerLabel ⟪设置⟫
+      div._8ApusW_centerCol
+        div[data-slot="conversation"]
+          div.Hs9FYq_root[data-phase="hero"]
+            div.dsh-flow-bg
+              canvas.dsh-flow-stars
+              div.dsh-flow-halo
+              div.dsh-flow-hud.tl
+              div.dsh-flow-hud.tr
+              div.dsh-flow-hud.bl
+              div.dsh-flow-hud.br
+              div.dsh-flow-meta.m1 ⟪DEEP FIELD · SECTOR 07 ·⟫
+              div.dsh-flow-meta.m2 ⟪LAT 31.23 · LON 121.47⟫
+              div.dsh-flow-orbit.o1
+                div.dsh-flow-tick
+              div.dsh-flow-orbit.o2
+              canvas.dsh-flow-ball
+              div.dsh-flow-micro ⟪FLOW ENGINE — STANDBY⟫
+            div[data-slot="conversation.session.header"]
+              header.Hs9FYq_header.Hs9FYq_headerHidden
+            div.Hs9FYq_scrollBody[data-conversation-scroll=""]
+              div.hElHUG_layer[data-hero-video=""]
+                canvas.hElHUG_canvas
+              div[data-slot="conversation.session"]
+              div.Hs9FYq_composerSeat[data-composer-seat=""]
+                div[data-slot="conversation.composer"]
+                  div[data-chain-overlay-fallback="conversation.composer"]
+                    div.Hs9FYq_composerStack.Hs9FYq_composerHero
+                      svg
+                        defs
+                        g
+                      div.-wq4eG_root
+                        div.-wq4eG_stack
+                      div.Hs9FYq_heroWorkspaceRow
+                        button.-wq4eG_workspace
+                        div[data-slot="conversation.hero.workspace"]
+                        div[data-slot="conversation.hero.agentPreset"]
+                      div[data-slot="conversation.input.dock"]
+                      div[data-slot="conversation.composer.bar"]
+                        div.bemSsW_root.bemSsW_hero
+      div._8ApusW_detailsCol
+        div[data-slot="details"]
+          div._6Xz8na_root
+            div._6Xz8na_header
+              div._6Xz8na_title ⟪详情⟫
+              button._6Xz8na_close
+                svg
+                  path
+            div._6Xz8na_body
+              div._6Xz8na_empty ⟪点击消息流中的工具行查看详情⟫
+      div._8ApusW_sidepanelCol
+        div[data-slot="shell.sidepanel"]
+      div._8ApusW_overlayLayer[data-shell-overlay="true"]
+        div[data-slot="shell.overlay"]
+          div.vslgDq_card
+            div.vslgDq_header
+              span.vslgDq_dot
+              span.vslgDq_title ⟪版本历史⟫
+              span.vslgDq_headerRight
+                span.vslgDq_headerValue ⟪439 改动⟫
+                span.vslgDq_chevron ⟪▾⟫
+            div.vslgDq_body
+              div.vslgDq_row
+                span.vslgDq_label ⟪分支⟫
+                span.vslgDq_value ⟪master⟫
+              div.vslgDq_hint ⟪暂无提交记录 —— 该工作区还没有任何 comm⟫
+              button.vslgDq_refresh ⟪↻ 刷新⟫
+          div._pC5TG_card
+            div._pC5TG_header
+              span._pC5TG_dot
+              span._pC5TG_title ⟪用量监控⟫
+              span._pC5TG_headerRight
+                span._pC5TG_headerValue ⟪0 tok⟫
+                span._pC5TG_chevron ⟪▾⟫
+            div._pC5TG_body
+              div._pC5TG_row
+                span._pC5TG_label ⟪累计 Token⟫
+                span._pC5TG_value ⟪0⟫
+              div._pC5TG_row
+                span._pC5TG_label ⟪累计金额⟫
+                span._pC5TG_value ⟪≈ ¥0⟫
+              div._pC5TG_row
+                span._pC5TG_label ⟪最近一轮 Token⟫
+                span._pC5TG_value ⟪0⟫
+              div._pC5TG_row
+                span._pC5TG_label ⟪最近一轮金额⟫
+                span._pC5TG_value ⟪≈ ¥0⟫
+              div._pC5TG_row
+                span._pC5TG_label ⟪DeepSeek 余额⟫
+                span._pC5TG_value
+                  button._pC5TG_refresh ⟪↻⟫
+              div._pC5TG_hint ⟪金额为内置单价近似值（CNY/1M tokens⟫
+      div._8ApusW_handle[data-side="sidebar"]

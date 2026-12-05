@@ -1,0 +1,38 @@
+{
+  "name": "dsh-open-pencil",
+  "version": "0.1.0",
+  "description": "OpenPencil design editor embedded in DeepSeek Harness: sidebar workbench card opens an independent drawer iframe of the local OpenPencil web editor (http://127.0.0.1:1420), with live status of editor + MCP automation server so the DSH agent and the user share one live design document.",
+  "type": "module",
+  "main": "./host/index.js",
+  "exports": {
+    ".": "./host/index.js",
+    "./client": "./client/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host",
+    "client",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "keywords": [
+    "open-pencil",
+    "design-editor",
+    "figma-alternative",
+    "deepseek-harness"
+  ],
+  "license": "MIT"
+}

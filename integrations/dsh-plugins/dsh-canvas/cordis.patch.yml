@@ -1,0 +1,9 @@
+# dsh-canvas bundle patch: mounted when the package is installed into a
+# profile (`pnpm dsh plugin --profile web add <path-to-dsh-canvas>`).
+# One row does both halves: the package main is the host plugin (routes +
+# model tools), and the `dsh.client` declaration exposes the browser bundle
+# (sidebar button + overlay) through the client module table.
+
+- insert:
+    - id: canvas
+      name: 'dsh-canvas'

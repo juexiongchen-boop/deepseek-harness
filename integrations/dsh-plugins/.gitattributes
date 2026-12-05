@@ -1,0 +1,3 @@
+# Vendored plugins keep their upstream-built files byte-identical;
+# trailing whitespace in built output is not a defect to fix here.
+** whitespace=-trailing-space

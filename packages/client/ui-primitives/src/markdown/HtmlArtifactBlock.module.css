@@ -1,0 +1,116 @@
+/* HtmlArtifactBlock: geometry mirrors the CodeBlock card family (12px
+   radius, code-block surface + banner tokens) so the block follows the
+   active skin's theme instead of hardcoding colors. */
+
+.block {
+  position: relative;
+  margin: 16px 0;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-markdown-code-block);
+  border-radius: 12px;
+}
+
+.block:not(:last-child) {
+  margin-bottom: 11px;
+}
+
+.banner {
+  background: var(--dsw-alias-markdown-code-block-banner);
+  padding: 9px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: var(--dsw-font-xs-13);
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.title svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.meta {
+  font-size: 10px;
+  opacity: 0.6;
+  white-space: nowrap;
+}
+
+.actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.actionButton {
+  background: none;
+  border: none;
+  padding: 3px;
+  margin: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
+.actionButton:hover {
+  background: rgb(128 128 128 / 0.18);
+}
+
+.actionButton svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chevronUp {
+  transform: rotate(180deg);
+}
+
+.frameWrap,
+.frameWrapExpanded {
+  border-top: 1px solid rgb(128 128 128 / 0.18);
+  transition: height 0.2s ease;
+}
+
+.frameWrap {
+  height: 180px;
+}
+
+.frameWrapExpanded {
+  height: 480px;
+}
+
+.frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+  /* Artifact pages typically assume a white canvas; the frame provides it
+     regardless of the chat surface behind it. */
+  background: #fff;
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}

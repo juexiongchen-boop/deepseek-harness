@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/subsystems/llm-streaming.md
+llm-streaming.md: c88ca68b81003db6ca25f0d679de5c3dd27d29ab
+llm-streaming.zh.md: edb1d52e33a69a7abeb43d86c71697dd1a04fd55
