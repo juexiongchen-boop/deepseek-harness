@@ -246,9 +246,10 @@ window.__ModuleLoader__.load({
       var S = "body[data-ds-skin='" + LIGHT_SKIN_ID + "']";
       var MASK = 'linear-gradient(to top, transparent 18.75%, #000 81.25%)';
       return [
-        '/* 关闭官方与旧版圆斑阵列，改由真实 DOM 液态层接管 */',
-        S + ' .AmGqDq_logoRow::before,',
-        S + ' .AmGqDq_logoRow::after {',
+        '/* 关闭官方与旧版圆斑阵列，改由真实 DOM 液态层接管。',
+        '   只依赖 clock-liquid effect 写入的稳定类名，不追 CSS Module 哈希。 */',
+        S + ' .dsh-pixterm-clock-liquid-row::before,',
+        S + ' .dsh-pixterm-clock-liquid-row::after {',
         '  animation: none !important;',
         '  opacity: 0 !important;',
         '}',
@@ -2467,9 +2468,11 @@ window.__ModuleLoader__.load({
 
       // 3c. pixterm（浅色）专属时钟液态层：四个有机色体持续变形并交叠，
       //     CSS gooey 滤波把接触区粘成连续液体。只在浅色皮肤挂载，切肤即移除。
+      //     行级稳定类同时负责关闭 shell 旧极光；不得改用易变的 CSS Module 哈希。
       ctx.effect(function () {
         if (typeof document === "undefined") return function () {};
         var LIQUID_CLASS = "dsh-pixterm-clock-liquid";
+        var LIQUID_ROW_CLASS = "dsh-pixterm-clock-liquid-row";
         var row = null, layer = null;
 
         function findRow() {
@@ -2479,6 +2482,7 @@ window.__ModuleLoader__.load({
 
         function teardown() {
           if (layer && layer.parentNode) layer.parentNode.removeChild(layer);
+          if (row) row.classList.remove(LIQUID_ROW_CLASS);
           row = null;
           layer = null;
         }
@@ -2490,6 +2494,7 @@ window.__ModuleLoader__.load({
           if (next === row && layer && layer.parentNode === row) return;
           teardown();
           row = next;
+          row.classList.add(LIQUID_ROW_CLASS);
           layer = document.createElement("div");
           layer.className = LIQUID_CLASS;
           layer.setAttribute("aria-hidden", "true");

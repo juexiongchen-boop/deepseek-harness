@@ -406,6 +406,14 @@ Google Fonts 导入（`Press+Start+2P` + `VT323`），离线自动回退等宽�
 
 暗色对应规则：平按钮 + hover 抬升；选中页签/会话 = `#7EA6F5` 文字 + 8% 白底；弹窗选中行 = `#3268E2` 整行蓝底。
 
+## 6.1 浅色时钟行液态背景（pixterm EXCLUSIVE）
+
+- **唯一背景**：白底 + 高明度低饱和蓝 `#9DB8E8` 与浅青 `#B8E2E5`；四个有机色体持续 `clip-path` 形变、位移并交叠，辅以方向性低透明拖影。
+- **柔化参数**：液态层 `filter: blur(12px) contrast(8) blur(7px) opacity(.58)`；底部渐隐 `mask-image: linear-gradient(to top, transparent 18.75%, #000 81.25%)`。
+- **层级与布局**：液态层 `z-index:0`、时钟内容在上层；只装饰背景，不改变时钟行尺寸、文本位置、待办间距或折叠按钮。
+- **稳定挂载钩子**：`clock-liquid` effect 找到时钟行后写入 `.dsh-pixterm-clock-liquid-row` 并插入 `.dsh-pixterm-clock-liquid`；`buildLightExtras()` 只通过这个稳定类关闭行 `::before / ::after` 的旧极光。禁止改用 `.AmGqDq_logoRow` 等会随构建变化的 CSS Module 哈希。
+- **退出闭环**：切到非浅色皮肤或 effect 清理时，同时移除液态层与行级稳定类；深色 `canvas.dsh-pixterm-clock-flow` 及其他皮肤原生背景不受影响。
+
 ---
 
 ## 7. 暗色专属背景层（pixterm-dark EXCLUSIVE）
