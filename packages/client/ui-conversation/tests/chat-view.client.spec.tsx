@@ -808,10 +808,13 @@ describe('ChatView', () => {
         partial: null,
       })
     })
-    // The earlier step is now a stage-summary row: its full Markdown stays
-    // behind a row-level click while the provisional answer streams directly.
+    // Opening the parent process card reveals the earlier step's full Markdown
+    // immediately; its independent summary can still collapse on its own.
     expect(view.container.querySelectorAll('h1')).toHaveLength(1)
     fireEvent.click(view.getByRole('button', { name: /工作过程/ }))
+    expect(view.container.querySelectorAll('h1')).toHaveLength(2)
+    fireEvent.click(view.getByRole('button', { name: /^阶段小结/ }))
+    expect(view.container.querySelectorAll('h1')).toHaveLength(1)
     fireEvent.click(view.getByRole('button', { name: /^阶段小结/ }))
     expect(view.container.querySelectorAll('h1')).toHaveLength(2)
     expect(view.container.querySelector('[data-streaming="true"]')).toBeNull()
@@ -880,7 +883,7 @@ describe('ChatView', () => {
     expect(h.toolOwners.at(-1)?.selectedCallId).toBe('a')
   })
 
-  it('places one process card before the answer and keeps narration in a stage-summary row', () => {
+  it('places one process card before the answer and opens narration as an independent stage summary', () => {
     const h = makeHarness({
       nodes: [
         user(1, 'q'),
@@ -902,14 +905,52 @@ describe('ChatView', () => {
     fireEvent.click(within(turn).getByRole('button', { name: /工作过程 · 全部完成/ }))
     expect(view.getByText('阶段小结')).toBeTruthy()
     expect(view.getByText('阶段结论')).toBeTruthy()
-    expect(view.queryByText('详细过程说明')).toBeNull()
+    expect(view.getByText('详细过程说明')).toBeTruthy()
     const detailKeys = Array.from(turn.querySelectorAll('[data-process-detail-viewport] [data-chat-flow-key]'))
       .map(node => node.getAttribute('data-chat-flow-key'))
     expect(detailKeys).toEqual(['fixture:assistant:2', 'fixture:tool:a'])
 
     fireEvent.click(view.getByRole('button', { name: /阶段小结/ }))
+    expect(view.queryByText('详细过程说明')).toBeNull()
+    expect(view.getByText('阶段结论')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: /阶段小结/ }))
     expect(view.getByText('详细过程说明')).toBeTruthy()
     expect(view.getByText('final answer')).toBeTruthy()
+  })
+
+  it('keeps multiple stage summaries in process order and collapses each one independently', () => {
+    const h = makeHarness({
+      nodes: [
+        user(1, 'q'),
+        assistant(2, '第一段小结\n\n第一段详情'),
+        Object.assign(toolResult(3, 'a'), { turn: 1 }),
+        assistant(4, '第二段小结\n\n第二段详情'),
+        Object.assign(toolResult(5, 'b'), { turn: 1 }),
+        assistant(6, 'final answer'),
+      ],
+      turnEnds: new Map([[1, 6]]),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    const turn = view.container.querySelector('[data-turn-id="1"]') as HTMLElement
+    fireEvent.click(within(turn).getByRole('button', { name: /工作过程 · 全部完成/ }))
+
+    const detailKeys = Array.from(turn.querySelectorAll('[data-process-detail-viewport] [data-chat-flow-key]'))
+      .map(node => node.getAttribute('data-chat-flow-key'))
+    expect(detailKeys).toEqual([
+      'fixture:assistant:2', 'fixture:tool:a', 'fixture:assistant:4', 'fixture:tool:b',
+    ])
+    const summaries = Array.from(turn.querySelectorAll('[data-process-narration]')) as HTMLElement[]
+    expect(summaries).toHaveLength(2)
+    expect(summaries[0]!.textContent).toContain('第一段详情')
+    expect(summaries[1]!.textContent).toContain('第二段详情')
+
+    fireEvent.click(within(summaries[0]!).getByRole('button', { name: /阶段小结/ }))
+    expect(summaries[0]!.textContent).not.toContain('第一段详情')
+    expect(summaries[1]!.textContent).toContain('第二段详情')
+
+    fireEvent.click(within(turn).getByRole('button', { name: /工作过程 · 全部完成/ }))
+    expect(view.queryByText('第一段小结')).toBeNull()
+    expect(view.queryByText('第二段小结')).toBeNull()
   })
 
   it('hands running calls to a live Tool group (behind the expanded live card)', () => {

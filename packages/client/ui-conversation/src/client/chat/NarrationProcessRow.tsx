@@ -5,15 +5,15 @@ import css from './NarrationProcessRow.module.css'
 
 /**
  * A confirmed mid-turn assistant text step. It keeps its original process
- * position, previews one outline line, and reveals the original content only
- * after an explicit row-level click.
+ * position and opens its full content with the parent process card. Readers
+ * can still collapse this independent summary without affecting sibling rows.
  */
 export function NarrationProcessRow({ outline, children, t }: {
   outline: string
   children: ReactNode
   t: ChatViewSlotProps['t']
 }): ReactNode {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(true)
   return (
     <div className={css.root} data-process-narration="">
       <DisclosureRow

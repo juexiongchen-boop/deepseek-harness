@@ -44,6 +44,9 @@
 }
 
 .viewport {
+  /* Keep this inner scroller's overflow out of ancestor scrollHeight. Layout
+     containment does not impose a size, so the existing 180px cap still wins. */
+  contain: layout;
   max-height: 180px;
   overflow-y: auto;
   border-top: 1px solid var(--dsw-alias-border-l1);
