@@ -51,6 +51,8 @@ A root belongs to one encoding. Startup discovery and targeted lookup reject the
 
 The plugin copies frozen session events into one controller per live session. The first pending event starts the configured fixed batching window, and later events join without resetting it. Expiry starts one durable append; events admitted during that write form a separately bounded follow-up batch. `session/flush` cancels the wait and drains current and pending batches. A per-session cursor prevents resumed sessions from re-appending stored events, and live sessions are seeded when the plugin loads. The owning backend instance serializes operations for one session; disposal drains every retained controller before teardown. Every logical event remains present: batching only lets one compressed frame or raw fsync carry more records.
 
+The backend takes an operating-system lock on the transcript during append or crash repair. The operating system releases it when the operation ends or the process exits. DSH does not create or consult a `.writer.lock` file. Stop processes running the sidecar-based backend before switching versions on a shared session root. If another process has advanced the transcript, reload the session before retrying the write.
+
 ## Model Experience
 
 ### Resumed conversation history

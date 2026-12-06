@@ -782,9 +782,6 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
   })
 
   it('refuses a stale-cursor append after another writer advanced the log (no overlap corruption)', async () => {
-    // Advance the durable artifact directly so this test reaches the SECOND
-    // line of defense; a normal second backend is correctly stopped by B1's
-    // writer lock before it can append.
     const m = meta('stale-cursor')
     const backend = ctx.sessionPersistence as JsonlSessionPersistence
     await ctx.sessionPersistence.create(m)

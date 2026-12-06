@@ -66,10 +66,13 @@ async function fail(error) {
 
 process.on('message', (raw) => {
   void (async () => {
-    if (raw.type === 'append') {
-      await ctx.sessionPersistence.append(id, turn(2, 2))
-      send({ type: 'appended', pid: process.pid })
-      return
+    if (raw.type === 'hold-write') {
+      const persistence = ctx.sessionPersistence
+      persistence.encodeEventBatch = async () => {
+        send({ type: 'holding-write' })
+        await new Promise(() => {})
+      }
+      await persistence.append(id, turn(2, 2))
     }
     if (raw.type === 'dispose') {
       await dispose()

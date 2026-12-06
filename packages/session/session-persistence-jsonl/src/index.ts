@@ -13,7 +13,7 @@ import { open, mkdir, readFile, readdir, realpath, link, rm, stat, truncate } fr
 import { dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { scheduler } from 'node:timers/promises'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import {
   DEFAULT_PREPARED_SESSION_CACHE_SIZE, DEFAULT_WRITE_BATCH_MAX_DELAY_MS, MAX_WRITE_BATCH_DELAY_MS,
   SessionPersistence, SessionPersistenceRevision, PersistenceCoordinator, SessionFormatUnsupportedError,
@@ -32,13 +32,7 @@ import {
   compressZstdFrame, createZstdFrameDecoder, decompressZstdFrame, decompressZstdPrefix, scanZstdFrames,
 } from './zstd.ts'
 import { ensureDurableDirectoryWin32, publishNewFileWin32 } from './win32.ts'
-import {
-  acquireWriterLock,
-  reclaimDeadWriterLocksAcrossRoot,
-  releaseWriterLock,
-  type WriterLockOutcome,
-  type WriterLockOwnership,
-} from './writer-lock.ts'
+import { withLogWrite } from './log-write.ts'
 
 export type { JsonlCompression } from './format.ts'
 
@@ -94,6 +88,7 @@ export interface Config {
 interface JsonlTornMarker {
   truncateTo: number
   recoveredEvents: SessionEvent[]
+  revision: PersistenceRevision
 }
 
 interface FileRevisionIdentity {
@@ -152,24 +147,7 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
   private compression: JsonlCompression
   private coordinator: PersistenceCoordinator<JsonlTornMarker>
   private rootEncodingCheck: Promise<void> | undefined
-  /**
-   * Per-log revision this instance last observed durably (its own writes and
-   * its stable reads). appendLines refuses to write when the file moved past
-   * this baseline: another writer (a second process, or a leaked HMR
-   * generation whose coordinator still holds the old in-memory cursor)
-   * advanced the log, and appending from this instance's stale cursor would
-   * OVERLAP already-committed events with duplicate seqs — the exact
-   * committed-region corruption every later cold read rejects.
-   */
-  private appendBaselines = new Map<string, PersistenceRevision>()
-  /**
-   * Session directories whose writer lock this backend generation holds, keyed
-   * by directory and carrying the exact release credential. A same-pid remnant
-   * from another generation is NOT releasable: ownerId and processStart must
-   * both match the published lock.
-   */
-  private writeLocks = new Map<string, WriterLockOwnership>()
-  private readonly writerOwnerId = randomUUID()
+  private appendBaselines = new Map<string, { revision: PersistenceRevision; nextSeq: number }>()
 
   constructor(ctx: Context, public config: Config) {
     super(ctx)
@@ -183,66 +161,10 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     this.packChunks = config.packChunks ?? DEFAULT_PACK_CHUNKS
     this.compression = config.compression ?? DEFAULT_COMPRESSION
     this.assertUsableRoot()
-    // Boot-time reclamation removes only conclusively dead/recycled holders.
-    // The sweep never acquires a replacement lock for itself. Live, legacy,
-    // unknown and malformed locks stay byte-for-byte untouched; lock age is not
-    // evidence of death. First durable write still performs atomic acquisition.
-    void reclaimDeadWriterLocksAcrossRoot(this.root).catch(() => {})
     this.coordinator = new PersistenceCoordinator<JsonlTornMarker>(this.ctx, this, {
       preparedSessionCacheSize,
       writeBatchMaxDelayMs,
     })
-    // Best-effort exact-generation release on plugin unload; a crash leaves a
-    // remnant for a later dead-pid/token-mismatch reclamation.
-    this.ctx.effect(() => async () => {
-      const locks = [...this.writeLocks]
-      this.writeLocks.clear()
-      await Promise.all(locks.map(([dir, ownership]) => releaseWriterLock(dir, ownership).catch(() => {})))
-    }, 'session-persistence-jsonl: release session writer locks')
-  }
-
-  /**
-   * Assert this backend generation owns the session's writer lock before any
-   * durable write. Unknown identity is reported as unknown — never as a live
-   * dsh instance — and has no age-based escape hatch.
-   */
-  private async assertWriteOwnership(meta: SessionHeader): Promise<void> {
-    const dir = sessionDir(this.root, meta.cwd, meta.id)
-    if (this.writeLocks.has(dir)) return
-    let outcome: WriterLockOutcome
-    try {
-      outcome = await acquireWriterLock(dir, { ownerId: this.writerOwnerId })
-    } catch (error) {
-      throw new Error(
-        `session "${meta.id}" cannot safely acquire its writer lock in "${dir}": `
-        + 'this process could not establish a verifiable native start identity',
-        { cause: error },
-      )
-    }
-    if (outcome.kind === 'held') {
-      this.writeLocks.set(dir, {
-        ownerId: outcome.holder.ownerId,
-        processStart: outcome.holder.processStart,
-      })
-      return
-    }
-
-    const holder = outcome.holder
-    const pid = holder?.pid ?? 'unknown'
-    const acquiredAt = holder?.acquiredAt ?? 'unknown'
-    const explanation: Record<typeof outcome.reason, string> = {
-      live: 'a live pid has the same exact process-start token; this does not assert that the process is dsh',
-      unknown: 'the holder identity could not be verified; lock age is never sufficient evidence of death',
-      legacy: 'the legacy lock lacks a processStart/ownerId pair, so a live pid cannot prove the acquisition',
-      invalid: 'the lock payload is malformed, unreadable, or carries invalid identity fields',
-    }
-    throw new Error(
-      `session "${meta.id}" log is write-locked at "${outcome.path}" `
-      + `(holder pid ${pid}, acquiredAt ${acquiredAt}): ${explanation[outcome.reason]}. `
-      + (outcome.diagnostic === undefined ? '' : outcome.diagnostic + '. ')
-      + 'Refusing to write or steal the lock. Use the confirmed owning process, close it cleanly, '
-      + 'or remove this lock manually only after verifying that no writer is alive',
-    )
   }
 
   // Each backend keeps the typed service API beside its storage hooks;
@@ -395,10 +317,7 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     signal?: AbortSignal,
   ): Promise<StoredPrefix<JsonlTornMarker>> {
     const { buffer, revision } = await this.readStableFile(path, signal)
-    // A stable read is this instance's freshest durable observation: it
-    // re-baselines the append guard after external advances (repair, reload).
-    this.appendBaselines.set(path, revision)
-    let prefix: Omit<StoredPrefix<JsonlTornMarker>, 'revision'>
+    let prefix: Omit<StoredPrefix<Omit<JsonlTornMarker, 'revision'>>, 'revision'>
     try {
       if (this.compression === 'zstd') {
         prefix = await this.readZstdPrefix(buffer, signal)
@@ -426,14 +345,20 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     signal?.throwIfAborted()
     await this.assertStoredIdentity(path, prefix.meta, expectedId, signal)
     signal?.throwIfAborted()
-    return { ...prefix, revision }
+    this.appendBaselines.set(path, { revision, nextSeq: prefix.events.length })
+    return {
+      meta: prefix.meta,
+      events: prefix.events,
+      revision,
+      ...(prefix.tornMarker === undefined ? {} : { tornMarker: { ...prefix.tornMarker, revision } }),
+    }
   }
 
   /** Decode complete frames and retain complete JSONL records from a torn final frame. */
   private async readZstdPrefix(
     buffer: Buffer,
     signal?: AbortSignal,
-  ): Promise<Omit<StoredPrefix<JsonlTornMarker>, 'revision'>> {
+  ): Promise<Omit<StoredPrefix<Omit<JsonlTornMarker, 'revision'>>, 'revision'>> {
     signal?.throwIfAborted()
     const { frames, tornStart } = scanZstdFrames(buffer)
     signal?.throwIfAborted()
@@ -507,32 +432,28 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
   async appendBatch(meta: SessionHeader, events: readonly SessionEvent[], isMaterialized: boolean): Promise<void> {
     await this.ensureRootEncoding()
     if (!isMaterialized) {
-      // 惰性物化下会话目录可能尚不存在；写锁需要目录在，mkdir 幂等
-      await mkdir(sessionDir(this.root, meta.cwd, meta.id), { recursive: true })
-    }
-    // 首次 durable 写统一在此确权（物化与追加同口径），repair/appendLines
-    // 内部的断言兜底 commitRepair 等不经 appendBatch 的直调路径
-    await this.assertWriteOwnership(meta)
-    if (isMaterialized) {
-      await this.appendLines(meta, events)
-    } else {
       await this.materialize(meta, events)
+      return
     }
+    const path = logPath(this.root, meta.cwd, meta.id, this.compression)
+    await this.writeExistingLog(meta, path, events, undefined, async () => {
+      await this.appendLines(path, events)
+    })
   }
 
-  /**
-   * Make a crash repair durable: truncate a torn tail, restore complete events
-   * decoded from it, then append synthetic closers. Two fsync'd steps — the seam
-   * does not require this to be atomic.
-   */
+  /** Repair a torn tail and commit recovered events and synthetic closers under one exclusive write. */
   async commitRepair(
     meta: SessionHeader,
     tornMarker: JsonlTornMarker | undefined,
     closers: readonly SessionEvent[],
   ): Promise<void> {
-    if (tornMarker !== undefined) await this.repair(meta, tornMarker.truncateTo)
     const repairedEvents = [...(tornMarker?.recoveredEvents ?? []), ...closers]
-    if (repairedEvents.length > 0) await this.appendLines(meta, repairedEvents)
+    if (tornMarker === undefined && repairedEvents.length === 0) return
+    const path = logPath(this.root, meta.cwd, meta.id, this.compression)
+    await this.writeExistingLog(meta, path, repairedEvents, tornMarker, async () => {
+      if (tornMarker !== undefined) await this.repair(path, tornMarker.truncateTo)
+      if (repairedEvents.length > 0) await this.appendLines(path, repairedEvents)
+    })
   }
 
   /** List valid unique stored sessions' metadata (header line only — no full-log parse). */
@@ -615,8 +536,11 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     } else {
       await this.materializePosix(project, dir, finalPath, meta.id, content)
     }
-    // Own publication committed: baseline the append guard for later batches.
-    this.appendBaselines.set(finalPath, fileRevision(await stat(finalPath, { bigint: true })))
+    const identity = await stat(finalPath, { bigint: true })
+    // A writer can append as soon as the name is published.
+    if (identity.size === BigInt(Buffer.byteLength(content))) {
+      this.appendBaselines.set(finalPath, { revision: fileRevision(identity), nextSeq: events.length })
+    }
   }
 
   /* v8 ignore start -- Windows uses the Win32 durable-publish path; POSIX coverage exercises this peer. */
@@ -737,46 +661,49 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
   }
   /* v8 ignore stop */
 
-  /**
-   * Append and fsync event lines. On a partial write or sync failure, restore the
-   * previous size before rethrowing because the unchanged cursor will retry the
-   * batch; leaving partial bytes would create duplicate sequence numbers.
-   */
-  private async appendLines(meta: SessionHeader, events: readonly SessionEvent[]): Promise<void> {
-    await this.assertWriteOwnership(meta)
-    const content = await this.encodeEventBatch(events)
-    const path = logPath(this.root, meta.cwd, meta.id, this.compression)
-    // Stale-cursor guard: refuse when the durable log moved since this
-    // instance's last observation. Overlapping committed seqs is unrecoverable
-    // corruption; a loud refusal lets the owner reload and continue cleanly.
+  private async writeExistingLog(
+    meta: SessionHeader,
+    path: string,
+    events: readonly SessionEvent[],
+    tornMarker: JsonlTornMarker | undefined,
+    write: () => Promise<void>,
+  ): Promise<void> {
     const baseline = this.appendBaselines.get(path)
-    if (baseline !== undefined) {
-      let current: PersistenceRevision | undefined
-      let statCause: unknown
-      try {
-        current = fileRevision(await stat(path, { bigint: true }))
-      } catch (error: unknown) {
-        if (!isENOENT(error)) throw error
-        statCause = error
-      }
-      if (current !== baseline) {
-        const fromSeq = events[0]?.seq ?? 0
-        throw new SessionStaleCursorError(
-          `session "${meta.id}" log was modified by another writer since this backend last observed it: `
-          + `refusing to append ${events.length} event(s) from seq ${events[0]?.seq} with a stale cursor, `
-          + 'which would overlap committed events; reload the session from the durable log before appending again',
-          {
-            sessionId: meta.id,
-            fromSeq,
-            toSeq: events.at(-1)?.seq ?? fromSeq + events.length - 1,
-            eventCount: events.length,
-            expectedRevision: baseline,
-            ...current === undefined ? {} : { observedRevision: current },
-            ...statCause === undefined ? {} : { cause: statCause },
-          },
-        )
-      }
+    const expectedRevision = tornMarker?.revision ?? baseline?.revision
+    if (expectedRevision === undefined) {
+      throw new Error('Reload the session from the durable log before writing: ' + path)
     }
+    const fromSeq = events[0]?.seq ?? baseline?.nextSeq ?? 0
+    const staleCursor = (observedRevision?: PersistenceRevision, cause?: unknown) => new SessionStaleCursorError(
+      'session "' + meta.id + '" log was modified by another writer since this backend last observed it. '
+      + 'Reload the session from the durable log before writing again.',
+      {
+        sessionId: meta.id,
+        fromSeq,
+        toSeq: events.at(-1)?.seq ?? fromSeq,
+        eventCount: events.length,
+        expectedRevision,
+        ...(observedRevision === undefined ? {} : { observedRevision }),
+        ...(cause === undefined ? {} : { cause }),
+      },
+    )
+    try {
+      await withLogWrite(path, async () => {
+        const observedRevision = fileRevision(await stat(path, { bigint: true }))
+        if (expectedRevision !== observedRevision || (tornMarker === undefined && fromSeq !== baseline?.nextSeq)) {
+          throw staleCursor(observedRevision)
+        }
+        await write()
+      })
+    } catch (error) {
+      if (isENOENT(error)) throw staleCursor(undefined, error)
+      throw error
+    }
+  }
+
+  /** Append and fsync under an exclusive write, restoring the previous size on failure. */
+  private async appendLines(path: string, events: readonly SessionEvent[]): Promise<void> {
+    const content = await this.encodeEventBatch(events)
     const handle = await open(path, 'a')
     let closed = false
     const closeAppendHandle = async (): Promise<void> => {
@@ -803,7 +730,10 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
       await closeAppendHandle()
     }
     // Own write committed: the new tail revision is this instance's baseline.
-    this.appendBaselines.set(path, fileRevision(await stat(path, { bigint: true })))
+    this.appendBaselines.set(path, {
+      revision: fileRevision(await stat(path, { bigint: true })),
+      nextSeq: (events.at(-1)?.seq ?? -1) + 1,
+    })
   }
 
   private async rollbackAppend(path: string, size: number): Promise<void> {
@@ -814,15 +744,18 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     } finally {
       await handle.close()
     }
-    // The rollback truncate rewrote the file itself: re-baseline so the
-    // retried batch does not trip the stale-cursor guard on our own mtime change.
-    this.appendBaselines.set(path, fileRevision(await stat(path, { bigint: true })))
+    await this.refreshAppendRevision(path)
   }
 
-  /** Truncate the log file to `offset` bytes and fsync (discard the crash tail). */
-  private async repair(meta: SessionHeader, offset: number): Promise<void> {
-    await this.assertWriteOwnership(meta)
-    const path = logPath(this.root, meta.cwd, meta.id, this.compression)
+  private async refreshAppendRevision(path: string): Promise<void> {
+    const baseline = this.appendBaselines.get(path)
+    if (baseline !== undefined) {
+      this.appendBaselines.set(path, { ...baseline, revision: fileRevision(await stat(path, { bigint: true })) })
+    }
+  }
+
+  /** Truncate and fsync a torn tail under an exclusive write. */
+  private async repair(path: string, offset: number): Promise<void> {
     await truncate(path, offset)
     const handle = await open(path, 'r+')
     try {
@@ -830,8 +763,7 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     } finally {
       await handle.close()
     }
-    // Own truncation committed: re-baseline for the closer events appended next.
-    this.appendBaselines.set(path, fileRevision(await stat(path, { bigint: true })))
+    await this.refreshAppendRevision(path)
   }
 
   // --- discovery helpers ---

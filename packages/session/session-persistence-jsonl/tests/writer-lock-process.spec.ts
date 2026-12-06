@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { fork, type ChildProcess } from 'node:child_process'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -135,61 +135,43 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
 
-describe(`real dual-process JSONL writer lock (${production ? 'production lib' : 'source'})`, () => {
-  it('keeps a >1h live lock, fences contender dispose, and lets A continue zstd appends', { timeout: 40_000 }, async () => {
+describe('cross-process JSONL writes (' + (production ? 'production lib' : 'source') + ')', () => {
+  it('resumes while the previous writer is alive and ignores a legacy sidecar', { timeout: 40_000 }, async () => {
     const root = await newRoot()
     const writer = startFixture('writer', root)
-    const readyPromise = waitForMessage(writer, 'ready')
-    const ready = await readyPromise
+    const ready = await waitForMessage(writer, 'ready')
     expect(ready.entry).toBe(backendEntry)
-    const path = lockPath(root)
-    const holder = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
-    expect(holder.pid).toBe(ready.pid)
-    expect(typeof holder.ownerId).toBe('string')
-    expect(typeof holder.acquiredAt).toBe('number')
-    expect(typeof holder.processStart).toBe('string')
-    // Make the verified live lock 25h old without changing its acquisition identity.
-    holder.acquiredAt = Date.now() - 25 * 60 * 60 * 1000
-    await writeFile(path, JSON.stringify(holder))
-    const before = await readFile(path, 'utf8')
-
-    const contender = startFixture('contender', root)
-    const contended = await waitForMessage(contender, 'contended')
-    expect(contended.message).toContain(`holder pid ${String(ready.pid)}`)
-    expect(contended.message).toContain('same exact process-start token')
-    expect(contended.message).not.toContain('write-locked by another live dsh')
-    await waitForClose(contender)
-    // Contender disposal had no owner credential for A and left the lock intact.
-    expect(await readFile(path, 'utf8')).toBe(before)
-
-    const appended = waitForMessage(writer, 'appended')
-    writer.child.send({ type: 'append' })
-    await appended
+    await expect(stat(lockPath(root))).rejects.toMatchObject({ code: 'ENOENT' })
+    await writeFile(lockPath(root), 'legacy sidecar')
+    const nextWriter = startFixture('takeover', root)
+    await waitForMessage(nextWriter, 'took-over')
+    await waitForClose(nextWriter)
+    await verifyContiguousLog(root)
     const disposed = waitForMessage(writer, 'disposed')
     writer.child.send({ type: 'dispose' })
     await disposed
     await waitForClose(writer)
-    await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' })
-    await verifyContiguousLog(root)
   })
 
-  it('reclaims a crashed real process lock and preserves contiguous zstd seqs', { timeout: 40_000 }, async () => {
+  it('rejects overlapping writers and resumes after the active writer crashes', { timeout: 40_000 }, async () => {
     const root = await newRoot()
     const writer = startFixture('writer', root)
     await waitForMessage(writer, 'ready')
-    const path = lockPath(root)
-    const holder = JSON.parse(await readFile(path, 'utf8')) as { pid: number }
-    expect(holder.pid).toBe(writer.child.pid)
+    const holding = waitForMessage(writer, 'holding-write')
+    writer.child.send({ type: 'hold-write' })
+    await holding
 
+    const contender = startFixture('contender', root)
+    const contended = await waitForMessage(contender, 'contended')
+    expect(contended.message).toContain('Cannot acquire exclusive session log write')
+    await waitForClose(contender)
     writer.child.kill('SIGKILL')
     await waitForClose(writer)
-    // Crash bypassed dispose, so the exact old holder remains for the next process.
-    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ pid: holder.pid })
 
-    const takeover = startFixture('takeover', root)
-    await waitForMessage(takeover, 'took-over')
-    await waitForClose(takeover)
-    await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' })
+    const nextWriter = startFixture('takeover', root)
+    await waitForMessage(nextWriter, 'took-over')
+    await waitForClose(nextWriter)
+    await expect(stat(lockPath(root))).rejects.toMatchObject({ code: 'ENOENT' })
     await verifyContiguousLog(root)
   })
 })

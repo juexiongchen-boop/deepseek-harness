@@ -16,35 +16,9 @@ import { join, parse, resolve, toNamespacedPath } from 'node:path'
 
 type MoveFileExW = (existing: string, replacement: string, flags: number) => number
 type GetLastError = () => number
-type NativeProcessHandle = bigint
-type OpenProcess = (desiredAccess: number, inheritHandle: number, pid: number) => NativeProcessHandle | null
-type GetProcessTimes = (
-  process: NativeProcessHandle,
-  creationTime: Buffer,
-  exitTime: Buffer,
-  kernelTime: Buffer,
-  userTime: Buffer,
-) => number
-type CloseHandle = (handle: NativeProcessHandle) => number
-
 interface Win32Bindings {
   moveFileExW: MoveFileExW
   getLastError: GetLastError
-  openProcess: OpenProcess
-  getProcessTimes: GetProcessTimes
-  closeHandle: CloseHandle
-}
-
-/** Native OpenProcess/GetProcessTimes failure with its exact Win32 evidence. */
-export class Win32ProcessStartError extends Error {
-  constructor(
-    readonly syscall: 'OpenProcess' | 'GetProcessTimes' | 'CloseHandle',
-    readonly win32Code: number,
-    readonly pid: number,
-  ) {
-    super(`${syscall} failed for pid ${pid} (Win32 ${win32Code})`)
-    this.name = 'Win32ProcessStartError'
-  }
 }
 
 interface Win32ErrnoException extends NodeJS.ErrnoException {
@@ -53,7 +27,6 @@ interface Win32ErrnoException extends NodeJS.ErrnoException {
 }
 
 const MOVEFILE_WRITE_THROUGH = 0x00000008
-const PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000
 const ERROR_FILE_NOT_FOUND = 2
 const ERROR_PATH_NOT_FOUND = 3
 const ERROR_ACCESS_DENIED = 5
@@ -72,13 +45,6 @@ async function win32(): Promise<Win32Bindings> {
   bindings = {
     moveFileExW: kernel32.func('__stdcall', 'MoveFileExW', 'int', ['str16', 'str16', 'uint']) as MoveFileExW,
     getLastError: kernel32.func('__stdcall', 'GetLastError', 'uint', []) as GetLastError,
-    openProcess: kernel32.func(
-      '__stdcall', 'OpenProcess', 'void *', ['uint32', 'int', 'uint32'],
-    ) as OpenProcess,
-    getProcessTimes: kernel32.func(
-      '__stdcall', 'GetProcessTimes', 'int', ['void *', 'void *', 'void *', 'void *', 'void *'],
-    ) as GetProcessTimes,
-    closeHandle: kernel32.func('__stdcall', 'CloseHandle', 'int', ['void *']) as CloseHandle,
   }
   return bindings
 }
@@ -112,46 +78,6 @@ function win32Error(syscall: string, win32Code: number, path: string, dest: stri
   error.dest = dest
   error.win32Code = win32Code
   return error
-}
-
-/**
- * Read a process creation FILETIME through a real OpenProcess handle.
- * Four eight-byte buffers match the four LPFILETIME ABI arguments; creation
- * uses two uint32 reads and bigint assembly, so no 64-bit bit passes through a
- * JavaScript number. The handle is closed on success and every failure path.
- */
-export async function readWin32ProcessStart(pid: number): Promise<string> {
-  const api = await win32()
-  const processHandle = api.openProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
-  if (processHandle === null || processHandle === 0n) {
-    throw new Win32ProcessStartError('OpenProcess', api.getLastError(), pid)
-  }
-
-  let failure: unknown
-  try {
-    const creationTime = Buffer.alloc(8)
-    const exitTime = Buffer.alloc(8)
-    const kernelTime = Buffer.alloc(8)
-    const userTime = Buffer.alloc(8)
-    if (api.getProcessTimes(processHandle, creationTime, exitTime, kernelTime, userTime) === 0) {
-      throw new Win32ProcessStartError('GetProcessTimes', api.getLastError(), pid)
-    }
-    const filetime = (BigInt(creationTime.readUInt32LE(4)) << 32n)
-      | BigInt(creationTime.readUInt32LE(0))
-    if (filetime === 0n) throw new Win32ProcessStartError('GetProcessTimes', 0, pid)
-    return `win32-filetime:${filetime.toString()}`
-  } catch (error) {
-    failure = error
-    throw error
-  } finally {
-    if (api.closeHandle(processHandle) === 0) {
-      const closeError = new Win32ProcessStartError('CloseHandle', api.getLastError(), pid)
-      if (failure !== undefined) {
-        throw new AggregateError([failure, closeError], `failed to read and close process identity for pid ${pid}`)
-      }
-      throw closeError
-    }
-  }
 }
 
 function isENOENT(error: unknown): boolean {
