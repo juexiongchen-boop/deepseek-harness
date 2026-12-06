@@ -8,6 +8,14 @@
   background: color-mix(in srgb, var(--dsw-static-deepseek-500) 4%, var(--dsw-alias-bg-layer-1));
 }
 
+/* Broad skin resets also target root-like class names with !important. Keep
+   the independent narration boundary explicit without editing the skin. */
+:global(body[data-ds-skin]) .root[data-process-narration] {
+  border: 1px solid var(--dsw-alias-border-l1) !important;
+  border-left: 2px solid var(--dsw-static-deepseek-500) !important;
+  border-radius: 8px !important;
+}
+
 .row {
   position: relative;
   height: auto;

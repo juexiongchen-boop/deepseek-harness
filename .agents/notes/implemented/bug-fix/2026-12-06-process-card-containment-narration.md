@@ -14,6 +14,8 @@ Add `contain: layout` only to the process-detail viewport. This prevents nested 
 
 Keep each narration step in its original process seat, render it as an independent visual block, and initialize its disclosure to open. Readers can collapse one summary without affecting sibling summaries or the parent process card. No message protocol, ordering, or scroll-follow logic changes.
 
+An attribute-scoped component counter-rule preserves the block border and radius under pixterm's broad `!important` resets without modifying the skin plugin.
+
 ## Alternatives considered
 
 - **Contain the whole process card.** This also stopped the leak but created a broader layout boundary than necessary.
@@ -29,3 +31,4 @@ The inner list can continue growing and scrolling while the chat root's `scrollH
 - Real sandbox running-turn checks: 20/20 passed, including simulated growth, independent collapse, and mobile overflow.
 - History, completed-turn, tool-detail, and legacy empty-seat checks: 10/10 passed.
 - Full host, client, and web builds passed; the generated bundle contains `contain: layout`, the narration block styles, and `useState(true)`.
+- Actual 3080 pixterm checks: 20/20 passed, including computed 2px left border and 8px radius; the final chat-view file also passed 50/50 tests.
