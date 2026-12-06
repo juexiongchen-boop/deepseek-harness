@@ -430,4 +430,20 @@ export interface SessionsApi {
    */
   resume(request: RpcRequest<{ sessionId: SessionId }>): Promise<RpcResponse<{ resumed: true }>>
 
+  /**
+   * Reads the retained old-outbox events for one exact recovery generation.
+   * Event bodies are returned only on this explicit same-session request; they
+   * never ride the transient recovery broadcast.
+   */
+  recoveryDetails(request: RpcRequest<{ sessionId: SessionId; epoch: number }>):
+  Promise<RpcResponse<{ events: SessionEvent[] }>>
+
+  /**
+   * Acknowledges that the user reviewed the old outbox tail for this exact
+   * recovery generation. The Host emits `ready`; a successful RPC alone does
+   * not authorize the client to invent that state transition locally.
+   */
+  recoveryAcknowledge(request: RpcRequest<{ sessionId: SessionId; epoch: number }>):
+  Promise<RpcResponse<{ acknowledged: true }>>
+
 }

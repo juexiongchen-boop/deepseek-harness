@@ -57,6 +57,10 @@ export interface IConversation {
    * @returns completion; failures reject with the host business code.
    */
   resume(): Promise<void>
+  /** Pull the retained outbox for one recovery epoch. */
+  recoveryDetails(epoch: number): ReturnType<SessionFace['recoveryDetails']>
+  /** Acknowledge the reviewed old tail for one recovery epoch. */
+  recoveryAcknowledge(epoch: number): ReturnType<SessionFace['recoveryAcknowledge']>
   /**
    * Pull one older history page for the scoped session.
    * @returns completion of the page pull.
@@ -336,6 +340,16 @@ export class ConversationController extends Service implements IConversation {
     const session = this.scopedSession('resume')
     const result = await session.resumeTurn()
     if (!result.ok) throw new Error(`conversation.resume failed: ${result.error.code}: ${result.error.message}`)
+  }
+
+  /** Pull the exact retained outbox for one recovery epoch. */
+  recoveryDetails(epoch: number): ReturnType<SessionFace['recoveryDetails']> {
+    return this.scopedSession('recoveryDetails').recoveryDetails(epoch)
+  }
+
+  /** Acknowledge the reviewed old tail for one recovery epoch. */
+  recoveryAcknowledge(epoch: number): ReturnType<SessionFace['recoveryAcknowledge']> {
+    return this.scopedSession('recoveryAcknowledge').recoveryAcknowledge(epoch)
   }
 
   /** Resolve the caller scope's session face or throw on root contexts. */

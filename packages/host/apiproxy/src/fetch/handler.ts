@@ -29,6 +29,8 @@ import {
   sessionRenameRequestSchema,
   sessionSearchRequestSchema,
   sessionSelectModelRequestSchema,
+  sessionRecoveryDetailsRequestSchema,
+  sessionRecoveryAcknowledgeRequestSchema,
   sessionUpdateQueueRequestSchema,
 } from '../api/sessions.schema.ts'
 import {
@@ -104,6 +106,8 @@ const UNARY_ROUTES: UnaryRoutes = {
   'session.updateQueue': { schema: sessionUpdateQueueRequestSchema, invoke: (api, r) => api.sessions.updateQueue(r) },
   'session.cancel': { schema: sessionCancelRequestSchema, invoke: (api, r) => api.sessions.cancel(r) },
   'session.resume': { schema: sessionResumeRequestSchema, invoke: (api, r) => api.sessions.resume(r) },
+  'session.recoveryDetails': { schema: sessionRecoveryDetailsRequestSchema, invoke: (api, r) => api.sessions.recoveryDetails(r) },
+  'session.recoveryAcknowledge': { schema: sessionRecoveryAcknowledgeRequestSchema, invoke: (api, r) => api.sessions.recoveryAcknowledge(r) },
   'subagent.list': { schema: subagentListRequestSchema, invoke: (api, r, signal) => api.subagents.list(r, signal) },
   'subagent.history': { schema: subagentHistoryRequestSchema, invoke: (api, r, signal) => api.subagents.history(r, signal) },
   'subagent.prompt': { schema: subagentPromptRequestSchema, invoke: (api, r, signal) => api.subagents.prompt(r, signal) },

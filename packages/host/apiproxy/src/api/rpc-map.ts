@@ -36,6 +36,8 @@ export interface RpcMethodMap {
   'session.updateQueue': SessionsApi['updateQueue']
   'session.cancel': SessionsApi['cancel']
   'session.resume': SessionsApi['resume']
+  'session.recoveryDetails': SessionsApi['recoveryDetails']
+  'session.recoveryAcknowledge': SessionsApi['recoveryAcknowledge']
   'subagent.list': SubagentsApi['list']
   'subagent.history': SubagentsApi['history']
   'subagent.prompt': SubagentsApi['prompt']

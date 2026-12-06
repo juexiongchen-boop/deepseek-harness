@@ -3,9 +3,10 @@
 // List data never enters zustand; React connects via subscribe/getListSnapshot.
 
 import type {
-  IApiClient, HostFrame, MuxFrame, RpcError, RpcRequest, RpcResult, SessionId,
+  HostFrame, MuxFrame, RpcError, RpcRequest, RpcResult, SessionId,
   SessionSummary, SubagentAddress, SubagentCatalog, JobView, WorkspaceId,
 } from '@deepseek-ai/dsh-api-remotes/client'
+import type { IApiClient } from '@deepseek-ai/dsh-client-connection/client'
 // Value import from the inline-safe wire layer (not the connection plugin):
 // plugin-to-plugin value imports are a bundle purity error.
 import { transportError } from '@deepseek-ai/dsh-host-apiproxy/api'
@@ -76,6 +77,8 @@ type SessionListMutation =
   /** Local first-send flip: the sender clears blank without waiting for a host frame. */
   | { kind: 'engaged'; sessionId: SessionId }
 
+type RecoveryFrame = Extract<MuxFrame, { type: 'session/recovery' }>
+
 /** Stable identity of a frame retained until an uninstantiated Session can consume it. */
 function bufferedRequestKey(envelope: RpcRequest<MuxFrame>): string | undefined {
   const frame = envelope.payload
@@ -114,6 +117,10 @@ export class SessionManager {
    *  sessions never instantiated. Cleared per connection generation — the reopen replay re-adds
    *  still-pending requests — and on session-removed. */
   private readonly pendingInteractions = new Map<SessionId, Map<string, PendingInteractionStatus>>()
+  /** Latest recovery frame per session, retained independently of instantiation and pending buffers. */
+  private readonly recoveryFrames = new Map<SessionId, RpcRequest<RecoveryFrame>>()
+  /** Highest recovery epoch observed per session; old recovered frames have no cleanup authority. */
+  private readonly recoveryEpochs = new Map<SessionId, number>()
   /**
    * Sessions that finished running while not selected — the sidebar's green
    * "done" reminder (manager-owned, survives connection generations; cleared
@@ -301,6 +308,11 @@ export class SessionManager {
           session.handleRunning(child.activity === 'running')
         }
       }
+      // Recovery is a latest-value snapshot, not an answerable interaction.
+      // Replay it after the ordinary pending buffer without manufacturing any
+      // additional Session or merging it into durable history.
+      const recovery = this.recoveryFrames.get(sessionId)
+      if (recovery !== undefined) session.handleMuxEnvelope(recovery.rpcId, recovery.payload)
     }
     return session
   }
@@ -672,6 +684,22 @@ export class SessionManager {
     this.notifier.markDirty()
   }
 
+  /** Drop retired-generation waits while preserving queue and recovery snapshots for later instantiation. */
+  private clearRecoveredInteractions(sessionId: SessionId): void {
+    let changed = this.pendingInteractions.delete(sessionId)
+    const buffered = this.pendingBuffers.get(sessionId)
+    if (buffered !== undefined) {
+      const kept = buffered.filter(item =>
+        item.payload.type !== 'approval/requested' && item.payload.type !== 'question/requested')
+      if (kept.length !== buffered.length) {
+        changed = true
+        if (kept.length === 0) this.pendingBuffers.delete(sessionId)
+        else this.pendingBuffers.set(sessionId, kept)
+      }
+    }
+    if (changed) this.notifier.markDirty()
+  }
+
   // ---- ConnectionController sinks (wired by boot) ----
 
   /**
@@ -683,6 +711,24 @@ export class SessionManager {
   handleMuxEnvelope(envelope: RpcRequest<MuxFrame>): void {
     const frame = envelope.payload
     if (frame.type === 'stream/error') return // Controller already treats this as stream failure
+    if (frame.type === 'session/recovery' || frame.type === 'session/recovered') {
+      const currentEpoch = this.recoveryEpochs.get(frame.sessionId)
+      // A recovered frame is meaningful only beside a known recovery attempt;
+      // lower epochs are stale no-ops with no cleanup or resync authority.
+      if (frame.type === 'session/recovered' && currentEpoch === undefined) return
+      if (currentEpoch !== undefined && frame.epoch < currentEpoch) return
+      if (currentEpoch === undefined || frame.epoch > currentEpoch) {
+        this.recoveryEpochs.set(frame.sessionId, frame.epoch)
+        if (frame.type === 'session/recovered') this.recoveryFrames.delete(frame.sessionId)
+      }
+      if (frame.type === 'session/recovery') {
+        // Keep one latest frame whether or not an instance exists. Ordinary
+        // pendingBuffers remain exclusively approvals/questions/queue.
+        this.recoveryFrames.set(frame.sessionId, envelope as RpcRequest<RecoveryFrame>)
+      } else {
+        this.clearRecoveredInteractions(frame.sessionId)
+      }
+    }
     if (
       frame.type === 'session/event'
       && frame.event.type === 'user/message'
@@ -829,6 +875,8 @@ export class SessionManager {
         }
         this.pendingBuffers.delete(frame.sessionId) // a removed session's buffered frames must not replay on a future instantiation
         this.pendingInteractions.delete(frame.sessionId) // a removed session cannot wait on anyone
+        this.recoveryFrames.delete(frame.sessionId)
+        this.recoveryEpochs.delete(frame.sessionId)
         // Owner disposal already dropped these registry-side, but that lands on
         // the mux stream while this frame rides the host stream, so the two have
         // no relative order. Clearing here makes a detached Activation's rows

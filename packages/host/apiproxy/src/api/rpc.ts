@@ -102,6 +102,8 @@ export interface RpcErrorDetailsMap {
   'subagent-not-resumable': { childSessionId: SessionId }
   'subagent-unauthorized': { childSessionId: SessionId }
   'subagent-delivery-unavailable': { childSessionId: SessionId }
+  'session-recovering': { sessionId: SessionId }
+  'session-recovery-conflict': { sessionId: SessionId }
   'internal': {}
 }
 

@@ -1,216 +1,273 @@
 /**
- * Cross-process writer lock for one session directory. Multiple dsh instances
- * share the sessions root (keyed by cwd, profile-independent), so two live
- * processes can hold the same session and race appends; the stale-cursor
- * append guard catches that only AFTER the file already moved. This lock makes
- * ownership deterministic at the first write attempt: the first writer to
- * publish `.writer.lock` owns the log; every later instance's write is refused
- * loudly naming the holder, and a lock whose holder process died is reclaimed.
- * Publication mirrors materializePosix: tmp-write + sync + link()+unlink(), so
- * readers never observe a partial lock payload.
+ * Cross-process writer lock for one JSONL session directory.
  *
- * Liveness policy (post-2026-10 fix, dead-pid fast path added 2026-10-20):
- * the holder probe answers one of three states —
- *   'dead'    — the pid does not resolve in the kernel's process table. The
- *               holder process is DEFINITIVELY gone (a recycled pid would
- *               still resolve), so the lock is reclaimed immediately,
- *               regardless of age. This is the common crash/kill shape.
- *   'dsh'     — the pid resolves AND the platform's argv probe reports a dsh
- *               marker: a live foreign instance owns the log; writes refuse.
- *   'unknown' — the pid resolves but argv is unreadable or carries no dsh
- *               marker (wmic absent on Windows 11+, /proc denied on POSIX, or
- *               the OS re-used the holder's pid for an unrelated process).
- *               The lock is reclaimed only once its age exceeds LOCK_TTL_MS;
- *               inside the window we refuse so a slow argv probe never causes
- *               a flapping steal.
- * Same-pid residue is treated as "self" and reclaimed on the spot.
+ * Publication is tmp-write + fsync + link(), so readers never observe a partial
+ * payload and two first writers cannot both publish. Reclamation is deliberately
+ * narrower than publication: a lock is removed only after its pid is
+ * conclusively dead or its exact process-start token proves pid reuse. Lock age,
+ * argv contents, WMIC and PowerShell are NEVER ownership evidence.
  *
- * Why the split: the original bug was that process.kill(pid, 0) returns true
- * on Windows for any pid still in the table — including recycled ones — so
- * the lock was never reclaimed when the dsh instance died. The first fix
- * added argv matching plus the TTL gate, but applied the TTL gate to the
- * pid-absent case too: a killed instance's YOUNG lock still blocked writers
- * for up to one hour even though the empty process-table slot is conclusive
- * proof of death. The 'dead' fast path removes that window; the TTL gate
- * remains only for the genuinely ambiguous 'unknown' case, where a recycled
- * pid cannot hold the lock forever even when argv is unreadable.
+ * Every removal re-reads and compares the complete holder tuple (pid,
+ * processStart, ownerId, acquiredAt). This closes the ordinary probe-then-
+ * takeover race, but hard-link + rm is not a strict OS compare-and-delete; the
+ * remaining TOCTOU window is an explicit protocol limitation.
  *
  * @module dsh-session-persistence-jsonl/writer-lock
  */
 
+import { randomBytes, randomUUID } from 'node:crypto'
 import { link, open, readdir, readFile, rm } from 'node:fs/promises'
-import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
-
-/** Payload published inside `.writer.lock`. */
-export interface WriterLockInfo {
-  pid: number
-  /**
-   * Acquisition wall time. Used both for diagnostics AND as a TTL anchor: a
-   * lock older than LOCK_TTL_MS whose holder is not a recognizably-dsh
-   * process is reclaimed (see module doc).
-   */
-  acquiredAt: number
-}
-
-/** Acquisition result: this process holds the lock, or a live foreigner does. */
-export type WriterLockOutcome =
-  | { kind: 'held' }
-  | { kind: 'foreign'; holder: WriterLockInfo }
+import {
+  probeProcessIdentity,
+  type ProbeProcessIdentity,
+  type ProcessIdentityObservation,
+} from './process-identity.ts'
 
 const LOCK_FILENAME = '.writer.lock'
+const MAX_LOCK_TRANSITIONS = 8
 
-/** How old a lock may be (with a non-dsh holder) before we reclaim anyway. */
-const LOCK_TTL_MS = 60 * 60 * 1000 // 1h — short enough to free dead locks within one tooling session,
-// long enough that slow argv probes / OS GC pauses never cause a flapping steal.
-
-const DSH_ARGV_MARKERS = ['dsh', 'dsh-web', 'dsh-host'] as const
-
-/**
- * Three-state answer about a lock holder's liveness:
- *   'dead'    — pid absent from the kernel table: conclusively not running.
- *   'dsh'     — pid alive and its argv carries a dsh marker.
- *   'unknown' — pid alive but argv unreadable or not recognizably dsh; the
- *               holder may be a live dsh we failed to identify, so only the
- *               TTL gate may reclaim its lock.
- */
-export type HolderLiveness = 'dead' | 'dsh' | 'unknown'
-
-/**
- * Injectable liveness probe. Tests override this to inject deterministic
- * answers; the default probes the kernel process table plus argv via wmic on
- * Windows and /proc on POSIX.
- */
-export type ProbeHolderLiveness = (pid: number) => Promise<HolderLiveness>
-
-/**
- * Default probe. 'dead' is returned only when the pid is absent from the
- * kernel table — the one conclusive death signal. A live pid whose argv is
- * unreadable or carries no dsh marker maps to 'unknown', never to 'dead',
- * because mis-classifying a recycled pid as dead would steal a live lock.
- */
-export const defaultProbeHolderLiveness: ProbeHolderLiveness = async (pid: number) => {
-  if (pid === process.pid) return 'unknown'
-  if (!pidTableHas(pid)) return 'dead'
-  const argv = await readArgv(pid)
-  if (argv.length === 0) return 'unknown'
-  return argv.some(argMatchesDsh) ? 'dsh' : 'unknown'
+/** Payload read from `.writer.lock`; optional identity fields denote legacy. */
+export interface WriterLockInfo {
+  readonly pid: number
+  readonly processStart?: string
+  readonly ownerId?: string
+  /** Diagnostic wall time only. It is never a reclamation deadline. */
+  readonly acquiredAt?: number
 }
 
-/**
- * Indirection so tests can swap the argv probe without re-implementing
- * defaultProbeHolderLiveness's full branching. Production code never touches
- * this; only the unit tests for the default probe's argv path do.
- */
-let readArgvForPidOverride: ((pid: number) => Promise<string[]>) | undefined
-async function readArgv(pid: number): Promise<string[]> {
-  if (readArgvForPidOverride) return readArgvForPidOverride(pid)
-  return readArgvForPid(pid)
-}
-export function __setReadArgvForPidForTests(impl: (pid: number) => Promise<string[]>): void {
-  readArgvForPidOverride = impl
-}
-export function __resetReadArgvForPidForTests(): void {
-  readArgvForPidOverride = undefined
+/** Complete payload published by this version of the backend. */
+export interface OwnedWriterLockInfo extends WriterLockInfo {
+  readonly processStart: string
+  readonly ownerId: string
+  readonly acquiredAt: number
 }
 
-function pidTableHas(pid: number): boolean {
+/** Exact release credential retained by one backend generation. */
+export interface WriterLockOwnership {
+  readonly ownerId: string
+  readonly processStart: string
+}
+
+export type WriterLockForeignReason = 'live' | 'unknown' | 'legacy' | 'invalid'
+
+/** Acquisition result. `foreign` never implies that the holder is dsh. */
+export type WriterLockOutcome =
+  | { readonly kind: 'held'; readonly holder: OwnedWriterLockInfo }
+  | {
+    readonly kind: 'foreign'
+    readonly path: string
+    readonly holder?: WriterLockInfo
+    readonly reason: WriterLockForeignReason
+    readonly diagnostic?: string
+  }
+
+export interface AcquireWriterLockOptions {
+  /** Stable for one backend generation; generated once per call by default. */
+  readonly ownerId?: string
+  readonly probeIdentity?: ProbeProcessIdentity
+  /** Diagnostic clock only; no TTL or expiry decision consumes this value. */
+  readonly now?: () => number
+}
+
+type LockSnapshot =
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'invalid'; readonly diagnostic: string }
+  | { readonly kind: 'holder'; readonly holder: WriterLockInfo }
+
+function isAcquiredAt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+/** Parse conservative legacy/current shapes; everything else remains foreign. */
+function parseHolder(raw: string): WriterLockInfo | undefined {
+  let parsed: unknown
   try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
-
-/**
- * Best-effort argv probe. Reads /proc/<pid>/cmdline on POSIX; shells out to
- * wmic on Windows (deprecated; on hosts where wmic is absent we return [] and
- * the caller treats the holder as not-dsh — the TTL gate in acquireWriterLock
- * prevents this from holding the lock forever).
- */
-export async function readArgvForPid(pid: number): Promise<string[]> {
-  /* v8 ignore next: POSIX branch is unreachable on Windows hosts. */
-  if (process.platform === 'win32') {
-    const { execFile } = await import('node:child_process')
-    const { promisify } = await import('node:util')
-    const run = promisify(execFile)
-    try {
-      const { stdout } = await run(
-        'wmic',
-        ['process', 'where', `ProcessId=${pid}`, 'get', 'CommandLine'],
-        { timeout: 1500, windowsHide: true, maxBuffer: 1024 * 1024 },
-      )
-      return [stdout.split(/\r?\n/).slice(1).map(line => line.trim()).filter(Boolean).join(' ')]
-    } catch {
-      return []
-    }
-  }
-  /* v8 ignore next: Windows branch is unreachable on POSIX hosts. */
-  try {
-    const { readFile } = await import('node:fs/promises')
-    const raw = await readFile(`/proc/${pid}/cmdline`, 'utf8')
-    return raw.split('\0').filter(Boolean)
-  } catch {
-    return []
-  }
-}
-
-export function argMatchesDsh(token: string): boolean {
-  if (!token) return false
-  /* v8 ignore next: case-fold skipped on POSIX. */
-  const haystack = process.platform === 'win32'
-    ? token.toLowerCase()
-    : token
-  for (const marker of DSH_ARGV_MARKERS) {
-    /* v8 ignore next: case-fold skipped on POSIX. */
-    const m = process.platform === 'win32'
-      ? marker.toLowerCase()
-      : marker
-    const re = new RegExp(`(^|[^a-zA-Z0-9])${escapeRegex(m)}([^a-zA-Z0-9]|$)`)
-    if (re.test(haystack)) return true
-  }
-  return false
-}
-
-export function escapeRegex(input: string): string {
-  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-/** Read and parse the published lock payload; garbage counts as absent. */
-export async function readLockHolder(path: string): Promise<WriterLockInfo | undefined> {
-  let raw: string
-  try {
-    raw = await readFile(path, 'utf8')
+    parsed = JSON.parse(raw)
   } catch {
     return undefined
   }
-  try {
-    const parsed = JSON.parse(raw) as Partial<WriterLockInfo>
-    if (typeof parsed.pid === 'number' && Number.isInteger(parsed.pid) && parsed.pid > 0) {
-      return { pid: parsed.pid, acquiredAt: typeof parsed.acquiredAt === 'number' ? parsed.acquiredAt : 0 }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined
+  const candidate = parsed as Record<string, unknown>
+  if (!Number.isSafeInteger(candidate.pid) || (candidate.pid as number) <= 0) return undefined
+
+  const acquiredAt = candidate.acquiredAt
+  if (acquiredAt !== undefined && !isAcquiredAt(acquiredAt)) return undefined
+  const processStart = candidate.processStart
+  const ownerId = candidate.ownerId
+  if (processStart === undefined && ownerId === undefined) {
+    return {
+      pid: candidate.pid as number,
+      ...acquiredAt === undefined ? {} : { acquiredAt },
     }
-  } catch {
-    /* unparsable lock payload — treated as a dead remnant below */
   }
-  return undefined
+  if (typeof processStart !== 'string' || processStart.length === 0
+    || typeof ownerId !== 'string' || ownerId.length === 0
+    || !isAcquiredAt(acquiredAt)) {
+    return undefined
+  }
+  return { pid: candidate.pid as number, processStart, ownerId, acquiredAt }
 }
 
 /**
- * Try to become the writer of one session directory. A live foreign dsh
- * instance wins; a dead holder (pid absent from the kernel table) is reclaimed
- * immediately regardless of lock age; an alive-but-unidentifiable holder
- * (recycled pid, unreadable argv) is reclaimed only past LOCK_TTL_MS; a
- * same-pid remnant is removed before we retry.
+ * Read a lock without collapsing malformed/read-denied files into absence.
+ * Only ENOENT is absent; every other condition blocks automatic reclamation.
+ */
+export async function readLockSnapshot(path: string): Promise<LockSnapshot> {
+  let raw: string
+  try {
+    raw = await readFile(path, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') return { kind: 'absent' }
+    return {
+      kind: 'invalid',
+      diagnostic: `cannot read writer lock "${path}": ${error instanceof Error ? error.message : String(error)}`,
+    }
+  }
+  const holder = parseHolder(raw)
+  return holder === undefined
+    ? { kind: 'invalid', diagnostic: `writer lock "${path}" is malformed or has invalid identity fields` }
+    : { kind: 'holder', holder }
+}
+
+/** Compatibility read helper; acquisition itself uses the richer snapshot. */
+export async function readLockHolder(path: string): Promise<WriterLockInfo | undefined> {
+  const snapshot = await readLockSnapshot(path)
+  return snapshot.kind === 'holder' ? snapshot.holder : undefined
+}
+
+/** Complete acquisition identity used by the remove-if-unchanged guard. */
+export function sameWriterLockHolder(a: WriterLockInfo, b: WriterLockInfo): boolean {
+  return a.pid === b.pid
+    && a.processStart === b.processStart
+    && a.ownerId === b.ownerId
+    && a.acquiredAt === b.acquiredAt
+}
+
+async function safeProbe(pid: number, probe: ProbeProcessIdentity): Promise<ProcessIdentityObservation> {
+  try {
+    const observed = await probe(pid)
+    if (observed.pid !== pid) {
+      return { kind: 'unknown', pid, diagnostic: `identity probe answered for pid ${observed.pid}, expected ${pid}` }
+    }
+    if (observed.kind === 'alive' && observed.processStart.length === 0) {
+      return { kind: 'unknown', pid, diagnostic: 'identity probe returned an empty process-start token' }
+    }
+    return observed
+  } catch (error) {
+    return {
+      kind: 'unknown',
+      pid,
+      diagnostic: `identity probe failed: ${error instanceof Error ? error.message : String(error)}`,
+    }
+  }
+}
+
+type HolderClassification =
+  | { readonly kind: 'self' }
+  | { readonly kind: 'dead' | 'recycled'; readonly diagnostic: string }
+  | { readonly kind: 'live' }
+  | { readonly kind: 'unknown' | 'legacy'; readonly diagnostic: string }
+
+async function classifyHolder(
+  holder: WriterLockInfo,
+  ownerId: string,
+  probe: ProbeProcessIdentity,
+): Promise<HolderClassification> {
+  const observed = await safeProbe(holder.pid, probe)
+  if (observed.kind === 'dead') return { kind: 'dead', diagnostic: observed.diagnostic }
+
+  const legacy = holder.processStart === undefined || holder.ownerId === undefined
+  if (observed.kind === 'unknown') {
+    return legacy
+      ? { kind: 'legacy', diagnostic: `legacy lock; ${observed.diagnostic}` }
+      : { kind: 'unknown', diagnostic: observed.diagnostic }
+  }
+  // A live legacy pid is not enough to prove the original acquisition. Never
+  // upgrade its payload with the CURRENT process start: that would legitimize a
+  // recycled pid and defeat the entire identity protocol.
+  if (legacy) {
+    return { kind: 'legacy', diagnostic: 'legacy lock has no processStart/ownerId pair to compare' }
+  }
+  if (observed.processStart !== holder.processStart) {
+    return {
+      kind: 'recycled',
+      diagnostic: 'the pid exists but its exact process-start token differs (pid reuse)',
+    }
+  }
+  if (holder.processStart.startsWith('darwin-ps-lstart:')
+    && (holder.pid !== process.pid || holder.ownerId !== ownerId)) {
+    return {
+      kind: 'unknown',
+      diagnostic: 'macOS ps lstart has second precision; a same-second pid reuse cannot be excluded',
+    }
+  }
+  if (holder.pid === process.pid && holder.ownerId === ownerId) return { kind: 'self' }
+  return { kind: 'live' }
+}
+
+type RemovalResult = 'removed' | 'absent' | 'changed' | 'invalid'
+
+/** Re-read every ownership field before removing the probed lock. */
+async function removeIfUnchanged(path: string, expected: WriterLockInfo): Promise<RemovalResult> {
+  const latest = await readLockSnapshot(path)
+  if (latest.kind === 'absent') return 'absent'
+  if (latest.kind === 'invalid') return 'invalid'
+  if (!sameWriterLockHolder(latest.holder, expected)) return 'changed'
+  await rm(path, { force: true })
+  return 'removed'
+}
+
+function foreign(
+  path: string,
+  reason: WriterLockForeignReason,
+  holder?: WriterLockInfo,
+  diagnostic?: string,
+): WriterLockOutcome {
+  return {
+    kind: 'foreign',
+    path,
+    reason,
+    ...holder === undefined ? {} : { holder },
+    ...diagnostic === undefined ? {} : { diagnostic },
+  }
+}
+
+/**
+ * Acquire one directory's writer lock. A matching live token blocks at ANY age;
+ * a token mismatch is recyclable; legacy/unknown/malformed locks never expire.
+ * Self acquisition additionally requires the same ownerId, not merely the pid.
  */
 export async function acquireWriterLock(
   dir: string,
-  probeLiveness: ProbeHolderLiveness = defaultProbeHolderLiveness,
-  now: () => number = Date.now,
+  options: AcquireWriterLockOptions = {},
 ): Promise<WriterLockOutcome> {
   const path = join(dir, LOCK_FILENAME)
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const payload: WriterLockInfo = { pid: process.pid, acquiredAt: now() }
+  const probe = options.probeIdentity ?? probeProcessIdentity
+  const ownerId = options.ownerId ?? randomUUID()
+  if (ownerId.length === 0) throw new Error(`cannot acquire writer lock "${path}" with an empty ownerId`)
+
+  // Even this process uses its real native identity. Koffi pseudo-handles are
+  // deliberately avoided, and unsupported platforms fail before publishing.
+  const self = await safeProbe(process.pid, probe)
+  if (self.kind !== 'alive') {
+    throw new Error(
+      `cannot acquire writer lock "${path}": this process has no verifiable start identity `
+      + `(${self.kind}: ${self.diagnostic}); refusing to publish an unverifiable lock`,
+    )
+  }
+  const acquiredAt = (options.now ?? Date.now)()
+  if (!isAcquiredAt(acquiredAt)) {
+    throw new Error(`cannot acquire writer lock "${path}" with invalid acquiredAt ${String(acquiredAt)}`)
+  }
+  const payload: OwnedWriterLockInfo = {
+    pid: process.pid,
+    processStart: self.processStart,
+    ownerId,
+    acquiredAt,
+  }
+
+  for (let attempt = 0; attempt < MAX_LOCK_TRANSITIONS; attempt++) {
     const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
     const handle = await open(tmp, 'wx', 0o600)
     try {
@@ -220,139 +277,157 @@ export async function acquireWriterLock(
       await handle.close()
     }
     try {
-      await link(tmp, path)
-      return { kind: 'held' }
-    } catch (error) {
-      /* v8 ignore next: only the EEXIST branch is reachable from this function's
-       * happy/recover paths. link() failure modes other than EEXIST (EACCES,
-       * EROFS, EMLINK) bubble up to the caller so the lock is never half-held. */
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-      const holder = await readLockHolder(path)
-      if (holder === undefined) {
-        continue
+      try {
+        await link(tmp, path)
+        return { kind: 'held', holder: payload }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
       }
-      if (holder.pid === process.pid) {
-        await rm(path, { force: true })
-        continue
+
+      const snapshot = await readLockSnapshot(path)
+      if (snapshot.kind === 'absent') continue
+      if (snapshot.kind === 'invalid') return foreign(path, 'invalid', undefined, snapshot.diagnostic)
+      const holder = snapshot.holder
+      const classification = await classifyHolder(holder, ownerId, probe)
+      if (classification.kind === 'self') {
+        return { kind: 'held', holder: holder as OwnedWriterLockInfo }
       }
-      const liveness = await probeLiveness(holder.pid)
-      if (liveness === 'dsh') {
-        return { kind: 'foreign', holder }
+      if (classification.kind === 'live') return foreign(path, 'live', holder)
+      if (classification.kind === 'unknown' || classification.kind === 'legacy') {
+        return foreign(path, classification.kind, holder, classification.diagnostic)
       }
-      // 'dead': the pid is absent from the kernel table — conclusive proof the
-      // holder is gone (a recycled pid would still resolve). Reclaim on the
-      // spot; making a crashed instance's fresh lock wait out the TTL was the
-      // residual failure this fast path removes.
-      // 'unknown': alive but we cannot prove dsh (wmic absent on Windows 11,
-      // permissions denied, /proc closed, pid recycled). The TTL gate (1h)
-      // ensures this ambiguous state cannot hold the lock forever.
-      if (liveness === 'dead' || now() - holder.acquiredAt >= LOCK_TTL_MS) {
-        await rm(path, { force: true })
-        continue
-      }
-      // Lock is young and we cannot prove the holder is dead — refuse to
-      // reclaim. The foreign-holder error names the pid for diagnostics.
-      return { kind: 'foreign', holder }
+      // Only conclusive dead pid or exact token mismatch reaches removal. A
+      // changed/absent winner is reclassified on the next atomic-link pass.
+      await removeIfUnchanged(path, holder)
     } finally {
       await rm(tmp, { force: true })
     }
   }
-  return {
-    kind: 'foreign',
-    holder: (await readLockHolder(path)) ?? { pid: -1, acquiredAt: 0 },
-  }
+
+  const latest = await readLockSnapshot(path)
+  if (latest.kind === 'invalid') return foreign(path, 'invalid', undefined, latest.diagnostic)
+  return foreign(
+    path,
+    'unknown',
+    latest.kind === 'holder' ? latest.holder : undefined,
+    'writer lock changed repeatedly during acquisition; no unverified holder was removed',
+  )
 }
 
 /**
- * Release the lock only when this process published it. Foreign and remnant
- * locks are left untouched (reclamation is the acquirer's job).
+ * Release only the exact backend generation named by `ownership`. Bare pid,
+ * legacy locks, malformed locks and a same-pid/different-owner acquisition are
+ * all left untouched. The complete holder is re-read immediately before rm.
  */
-export async function releaseWriterLock(dir: string): Promise<void> {
+export async function releaseWriterLock(dir: string, ownership: WriterLockOwnership): Promise<void> {
   const path = join(dir, LOCK_FILENAME)
-  const holder = await readLockHolder(path)
-  if (holder !== undefined && holder.pid === process.pid) {
-    await rm(path, { force: true })
+  const snapshot = await readLockSnapshot(path)
+  if (snapshot.kind !== 'holder') return
+  const holder = snapshot.holder
+  if (holder.pid !== process.pid
+    || holder.ownerId !== ownership.ownerId
+    || holder.processStart !== ownership.processStart) {
+    return
+  }
+  await removeIfUnchanged(path, holder)
+}
+
+export type ReclaimSkipReason =
+  | 'absent'
+  | 'live-holder'
+  | 'owner-unknown'
+  | 'legacy-holder'
+  | 'invalid-holder'
+
+/** One boot-sweep result; reclaimed means removed, NEVER acquired by sweep. */
+export type ReclaimOutcome =
+  | { readonly kind: 'reclaimed'; readonly dir: string; readonly holderPid: number }
+  | {
+    readonly kind: 'skipped'
+    readonly dir: string
+    readonly reason: ReclaimSkipReason
+    readonly holderPid?: number
+    readonly diagnostic?: string
+  }
+
+function skipped(
+  dir: string,
+  reason: ReclaimSkipReason,
+  holder?: WriterLockInfo,
+  diagnostic?: string,
+): ReclaimOutcome {
+  return {
+    kind: 'skipped',
+    dir,
+    reason,
+    ...holder === undefined ? {} : { holderPid: holder.pid },
+    ...diagnostic === undefined ? {} : { diagnostic },
   }
 }
 
 /**
- * Outcome of attempting to reclaim one lock file under the sessions root.
- * 'reclaimed' means the holder was dead / TTL-expired and this process now owns
- * a fresh lock. 'skipped' covers two cases where we deliberately do nothing:
- *   (a) the lock payload is missing or unparseable (transient write-in-progress)
- *   (b) the holder is a live, recognizably-dsh process (another instance owns it).
- * 'foreign' means reclaim was not possible yet (lock < TTL and holder alive
- * but not identifiably dsh); the caller may retry later once the TTL gate opens.
+ * Remove confirmed-dead/recycled locks under root without acquiring any lock.
+ * Live, legacy, unknown and malformed holders retain their exact bytes. When a
+ * probed holder changes, the new holder is classified instead of deleted.
  */
-export type ReclaimOutcome =
-  | { kind: 'reclaimed'; dir: string }
-  | { kind: 'skipped'; dir: string; reason: 'absent' | 'live-holder'; holderPid?: number }
-  | { kind: 'foreign'; dir: string; holderPid: number; lockAgeMs: number }
-
-/**
- * Walk the configured sessions root and try to reclaim each `.writer.lock`
- * whose holder process is either missing from the kernel table (dead-pid fast
- * path, any age) or recognized as a non-dsh process beyond LOCK_TTL_MS. Locks
- * held by a live dsh process are left in place — this function only opens the
- * path for a dead holder.
- *
- * Implementation note: this delegates to {@link acquireWriterLock} rather than
- * rm'ing dead payloads directly, so the takeover path (atomic rename, fsync,
- * same-pid branch, dead-pid fast path, TTL branch) is exercised identically in
- * production. That keeps the recovery surface area a single function. A
- * foreign-result from acquireWriterLock here is returned as 'foreign' so
- * callers can distinguish "another dsh owns it" from "this process owns it
- * now".
- *
- * Callers should invoke this once at boot of any process that plans to write
- * to this root. It does not block early writes: the awaited scan is sequential
- * but per-call I/O is bounded (one stat + at most one wmic probe per lock
- * whose pid is still in the table). A 10000-session root takes well under a
- * second on local SSDs.
- */
-export async function reclaimDeadWriterLocksAcrossRoot(root: string): Promise<ReclaimOutcome[]> {
+export async function reclaimDeadWriterLocksAcrossRoot(
+  root: string,
+  probeIdentity: ProbeProcessIdentity = probeProcessIdentity,
+): Promise<ReclaimOutcome[]> {
   const out: ReclaimOutcome[] = []
-  // Root absent means no sessions ever lived here; nothing to reclaim.
   let projectDirs: string[]
   try {
     const entries = await readdir(root, { withFileTypes: true })
-    projectDirs = entries.filter(e => e.isDirectory()).map(e => join(root, e.name))
+    projectDirs = entries.filter(entry => entry.isDirectory()).map(entry => join(root, entry.name))
   } catch {
     return out
   }
+
   for (const project of projectDirs) {
     let sessionDirs: string[]
     try {
       const entries = await readdir(project, { withFileTypes: true })
-      sessionDirs = entries.filter(e => e.isDirectory()).map(e => join(project, e.name))
+      sessionDirs = entries.filter(entry => entry.isDirectory()).map(entry => join(project, entry.name))
     } catch {
       continue
     }
     for (const dir of sessionDirs) {
-      const lockPath = join(dir, LOCK_FILENAME)
-      // Cheap pre-check: avoid the acquireWriterLock EEXIST error path when
-      // there's no lock at all (the very common "fresh session" case).
-      const holder = await readLockHolder(lockPath)
-      if (holder === undefined) {
-        out.push({ kind: 'skipped', dir, reason: 'absent' })
-        continue
+      const path = join(dir, LOCK_FILENAME)
+      let outcome: ReclaimOutcome | undefined
+      for (let attempt = 0; attempt < MAX_LOCK_TRANSITIONS && outcome === undefined; attempt++) {
+        const snapshot = await readLockSnapshot(path)
+        if (snapshot.kind === 'absent') {
+          outcome = skipped(dir, 'absent')
+          break
+        }
+        if (snapshot.kind === 'invalid') {
+          outcome = skipped(dir, 'invalid-holder', undefined, snapshot.diagnostic)
+          break
+        }
+        const holder = snapshot.holder
+        // No acquisition owner participates in sweeping: self is just a live
+        // holder here. Supplying a fresh id cannot turn a matching pid into self.
+        const classification = await classifyHolder(holder, randomUUID(), probeIdentity)
+        if (classification.kind === 'live' || classification.kind === 'self') {
+          outcome = skipped(dir, 'live-holder', holder)
+        } else if (classification.kind === 'unknown') {
+          outcome = skipped(dir, 'owner-unknown', holder, classification.diagnostic)
+        } else if (classification.kind === 'legacy') {
+          outcome = skipped(dir, 'legacy-holder', holder, classification.diagnostic)
+        } else {
+          const removal = await removeIfUnchanged(path, holder)
+          if (removal === 'removed') outcome = { kind: 'reclaimed', dir, holderPid: holder.pid }
+          // absent means another actor cleaned it; changed/invalid are read and
+          // classified afresh rather than reported as this sweep's reclamation.
+          if (removal === 'absent') outcome = skipped(dir, 'absent')
+        }
       }
-      const outcome = await acquireWriterLock(dir)
-      if (outcome.kind === 'held') {
-        out.push({ kind: 'reclaimed', dir })
-      } else {
-        // Same dir... but we just acquired: if foreign now, another dsh
-        // appeared between readLockHolder and link(); honour them. Real race:
-        // two instances booting against the same root would each call this
-        // fn concurrently; acquireWriterLock's same-pid and TTL branches keep
-        // it safe (verified by writer-lock.spec.ts liveness tests).
-        out.push({
-          kind: 'foreign',
-          dir,
-          holderPid: outcome.holder.pid,
-          lockAgeMs: Date.now() - (outcome.holder.acquiredAt || 0),
-        })
-      }
+      out.push(outcome ?? skipped(
+        dir,
+        'owner-unknown',
+        undefined,
+        'writer lock changed repeatedly during boot sweep; no new holder was removed',
+      ))
     }
   }
   return out

@@ -7,12 +7,19 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import { SessionPreparation } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionId, SessionHeader } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionId, SessionHeader } from '@deepseek-ai/dsh-session'
+import type { Scoped } from '@deepseek-ai/dsh-scope'
+import { sessionRecoveryReader } from './recovery.ts'
+import type { SessionRecoveryMetadata } from './recovery.ts'
 import type { SessionPersistenceRevision } from './revision.ts'
 
 // Re-export the metadata vocabulary so Consumers import it from the Service Definition.
 export type { SessionHeader } from '@deepseek-ai/dsh-session'
 export { SessionPersistenceRevision } from './revision.ts'
+export { isSessionStaleCursorError, SessionStaleCursorError } from './stale-cursor.ts'
+export { sessionRecoveryReader } from './recovery.ts'
+export type { SessionStaleCursorErrorOptions } from './stale-cursor.ts'
+export type { SessionRecoveryMetadata, SessionRecoverySnapshot } from './recovery.ts'
 
 /** Lightweight immutable source identity returned without loading a full log. */
 export interface SessionPersistenceSnapshot {
@@ -60,6 +67,18 @@ export type {
 declare module '@deepseek-ai/cordis' {
   interface Context {
     sessionPersistence: SessionPersistence
+  }
+
+  interface Events {
+    /**
+     * One exact Session entered its terminal stale-cursor state; no event bodies are carried.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`) reuses the session's owner carrier.
+     * @param session - the exact terminal lifecycle.
+     * @param metadata - body-free conflict diagnostics and retained-event count.
+     * @dshScopeScan unsupported
+     * @mode emit
+     */
+    'session/stale-cursor'(this: Scoped<Session>, session: Session, metadata: SessionRecoveryMetadata): void
   }
 }
 
@@ -165,6 +184,35 @@ export abstract class SessionPersistence extends Service {
       meta: structuredClone(loaded.meta),
       seedSource: 'persistence',
     }))
+  }
+
+  /**
+   * Read body-free terminal recovery metadata for one exact Session lifecycle.
+   * Coordinator-backed services expose live and retired snapshots; third-party
+   * backends without this capability return `undefined`. A same-id successor is
+   * not an alias for the old lifecycle.
+   */
+  getRecoveryMetadata(session: Session): SessionRecoveryMetadata | undefined {
+    return sessionRecoveryReader(this)?.getRecoveryMetadata(session)
+  }
+
+  /**
+   * Explicitly pull the immutable failed batch plus later pending events for
+   * owner-only review. Bodies are never broadcast with recovery metadata. The
+   * durable log wins: this method performs no suffix adoption, replay, tool
+   * execution, or automatic resume.
+   */
+  readRecoveryOutbox(session: Session): readonly SessionEvent[] | undefined {
+    return sessionRecoveryReader(this)?.readRecoveryOutbox(session)
+  }
+
+  /**
+   * Release an exact retired outbox after the owning host completes review.
+   * Live terminal queues cannot be cleared, and old lifecycles cannot release
+   * same-id successor state. Backends without recovery snapshots return false.
+   */
+  releaseRecovery(session: Session): boolean {
+    return sessionRecoveryReader(this)?.releaseRecovery(session) ?? false
   }
 
   /**

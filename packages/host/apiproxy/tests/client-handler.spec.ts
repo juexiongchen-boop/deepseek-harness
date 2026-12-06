@@ -62,6 +62,8 @@ function scriptedApi(overrides: {
       updateQueue: r => ok(r, { accepted: true as const }),
       cancel: r => ok(r, { accepted: true as const }),
       resume: r => ok(r, { resumed: true as const }),
+      recoveryDetails: r => ok(r, { events: [] }),
+      recoveryAcknowledge: r => ok(r, { acknowledged: true as const }),
       artifacts: r => ok(r, { files: [] }),
       ...overrides.sessions,
     },

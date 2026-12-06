@@ -107,6 +107,9 @@ import type {
 import { UserQuestionError } from '@deepseek-ai/dsh-user-questions'
 import { DirectoryPickerError } from '@deepseek-ai/dsh-host-directory-picker'
 import {
+  ApiRemoteRecoveryConflict,
+  ApiRemoteSessionLifecycle,
+  ApiRemoteSessionRecovering,
   ApiRemoteSessionNotFound as SessionNotFound,
   ApiRemoteSubagentSessionOwnership as SubagentSessionOwnership,
   API_REMOTE_FORWARDED_EVENTS,
@@ -1356,16 +1359,46 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
   // composition, and the header is written once at creation. Reading the
   // header here would silently undo the switch on the next restart and
   // restore that history under the old tool set.
+  const resumeSetup = async ({ meta, events }: { meta: SessionHeader; events: readonly SessionEvent[] }) =>
+    (await composeAgent(resolveSessionPreset({ header: meta, events }))).setup
+  const lifecycle = new ApiRemoteSessionLifecycle(ctx, {
+    onRecovery: (recovery) => { broadcast(recovery) },
+    onRecovered: (recovered) => { broadcast(recovered) },
+  })
   const agentFor = createApiRemoteAgentResolver(ctx, {
     agentOptions,
-    setup: async ({ meta, events }) =>
-      (await composeAgent(resolveSessionPreset({ header: meta, events }))).setup,
+    setup: resumeSetup,
+    lifecycle,
   })
 
   /** Send one transient frame to every connected mux consumer. */
   function broadcast(payload: MuxFrame): void {
     const envelope = frame(payload)
     for (const queue of muxQueues) queue.push(envelope)
+  }
+
+  /** Local implementation face until the parallel wire-contract change adds these error rows. */
+  function recoveryError(
+    sessionId: SessionId,
+    code: 'session-recovering' | 'session-recovery-conflict',
+    message: string,
+  ): RpcError {
+    return { code, message, details: { sessionId } }
+  }
+
+  function recoveringResponse<T>(request: RpcRequest<unknown>, sessionId: SessionId): RpcResponse<T> {
+    return err(request, recoveryError(
+      sessionId,
+      'session-recovering',
+      `session "${sessionId}" is recovering; retry after the current epoch is ready`,
+    ))
+  }
+
+  function recoveryConflictResponse<T>(
+    request: RpcRequest<unknown>,
+    error: ApiRemoteRecoveryConflict,
+  ): RpcResponse<T> {
+    return err(request, recoveryError(error.sessionId, 'session-recovery-conflict', error.message))
   }
 
   // Projection change feed → session/projection push frames. The carrier
@@ -1721,6 +1754,8 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     checkPersistedIdentity: boolean,
     presetId?: string,
   ): Promise<Agent> {
+    const admissionEpoch = lifecycle.epoch(sessionId)
+    lifecycle.assertAdmission(sessionId, admissionEpoch)
     let creation = sessionCreations.get(sessionId)
     if (creation === undefined) {
       creation = (async () => {
@@ -1754,11 +1789,12 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           // session's history was produced under that composition, and
           // rebuilding it differently would replay tool calls the model can no
           // longer make.
-          return (await ctx.agents.resume({
+          const handle = await ctx.agents.resume({
             resumeSessionId: sessionId,
             agentOptions: agentOptions(),
             setup: (await composeAgent(storedPreset)).setup,
-          })).agent
+          })
+          return lifecycle.adopt(handle)
         }
 
         try {
@@ -1767,7 +1803,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
         }
         const composition = await composeAgent(presetId)
-        return (await ctx.agents.create({
+        const handle = await ctx.agents.create({
           sessionId,
           agentOptions: agentOptions(),
           meta: {
@@ -1775,7 +1811,8 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
             ...composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset },
           },
           setup: composition.setup,
-        })).agent
+        })
+        return lifecycle.adopt(handle)
       })().catch((error: unknown) => {
         // Another Host entry path may have published the same identity while
         // this operation crossed an asynchronous persistence/filesystem step.
@@ -1795,6 +1832,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
       sessionCreations.set(sessionId, creation)
     }
     const agent = await creation
+    lifecycle.assertAdmission(sessionId, admissionEpoch)
     if (hasSubagentOwner(agent.session, agent)) throw new SubagentSessionOwnership(sessionId)
     // Beside the cwd check for the same reason, and after the await so it
     // covers every path that yields a live agent — freshly created, adopted
@@ -2123,8 +2161,48 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     return ok(request, namespaceView(descriptor))
   }
 
+  /** Host-only implementation face; the parallel wire-contract change adds these SessionsApi rows. */
+  const recoverySessions = {
+    recoveryDetails(
+      request: RpcRequest<{ sessionId: SessionId; epoch: number }>,
+    ): Promise<RpcResponse<{ events: SessionEvent[] }>> {
+      const { sessionId, epoch } = request.payload
+      try {
+        return Promise.resolve(ok(request, { events: lifecycle.readRecoveryOutbox(sessionId, epoch) }))
+      } catch (error: unknown) {
+        if (error instanceof ApiRemoteRecoveryConflict) {
+          return Promise.resolve(recoveryConflictResponse(request, error))
+        }
+        return Promise.resolve(err(request, {
+          code: 'internal',
+          message: `session recovery details failed for "${sessionId}": ${String(error)}`,
+          details: {},
+        }))
+      }
+    },
+    recoveryAcknowledge(
+      request: RpcRequest<{ sessionId: SessionId; epoch: number }>,
+    ): Promise<RpcResponse<{ acknowledged: true }>> {
+      const { sessionId, epoch } = request.payload
+      try {
+        lifecycle.acknowledge(sessionId, epoch)
+        return Promise.resolve(ok(request, { acknowledged: true as const }))
+      } catch (error: unknown) {
+        if (error instanceof ApiRemoteRecoveryConflict) {
+          return Promise.resolve(recoveryConflictResponse(request, error))
+        }
+        return Promise.resolve(err(request, {
+          code: 'internal',
+          message: `session recovery acknowledgement failed for "${sessionId}": ${String(error)}`,
+          details: {},
+        }))
+      }
+    },
+  }
+
   return {
     sessions: {
+      ...recoverySessions,
       // Attached sessions summarize from memory; persisted-but-unattached (cold)
       // sessions merge in from the persistence store so history survives restarts.
       // Logs without a cwd are not served; every session records its project
@@ -2282,6 +2360,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         try {
           await ensureSession(sessionId, cwd, request.payload.sessionId !== undefined, requestedPreset)
         } catch (error: unknown) {
+          if (error instanceof ApiRemoteSessionRecovering) {
+            return recoveringResponse(request, sessionId)
+          }
           if (error instanceof AgentPresetConflict) {
             return err(request, {
               code: 'agent-preset-conflict',
@@ -2578,6 +2659,8 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
 
       async prompt(request) {
         const { sessionId, mode, content, clientTimeZone } = request.payload
+        const admissionEpoch = lifecycle.epoch(sessionId)
+        if (lifecycle.isRecovering(sessionId)) return recoveringResponse(request, sessionId)
         const canonicalTimeZone = clientTimeZone === undefined
           ? undefined
           : canonicalClientTimeZone(clientTimeZone)
@@ -2600,6 +2683,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         const hasImage = content.some(part => part.type === 'image')
         const admit = async (): Promise<RpcResponse<{ accepted: true }>> => {
           try {
+            lifecycle.assertAdmission(sessionId, admissionEpoch)
             if (hasImage) {
               const current = selectionFor(agent).current
               const modelInfo = await ctx.llm.resolveModelInfo(current.provider, current.model)
@@ -2613,9 +2697,13 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
             }
             const durable = await durablePromptContent(ctx, content)
             const message: UserMessage = createUserMessage({ content: durable, source })
+            lifecycle.assertAdmission(sessionId, admissionEpoch)
             if (mode === 'steer') agent.steer(message)
             else agent.followup(message)
           } catch (error: unknown) {
+            if (error instanceof ApiRemoteSessionRecovering) {
+              return recoveringResponse(request, sessionId)
+            }
             if (error instanceof AttachmentError) {
               return err(request, {
                 code: 'attachment-error',
@@ -2687,6 +2775,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
 
       updateQueue(request) {
         const { sessionId, itemId, action } = request.payload
+        if (lifecycle.isRecovering(sessionId)) {
+          return Promise.resolve(recoveringResponse(request, sessionId))
+        }
         if (action.kind === 'edit' && action.content.some(block => block.type !== 'text')) {
           return Promise.resolve(err(request, {
             code: 'attachment-error',
@@ -2754,6 +2845,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
 
       resume(request) {
         const { sessionId } = request.payload
+        if (lifecycle.isRecovering(sessionId)) {
+          return Promise.resolve(recoveringResponse(request, sessionId))
+        }
         const agent = ctx.agents.get(sessionId)
         if (agent === undefined) {
           return Promise.resolve(err(request, {
@@ -3584,6 +3678,11 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         for (const session of ctx.sessions.list()) {
           subscribeSession(queue, session)
         }
+        // Recovery is ephemeral transport state, not a durable Session event. Seed only the
+        // body-free frame; old outbox bodies still require the exact-epoch details RPC.
+        for (const recovery of lifecycle.snapshots()) {
+          queue.push(frame(recovery as unknown as MuxFrame))
+        }
         for (const pending of pendingQuestions.values()) {
           queue.push({
             rpcId: pending.rpcId,
@@ -3653,6 +3752,14 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
             if (views.length > 0) {
               queue.push(frame({ type: 'session/jobs', sessionId: session.id, jobs: views }))
             }
+            if (lifecycle.isRecoverySuccessor(session)) {
+              const agent = ctx.agents.get(session.id)
+              if (agent?.session === session) {
+                // A same-id replacement needs an authoritative empty baseline too: the client's
+                // old queue was owned by the disposed generation and must not survive resync.
+                queue.push(frame({ type: 'session/queue', sessionId: session.id, items: queueItems(agent) }))
+              }
+            }
           }),
           ctx.on('session/disposed', (session: Session) => {
             openCalls.delete(session.id)
@@ -3706,6 +3813,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
             }))
           }),
           ctx.on('session/disposed', (session: Session) => {
+            if (lifecycle.shouldSuppressRemoved(session)) return
             queue.push(frame({ type: 'host/session-removed', sessionId: session.id }))
           }),
           ctx.on('agent/status', ({ agent, status }: { agent: Agent; status: AgentStatus }) => {

@@ -111,6 +111,12 @@ function fakeApi(overrides: Partial<{ muxFrames: MuxFrame[]; hostFrames: HostFra
       async resume(request) {
         return { rpcId: request.rpcId, result: { ok: true, value: { resumed: true as const } } }
       },
+      async recoveryDetails(request) {
+        return { rpcId: request.rpcId, result: { ok: true, value: { events: [] } } }
+      },
+      async recoveryAcknowledge(request) {
+        return { rpcId: request.rpcId, result: { ok: true, value: { acknowledged: true as const } } }
+      },
       async artifacts(request) {
         return { rpcId: request.rpcId, result: { ok: true, value: { files: [] } } }
       },

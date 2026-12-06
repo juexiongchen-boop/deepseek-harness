@@ -96,6 +96,7 @@ describe('scoped-dispatch invariants', () => {
       ['session/disposed', [{}]],
       ['session/event', [{}, {}]],
       ['session/flush', [{}]],
+      ['session/stale-cursor', [{}, {}]],
       ['subagent/end', [{}]],
       ['subagent/start', [{}]],
     ]

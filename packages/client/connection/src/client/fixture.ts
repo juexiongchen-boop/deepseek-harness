@@ -2561,6 +2561,8 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         message: 'fixture sessions have no resumable turn',
         details: { sessionId: request.payload.sessionId },
       }),
+      recoveryDetails: request => ok(request, { events: [] }),
+      recoveryAcknowledge: request => ok(request, { acknowledged: true as const }),
     },
     subagents: {
       list: request => ok(request, { entries: [], parentAvailable: true }),
@@ -3146,6 +3148,8 @@ export class FixtureApiClient extends AbstractApiClient {
       case 'session.updateQueue': return this.api.sessions.updateQueue(request)
       case 'session.cancel': return this.api.sessions.cancel(request)
       case 'session.resume': return this.api.sessions.resume(request)
+      case 'session.recoveryDetails': return this.api.sessions.recoveryDetails(request)
+      case 'session.recoveryAcknowledge': return this.api.sessions.recoveryAcknowledge(request)
       case 'subagent.list': return this.api.subagents.list(request)
       case 'subagent.history': return this.api.subagents.history(request)
       case 'subagent.prompt': return this.api.subagents.prompt(request, signal)

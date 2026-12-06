@@ -4,9 +4,10 @@ import SessionStore, { Session, SessionId, isJsonValue } from '@deepseek-ai/dsh-
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import {
   DEFAULT_PREPARED_SESSION_CACHE_SIZE, DEFAULT_WRITE_BATCH_MAX_DELAY_MS, MAX_WRITE_BATCH_DELAY_MS,
-  SessionPersistence, SessionPersistenceRevision, PersistenceCoordinator,
+  SessionPersistence, SessionPersistenceRevision, PersistenceCoordinator, SessionStaleCursorError,
   type PersistenceBackend, type SessionPersistenceSnapshot, type StoredPrefix, type StoredSuffix,
 } from '../src/index.ts'
+import { SessionWriteBehind } from '../src/write-behind.ts'
 import { runPersistenceContract, meta, oneTurnLog } from './contract.ts'
 import { runCoordinatorContract, type CoordinatorFixture } from './coordinator-contract.ts'
 
@@ -16,6 +17,23 @@ type MemoryStore = Map<string, { meta: SessionHeader; events: SessionEvent[] }>
 /** Test-store revision that changes for any metadata or event mutation. */
 function memoryRevision(entry: { meta: SessionHeader; events: SessionEvent[] }): SessionPersistenceRevision {
   return SessionPersistenceRevision(JSON.stringify(entry))
+}
+
+function staleCursor(
+  id: SessionId,
+  fromSeq: number,
+  eventCount: number,
+  expectedRevision = SessionPersistenceRevision('memory:old'),
+  observedRevision = SessionPersistenceRevision('memory:new'),
+): SessionStaleCursorError {
+  return new SessionStaleCursorError('stored session revision advanced', {
+    sessionId: id,
+    fromSeq,
+    toSeq: fromSeq + eventCount - 1,
+    eventCount,
+    expectedRevision,
+    observedRevision,
+  })
 }
 
 /** An obsolete event fixture that emulates an untyped pre-change producer. */
@@ -392,6 +410,233 @@ describe('PersistenceCoordinator bounded writes', () => {
       appendGate.resolve(true)
       await fiber.dispose()
       await ctx.fiber.dispose()
+    }
+  })
+})
+
+describe('PersistenceCoordinator stale-cursor recovery', () => {
+  it('captures explicit flush once, exposes safe metadata, and never writes the terminal tail', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    const backend = new ControlledBackend()
+    let coordinator!: PersistenceCoordinator<never>
+    const backendFiber = await ctx.plugin(Object.assign((inner: Context) => {
+      coordinator = new PersistenceCoordinator(inner, backend)
+    }, { inject: ['sessions'] }))
+    const internals = coordinator as unknown as CoordinatorInternals
+    const id = SessionId('terminal-explicit-flush')
+    let session!: Session
+    const sessionFiber = await ctx.plugin(Object.assign((inner: Context) => {
+      session = inner.sessions.create(id)
+    }, { inject: ['sessions'] }))
+    const notify = vi.fn()
+    ctx.on('session/stale-cursor', notify)
+
+    try {
+      const failure = staleCursor(id, 0, 2)
+      backend.beforeAppend = () => Promise.reject(failure)
+      session.append('turn/start', { turn: 1 })
+      session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+
+      await expect(ctx.sessions.flush(session)).rejects.toBe(failure)
+      session.append('turn/start', { turn: 2 })
+      await expect(ctx.sessions.flush(session)).rejects.toBe(failure)
+
+      expect(backend.appendAttempts).toBe(1)
+      expect(notify).toHaveBeenCalledOnce()
+      expect(notify.mock.calls[0]?.[0]).toBe(session)
+      expect(notify.mock.calls[0]?.[1]).toMatchObject({
+        sessionId: id,
+        code: 'SESSION_STALE_CURSOR',
+        fromSeq: 0,
+        toSeq: 1,
+        eventCount: 2,
+        pendingCount: 2,
+      })
+      expect(notify.mock.calls[0]?.[1]).not.toHaveProperty('outbox')
+      expect(coordinator.getRecoveryMetadata(session)).toMatchObject({ pendingCount: 3 })
+      expect(coordinator.readRecoveryOutbox(session)?.map(event => event.seq)).toEqual([0, 1, 2])
+      expect(coordinator.releaseRecovery(session)).toBe(false)
+    } finally {
+      await sessionFiber.dispose()
+      await Promise.allSettled([...internals.retirements.values()])
+      await Promise.allSettled([backendFiber.dispose()])
+      await Promise.allSettled([ctx.fiber.dispose()])
+    }
+  })
+
+  it('retires an automatic terminal write without flushing and prepares from the durable log', async () => {
+    const store: MemoryStore = new Map()
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    const fiber = await ctx.plugin(MemoryPersistence, { store })
+    const persistence = ctx.sessionPersistence as MemoryPersistence
+    const { coordinator } = persistence as unknown as { coordinator: PersistenceCoordinator<never> }
+    const internals = coordinator as unknown as CoordinatorInternals
+    const id = SessionId('terminal-retire-prepare')
+    let session!: Session
+    const sessionFiber = await ctx.plugin(Object.assign((inner: Context) => {
+      session = inner.sessions.create(id)
+    }, { inject: ['sessions'] }))
+    const notify = vi.fn()
+    ctx.on('session/stale-cursor', notify)
+    let preparation: Awaited<ReturnType<typeof persistence.prepare>> | undefined
+
+    try {
+      session.append('turn/start', { turn: 1 })
+      session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      await ctx.sessions.flush(session)
+      vi.useFakeTimers()
+
+      let failure!: SessionStaleCursorError
+      const append = vi.spyOn(persistence, 'appendBatch').mockImplementation(async () => {
+        const entry = store.get(id)
+        if (entry === undefined) throw new Error('test session must be materialized')
+        const expectedRevision = memoryRevision(entry)
+        entry.events.push(
+          { type: 'turn/start', seq: 2, time: 100, data: { turn: 9 } },
+          { type: 'turn/end', seq: 3, time: 101, data: { turn: 9, reason: { kind: 'completed' } } },
+        )
+        failure = staleCursor(id, 2, 2, expectedRevision, memoryRevision(entry))
+        throw failure
+      })
+
+      session.append('turn/start', { turn: 2 })
+      session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+      await vi.advanceTimersByTimeAsync(200)
+      expect(notify).toHaveBeenCalledOnce()
+      expect(coordinator.getRecoveryMetadata(session)?.pendingCount).toBe(2)
+
+      // Admission after terminal is retained but never starts another timer/write.
+      session.append('turn/start', { turn: 4 })
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(append).toHaveBeenCalledOnce()
+      expect(ctx.sessionPersistence.getRecoveryMetadata(session)).toMatchObject({
+        code: 'SESSION_STALE_CURSOR',
+        expectedRevision: failure.expectedRevision,
+        observedRevision: failure.observedRevision,
+        pendingCount: 3,
+      })
+      expect(ctx.sessionPersistence.getRecoveryMetadata(session)).not.toHaveProperty('outbox')
+      expect(ctx.sessionPersistence.readRecoveryOutbox(session)?.map(event => event.seq)).toEqual([2, 3, 4])
+
+      await sessionFiber.dispose()
+      await internals.retirements.get(id)
+      expect(internals.live.has(session)).toBe(false)
+      expect(append).toHaveBeenCalledOnce()
+      expect(ctx.sessionPersistence.readRecoveryOutbox(session)?.map(event => event.seq)).toEqual([2, 3, 4])
+
+      preparation = await ctx.sessionPersistence.prepare(id)
+      expect(preparation.session.events.slice(0, 4)).toMatchObject([
+        { seq: 0, data: { turn: 1 } },
+        { seq: 1, data: { turn: 1 } },
+        { seq: 2, time: 100, data: { turn: 9 } },
+        { seq: 3, time: 101, data: { turn: 9 } },
+      ])
+      expect(store.get(id)?.events.map(event => event.seq)).toEqual([0, 1, 2, 3])
+      expect(append).toHaveBeenCalledOnce()
+      expect(ctx.sessionPersistence.releaseRecovery(session)).toBe(true)
+      expect(ctx.sessionPersistence.getRecoveryMetadata(session)).toBeUndefined()
+    } finally {
+      preparation?.[Symbol.dispose]()
+      await sessionFiber.dispose()
+      await Promise.allSettled([...internals.retirements.values()])
+      await Promise.allSettled([fiber.dispose()])
+      await Promise.allSettled([ctx.fiber.dispose()])
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not classify another Session\'s branded stale error as this lifecycle\'s conflict', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    const backend = new ControlledBackend()
+    let coordinator!: PersistenceCoordinator<never>
+    const backendFiber = await ctx.plugin(Object.assign((inner: Context) => {
+      coordinator = new PersistenceCoordinator(inner, backend)
+    }, { inject: ['sessions'] }))
+    const id = SessionId('terminal-exact-session')
+    let session!: Session
+    const sessionFiber = await ctx.plugin(Object.assign((inner: Context) => {
+      session = inner.sessions.create(id)
+    }, { inject: ['sessions'] }))
+    const notify = vi.fn()
+    ctx.on('session/stale-cursor', notify)
+
+    try {
+      const wrongSession = staleCursor(SessionId('some-other-session'), 0, 1)
+      backend.beforeAppend = () => Promise.reject(wrongSession)
+      session.append('turn/start', { turn: 1 })
+      await expect(ctx.sessions.flush(session)).rejects.toBe(wrongSession)
+      expect(notify).not.toHaveBeenCalled()
+      expect(coordinator.getRecoveryMetadata(session)).toBeUndefined()
+
+      backend.beforeAppend = () => Promise.resolve()
+      await expect(ctx.sessions.flush(session)).resolves.toBe(true)
+      expect(backend.appendAttempts).toBe(2)
+    } finally {
+      await sessionFiber.dispose()
+      await Promise.allSettled([backendFiber.dispose()])
+      await Promise.allSettled([ctx.fiber.dispose()])
+    }
+  })
+
+  it('fences an old terminal retirement from a same-id successor', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    const backend = new ControlledBackend()
+    let coordinator!: PersistenceCoordinator<never>
+    const backendFiber = await ctx.plugin(Object.assign((inner: Context) => {
+      coordinator = new PersistenceCoordinator(inner, backend)
+    }, { inject: ['sessions'] }))
+    const internals = coordinator as unknown as {
+      live: Map<Session, { init: Promise<void>; writes: SessionWriteBehind }>
+      states: Map<SessionId, {
+        meta: SessionHeader
+        cursor: number
+        materialized: boolean
+        owner?: Session
+      }>
+      retireCore(session: Session): Promise<void>
+    }
+
+    try {
+      const id = SessionId('terminal-retirement-fencing')
+      const oldSession = Session.create(id, oneTurnLog(), meta(id))
+      const successor = Session.create(id, oneTurnLog(), meta(id))
+      const oldWrites = new SessionWriteBehind({
+        maxDelayMs: 1,
+        write: () => Promise.reject(staleCursor(id, 6, 1)),
+        reportBackgroundFailure: vi.fn(),
+      })
+      oldWrites.enqueue({ type: 'turn/start', seq: 6, time: 7, data: { turn: 2 } })
+      await expect(oldWrites.flush()).rejects.toBeInstanceOf(SessionStaleCursorError)
+      const successorWrites = new SessionWriteBehind({
+        maxDelayMs: 1,
+        write: vi.fn(),
+        reportBackgroundFailure: vi.fn(),
+      })
+      internals.live.set(oldSession, { init: Promise.resolve(), writes: oldWrites })
+      internals.live.set(successor, { init: Promise.resolve(), writes: successorWrites })
+      internals.states.set(id, {
+        meta: successor.header,
+        cursor: 6,
+        materialized: true,
+        owner: successor,
+      })
+
+      await internals.retireCore(oldSession)
+
+      expect(internals.live.has(oldSession)).toBe(false)
+      expect(internals.live.get(successor)?.writes).toBe(successorWrites)
+      expect(internals.states.get(id)?.owner).toBe(successor)
+      expect(coordinator.readRecoveryOutbox(oldSession)?.map(event => event.seq)).toEqual([6])
+      expect(coordinator.getRecoveryMetadata(successor)).toBeUndefined()
+      expect(coordinator.releaseRecovery(oldSession)).toBe(true)
+      expect(internals.live.has(successor)).toBe(true)
+    } finally {
+      await Promise.allSettled([backendFiber.dispose()])
+      await Promise.allSettled([ctx.fiber.dispose()])
     }
   })
 })

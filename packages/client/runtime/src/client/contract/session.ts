@@ -11,6 +11,7 @@ import type { AttachmentIdType, MediaAttachmentRef } from '@deepseek-ai/dsh-atta
 import type {
   MessageId, PromptContentPart, QueueAction, RpcResult, SessionId,
 } from '@deepseek-ai/dsh-api-remotes/client'
+import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ConversationSnapshot } from '../sessions/conversation.ts'
 import type { ObservableSnapshot } from './store.ts'
@@ -67,6 +68,10 @@ export interface ISession {
    * @returns acceptance, or the business error (busy / not resumable / unsupported).
    */
   resumeTurn(): Promise<RpcResult<{ resumed: true }>>
+  /** Read the exact retained outbox for one recovery epoch. */
+  recoveryDetails(epoch: number): Promise<RpcResult<{ events: SessionEvent[] }>>
+  /** Acknowledge the reviewed old tail for one recovery epoch. */
+  recoveryAcknowledge(epoch: number): Promise<RpcResult<{ acknowledged: true }>>
   /**
    * Rename this session (explicit user title; pins it against automatic
    * regeneration).

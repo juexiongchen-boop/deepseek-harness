@@ -122,6 +122,16 @@ export class FixtureSession implements SessionFace {
     throw new Error(`test session "${this.sessionId}": resumeTurn is not stubbed — supply it on the fixture's session face`)
   }
 
+  /** Fail-loud recovery detail stub; supply recoveryDetails on the fixture's session face. */
+  recoveryDetails(): never {
+    throw new Error(`test session "${this.sessionId}": recoveryDetails is not stubbed — supply it on the fixture's session face`)
+  }
+
+  /** Fail-loud recovery acknowledgement stub; supply recoveryAcknowledge on the fixture's session face. */
+  recoveryAcknowledge(): never {
+    throw new Error(`test session "${this.sessionId}": recoveryAcknowledge is not stubbed — supply it on the fixture's session face`)
+  }
+
   /**
    * Fail-loud stub; supply `command` on the fixture's session face to exercise it.
    * @returns never — always throws.

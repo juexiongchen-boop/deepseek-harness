@@ -4,9 +4,10 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { AttachmentIdType, MediaAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import type {
-  HistoryEntry, IApiClient, MessageId, MuxFrame, PromptContentPart, QueueAction, RpcError,
+  HistoryEntry, MessageId, MuxFrame, PromptContentPart, QueueAction, RpcError,
   RpcId, RpcResponse, RpcResult, SessionId, SubagentAddress, ToolEventView,
 } from '@deepseek-ai/dsh-api-remotes/client'
+import type { IApiClient, SessionRecoverySnapshot } from '@deepseek-ai/dsh-client-connection/client'
 // Value import from the inline-safe wire layer (not the connection plugin):
 // plugin-to-plugin value imports are a bundle purity error.
 import { transportError } from '@deepseek-ai/dsh-host-apiproxy/api'
@@ -99,6 +100,9 @@ export class Session implements SessionFace {
   /** Empty-log mirror (see ConversationSnapshot.blank); unknown bare sessions begin conservatively blank. */
   private blankBit = true
   private removed = false
+  /** Latest ephemeral recovery state and the highest epoch seen on this Session. */
+  private recovery: SessionRecoverySnapshot | null = null
+  private recoveryEpoch: number | null = null
   private promptError: PromptError | null = null
   private lastAgentError: string | null = null
   /** Live events buffered during open/resync and stitched by sequence once history lands. */
@@ -344,6 +348,24 @@ export class Session implements SessionFace {
     }
   }
 
+  /** Pull the exact old tail for one recovery epoch without deriving it from UI history. */
+  async recoveryDetails(epoch: number): Promise<RpcResult<{ events: SessionEvent[] }>> {
+    try {
+      return (await this.api.sessions.recoveryDetails({ sessionId: this.sessionId, epoch })).result
+    } catch (error) {
+      return transportError(error)
+    }
+  }
+
+  /** Explicitly acknowledge the reviewed old tail for this recovery epoch. */
+  async recoveryAcknowledge(epoch: number): Promise<RpcResult<{ acknowledged: true }>> {
+    try {
+      return (await this.api.sessions.recoveryAcknowledge({ sessionId: this.sessionId, epoch })).result
+    } catch (error) {
+      return transportError(error)
+    }
+  }
+
   /**
    * Rename: contract session.rename 1:1. On success settle the 'title'
    * projection cell from the response's `{title, seq}` under the store's
@@ -499,6 +521,31 @@ export class Session implements SessionFace {
         if (this.queueMirror.reset()) this.notifier.markDirty()
         return
       }
+      case 'session/recovery': {
+        if (!this.acceptRecoveryEpoch(frame.epoch)) return
+        const { type: _type, sessionId: _sid, ...snapshot } = frame
+        this.recovery = snapshot
+        this.notifier.markDirty()
+        return
+      }
+      case 'session/recovered': {
+        if (this.recoveryEpoch === null || !this.acceptRecoveryEpoch(frame.epoch)) return
+        // Removal belongs to the retired generation. Reset before resync so a
+        // same-id replacement can never leave the composer permanently locked.
+        this.removed = false
+        // A cold Session has no history window to rebuild, but it can already
+        // hold answerable waits from the retired generation. resync's cold
+        // early-return must not preserve those waits into the replacement.
+        if (this.openState === 'cold') {
+          this.pending.clear()
+          this.pendingRev++
+        }
+        this.notifier.markDirty()
+        // resync deliberately retains the queue mirror: subscribed is the only
+        // empty/non-empty baseline authority on the replacement generation.
+        void this.resync()
+        return
+      }
       case 'approval/requested': {
         const { type: _type, sessionId: _sid, ...payload } = frame
         this.mint(new PendingWait('approval', rpcId, this.sessionId, payload, m => this.api.respond(m)))
@@ -610,6 +657,14 @@ export class Session implements SessionFace {
   }
 
   // ---- Private ----
+
+  /** Fence every recovery callback by the highest epoch seen, including recovered-only frames. */
+  private acceptRecoveryEpoch(epoch: number): boolean {
+    if (this.recoveryEpoch !== null && epoch < this.recoveryEpoch) return false
+    if (this.recoveryEpoch !== null && epoch > this.recoveryEpoch) this.recovery = null
+    this.recoveryEpoch = epoch
+    return true
+  }
 
   /** Requested-frame arrival: the wait enters the pending map under its own key. */
   private mint(wait: PendingInteraction): void {
@@ -772,6 +827,7 @@ export class Session implements SessionFace {
         this.promptAttempted,
       ),
       removed: this.removed,
+      recovery: this.recovery,
       openState: this.openState,
       openError: this.openError,
       hasMore: this.hasMore,

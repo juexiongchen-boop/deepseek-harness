@@ -13,10 +13,11 @@ import { open, mkdir, readFile, readdir, realpath, link, rm, stat, truncate } fr
 import { dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { scheduler } from 'node:timers/promises'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import {
   DEFAULT_PREPARED_SESSION_CACHE_SIZE, DEFAULT_WRITE_BATCH_MAX_DELAY_MS, MAX_WRITE_BATCH_DELAY_MS,
   SessionPersistence, SessionPersistenceRevision, PersistenceCoordinator, SessionFormatUnsupportedError,
+  SessionStaleCursorError,
   type PersistenceBackend, type SessionLocation, type SessionPersistenceSnapshot,
   type SessionInspection, type SessionPersistenceRevision as PersistenceRevision, type SessionRawArtifact,
   type StoredPrefix,
@@ -31,7 +32,13 @@ import {
   compressZstdFrame, createZstdFrameDecoder, decompressZstdFrame, decompressZstdPrefix, scanZstdFrames,
 } from './zstd.ts'
 import { ensureDurableDirectoryWin32, publishNewFileWin32 } from './win32.ts'
-import { acquireWriterLock, reclaimDeadWriterLocksAcrossRoot, releaseWriterLock } from './writer-lock.ts'
+import {
+  acquireWriterLock,
+  reclaimDeadWriterLocksAcrossRoot,
+  releaseWriterLock,
+  type WriterLockOutcome,
+  type WriterLockOwnership,
+} from './writer-lock.ts'
 
 export type { JsonlCompression } from './format.ts'
 
@@ -156,14 +163,13 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
    */
   private appendBaselines = new Map<string, PersistenceRevision>()
   /**
-   * Session directories whose writer lock this process currently holds. The
-   * lock (`.writer.lock`, see writer-lock.ts) is acquired lazily at the first
-   * durable write: several dsh instances share the sessions root, and the
-   * first writer to publish the lock owns the log; a later instance's write
-   * is refused loudly naming the live holder pid instead of racing appends.
-   * Detached readers never touch the lock — only writers do.
+   * Session directories whose writer lock this backend generation holds, keyed
+   * by directory and carrying the exact release credential. A same-pid remnant
+   * from another generation is NOT releasable: ownerId and processStart must
+   * both match the published lock.
    */
-  private writeLocks = new Set<string>()
+  private writeLocks = new Map<string, WriterLockOwnership>()
+  private readonly writerOwnerId = randomUUID()
 
   constructor(ctx: Context, public config: Config) {
     super(ctx)
@@ -177,47 +183,65 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     this.packChunks = config.packChunks ?? DEFAULT_PACK_CHUNKS
     this.compression = config.compression ?? DEFAULT_COMPRESSION
     this.assertUsableRoot()
-    // Boot-time reclamation: any `.writer.lock` left behind by an instance that
-    // died, crashed, or had its pid recycled on Windows is unlink'd and
-    // re-issued by this process. Fire-and-forget so a deep root (millions of
-    // sessions, slow wmic) cannot stall plugin ready; first durable write
-    // still races on demand via acquireWriterLock, whose dead-pid fast path
-    // reclaims a crashed holder's lock immediately (any age) and whose TTL
-    // gate covers the alive-but-unidentifiable-holder case. The sweep exists
-    // so that even sessions this instance never touches get their dead locks
-    // garbage-collected promptly instead of lingering until the TTL opens.
+    // Boot-time reclamation removes only conclusively dead/recycled holders.
+    // The sweep never acquires a replacement lock for itself. Live, legacy,
+    // unknown and malformed locks stay byte-for-byte untouched; lock age is not
+    // evidence of death. First durable write still performs atomic acquisition.
     void reclaimDeadWriterLocksAcrossRoot(this.root).catch(() => {})
     this.coordinator = new PersistenceCoordinator<JsonlTornMarker>(this.ctx, this, {
       preparedSessionCacheSize,
       writeBatchMaxDelayMs,
     })
-    // Best-effort lock release on plugin unload; a crashed process leaves a
-    // remnant that the next acquirer reclaims via the pid liveness probe.
-    this.ctx.effect(() => () => {
-      for (const dir of this.writeLocks) void releaseWriterLock(dir).catch(() => {})
+    // Best-effort exact-generation release on plugin unload; a crash leaves a
+    // remnant for a later dead-pid/token-mismatch reclamation.
+    this.ctx.effect(() => async () => {
+      const locks = [...this.writeLocks]
       this.writeLocks.clear()
+      await Promise.all(locks.map(([dir, ownership]) => releaseWriterLock(dir, ownership).catch(() => {})))
     }, 'session-persistence-jsonl: release session writer locks')
   }
 
   /**
-   * Assert this process owns the session's writer lock before any durable
-   * write. First write acquires the lock; a live foreign holder turns the
-   * write into a loud refusal naming the owner (reload there, or close the
-   * session in the owning instance).
+   * Assert this backend generation owns the session's writer lock before any
+   * durable write. Unknown identity is reported as unknown — never as a live
+   * dsh instance — and has no age-based escape hatch.
    */
   private async assertWriteOwnership(meta: SessionHeader): Promise<void> {
     const dir = sessionDir(this.root, meta.cwd, meta.id)
     if (this.writeLocks.has(dir)) return
-    const outcome = await acquireWriterLock(dir)
+    let outcome: WriterLockOutcome
+    try {
+      outcome = await acquireWriterLock(dir, { ownerId: this.writerOwnerId })
+    } catch (error) {
+      throw new Error(
+        `session "${meta.id}" cannot safely acquire its writer lock in "${dir}": `
+        + 'this process could not establish a verifiable native start identity',
+        { cause: error },
+      )
+    }
     if (outcome.kind === 'held') {
-      this.writeLocks.add(dir)
+      this.writeLocks.set(dir, {
+        ownerId: outcome.holder.ownerId,
+        processStart: outcome.holder.processStart,
+      })
       return
     }
+
+    const holder = outcome.holder
+    const pid = holder?.pid ?? 'unknown'
+    const acquiredAt = holder?.acquiredAt ?? 'unknown'
+    const explanation: Record<typeof outcome.reason, string> = {
+      live: 'a live pid has the same exact process-start token; this does not assert that the process is dsh',
+      unknown: 'the holder identity could not be verified; lock age is never sufficient evidence of death',
+      legacy: 'the legacy lock lacks a processStart/ownerId pair, so a live pid cannot prove the acquisition',
+      invalid: 'the lock payload is malformed, unreadable, or carries invalid identity fields',
+    }
     throw new Error(
-      `session "${meta.id}" log is write-locked by another live dsh instance `
-      + `(pid ${outcome.holder.pid} holding "${dir}" since ${new Date(outcome.holder.acquiredAt).toISOString()}): `
-      + 'refusing to write from this instance, which would race committed events; '
-      + 'use the session in the owning instance or close it there first',
+      `session "${meta.id}" log is write-locked at "${outcome.path}" `
+      + `(holder pid ${pid}, acquiredAt ${acquiredAt}): ${explanation[outcome.reason]}. `
+      + (outcome.diagnostic === undefined ? '' : outcome.diagnostic + '. ')
+      + 'Refusing to write or steal the lock. Use the confirmed owning process, close it cleanly, '
+      + 'or remove this lock manually only after verifying that no writer is alive',
     )
   }
 
@@ -728,16 +752,28 @@ export class JsonlSessionPersistence extends SessionPersistence implements Persi
     const baseline = this.appendBaselines.get(path)
     if (baseline !== undefined) {
       let current: PersistenceRevision | undefined
+      let statCause: unknown
       try {
         current = fileRevision(await stat(path, { bigint: true }))
       } catch (error: unknown) {
         if (!isENOENT(error)) throw error
+        statCause = error
       }
       if (current !== baseline) {
-        throw new Error(
+        const fromSeq = events[0]?.seq ?? 0
+        throw new SessionStaleCursorError(
           `session "${meta.id}" log was modified by another writer since this backend last observed it: `
           + `refusing to append ${events.length} event(s) from seq ${events[0]?.seq} with a stale cursor, `
           + 'which would overlap committed events; reload the session from the durable log before appending again',
+          {
+            sessionId: meta.id,
+            fromSeq,
+            toSeq: events.at(-1)?.seq ?? fromSeq + events.length - 1,
+            eventCount: events.length,
+            expectedRevision: baseline,
+            ...current === undefined ? {} : { observedRevision: current },
+            ...statCause === undefined ? {} : { cause: statCause },
+          },
         )
       }
     }

@@ -32,6 +32,7 @@ import { StatsLine } from './chat/StatsLine.tsx'
 import { ApprovalPanel } from './skeleton/ApprovalPanel.tsx'
 import { todoDockEntry } from './skeleton/TodoPanel.tsx'
 import { queueDockEntry } from './queue/QueueDock.tsx'
+import { recoveryDockEntry } from './recovery/RecoveryDock.tsx'
 import { ConversationRoot } from './skeleton/ConversationRoot.tsx'
 import { ConversationSession, ConversationSessionHeader } from './skeleton/ConversationSession.tsx'
 import { DetailsPanel } from './skeleton/DetailsPanel.tsx'
@@ -446,6 +447,9 @@ export function apply(ctx: Context): void {
 
   // The plan strip rides the input dock above the queue rows (same posture).
   ctx.plugin(todoDockEntry)
+
+  // The stale-cursor recovery card sits between plan context and queue rows.
+  ctx.plugin(recoveryDockEntry)
 
   // The read-only queue dock entry rides the same
   // registration path into the input dock declared above.

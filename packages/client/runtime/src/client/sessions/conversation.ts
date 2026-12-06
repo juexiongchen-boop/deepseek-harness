@@ -15,6 +15,7 @@ import type {
   RpcError, SessionId, SubagentAddress, ToolCallView, ToolResultView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { PendingInteraction } from './pending.ts'
+import type { SessionRecoverySnapshot } from '@deepseek-ai/dsh-client-connection/client'
 import type { ContextProvenanceView, KnownContextForm } from './context-provenance.ts'
 import type {
   ChatConversationViewNode, ConversationTimelineSnapshot, ConversationViewSnapshotStore,
@@ -459,6 +460,12 @@ export interface ConversationSnapshot {
   composerPhase: ComposerPhase
   /** Set after host/session-removed; the UI grays out and disables input. */
   removed: boolean
+  /**
+   * Latest ephemeral stale-cursor recovery state, or null outside recovery.
+   * Optional only for older test/fake snapshots; the production Session always
+   * emits either a snapshot or null and consumers normalize absence to null.
+   */
+  recovery?: SessionRecoverySnapshot | null
   openState: OpenState
   openError: RpcError | null
   hasMore: boolean

@@ -19,9 +19,14 @@ async function bench(readAttachment?: SessionFace['readAttachment']) {
   const updateQueue = vi.fn(() => Promise.resolve({ ok: true as const, value: { accepted: true as const } }))
   const cancel = vi.fn(() => Promise.resolve({ ok: true as const, value: { accepted: true as const } }))
   const loadOlder = vi.fn(() => Promise.resolve())
+  const recoveryDetails = vi.fn<SessionFace['recoveryDetails']>(() => Promise.resolve({ ok: true as const, value: { events: [] } }))
+  const recoveryAcknowledge = vi.fn<SessionFace['recoveryAcknowledge']>(() => Promise.resolve({ ok: true as const, value: { acknowledged: true as const } }))
   await runtime.sessions.add({
     id: 's1',
-    session: { prompt, updateQueue, cancel, loadOlder, ...(readAttachment === undefined ? {} : { readAttachment }) },
+    session: {
+      prompt, updateQueue, cancel, loadOlder, recoveryDetails, recoveryAcknowledge,
+      ...(readAttachment === undefined ? {} : { readAttachment }),
+    },
   })
   // config.input is required (the apply shares its hub with the inject
   // factories); the bench passes its own instance explicitly.
@@ -34,7 +39,7 @@ async function bench(readAttachment?: SessionFace['readAttachment']) {
   const root = runtime.ctx.get('conversation') as ConversationController
   const scoped = runtime.sessions.scope('s1')!.get('conversation') as ConversationController
   const shell = hub.shellFor(runtime.sessions.binding('s1')!)
-  return { runtime, fiber, root, scoped, hub, shell, prompt, updateQueue, cancel, loadOlder }
+  return { runtime, fiber, root, scoped, hub, shell, prompt, updateQueue, cancel, loadOlder, recoveryDetails, recoveryAcknowledge }
 }
 
 describe('ConversationController', () => {
@@ -48,6 +53,15 @@ describe('ConversationController', () => {
     expect(b.updateQueue).toHaveBeenCalledWith('item-1', { kind: 'remove' })
     expect(b.cancel).toHaveBeenCalledOnce()
     expect(b.loadOlder).toHaveBeenCalledOnce()
+    await b.runtime.dispose()
+  })
+
+  it('routes recovery details and acknowledgement through the scoped Session face', async () => {
+    const b = await bench()
+    await b.scoped.recoveryDetails(4)
+    await b.scoped.recoveryAcknowledge(4)
+    expect(b.recoveryDetails).toHaveBeenCalledWith(4)
+    expect(b.recoveryAcknowledge).toHaveBeenCalledWith(4)
     await b.runtime.dispose()
   })
 

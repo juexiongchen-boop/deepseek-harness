@@ -4,7 +4,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
-import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
+import type { MuxFrame, SessionId } from '@deepseek-ai/dsh-api-remotes/client'
+import { MessageId } from '@deepseek-ai/dsh-llm/brand'
 import { SessionManager } from '../src/client/sessions/manager.ts'
 import { FakeApiClient, deferred, err, fakeRemote, ok } from './fake-api.client.ts'
 import { entries, ev, plainTurn } from './event-script.client.ts'
@@ -22,6 +23,17 @@ type SummaryOver = Partial<{
 
 function summary(sessionId: SessionId, over: SummaryOver = {}) {
   return { sessionId, updatedAt: 100, running: false, blank: false, ...over }
+}
+
+function recoveryFrame(
+  sessionId: SessionId,
+  epoch: number,
+  state: Extract<MuxFrame, { type: 'session/recovery' }>['state'],
+): MuxFrame {
+  return {
+    type: 'session/recovery', sessionId, epoch, state,
+    attempt: 1, pendingCount: 1, currentStep: `manager-${state}`,
+  }
 }
 
 describe('instances', () => {
@@ -72,6 +84,43 @@ describe('instances', () => {
     manager.handleMuxEnvelope({ rpcId: 'qz' as never, payload: { type: 'question/requested', sessionId: S2, questions: [] } })
     manager.handleHostEnvelope({ rpcId: 'hz' as never, payload: { type: 'host/session-removed', sessionId: S2 } })
     expect(manager.get(S2).getSnapshot().pending).toEqual([])
+  })
+
+  it('retains only the newest valid recovery frame without manufacturing a listed session', () => {
+    const manager = new SessionManager(new FakeApiClient(), fakeRemote())
+    manager.handleMuxEnvelope({ rpcId: 'recovery-2' as never, payload: recoveryFrame(S1, 2, 'detected') })
+    manager.handleMuxEnvelope({ rpcId: 'recovery-1' as never, payload: recoveryFrame(S1, 1, 'ready') })
+    manager.handleMuxEnvelope({ rpcId: 'recovery-2b' as never, payload: recoveryFrame(S1, 2, 'comparing') })
+    // No host/session-added and no get(): recovery alone creates no list row or visible session.
+    expect(manager.getListSnapshot().items).toEqual([])
+
+    const session = manager.get(S1)
+    expect(session.getSnapshot().recovery).toMatchObject({ epoch: 2, state: 'comparing', currentStep: 'manager-comparing' })
+  })
+
+  it('fences recovered cleanup by epoch and preserves queue while dropping retired answerable buffers', () => {
+    const manager = new SessionManager(new FakeApiClient(), fakeRemote())
+    manager.handleHostEnvelope({ rpcId: 'added' as never, payload: { type: 'host/session-added', sessionId: S1, blank: false } })
+    manager.handleMuxEnvelope({ rpcId: 'recovery-4' as never, payload: recoveryFrame(S1, 4, 'review') })
+    manager.handleMuxEnvelope({ rpcId: 'old-approval' as never, payload: { type: 'approval/requested', sessionId: S1, approvalId: 'a-old' as never, toolName: 'rm' } })
+    manager.handleMuxEnvelope({ rpcId: 'queue' as never, payload: {
+      type: 'session/queue', sessionId: S1,
+      items: [{
+        id: 'q-1' as never, placement: 'queued',
+        message: { id: MessageId('m-1'), role: 'user', content: [{ type: 'text', text: 'queue baseline' }], source: { kind: 'user' } },
+      }],
+    } })
+
+    manager.handleMuxEnvelope({ rpcId: 'recovered-3' as never, payload: { type: 'session/recovered', sessionId: S1, epoch: 3 } })
+    expect(manager.getListSnapshot().items[0]?.pendingInteraction).toBe('approval')
+
+    manager.handleMuxEnvelope({ rpcId: 'recovered-4' as never, payload: { type: 'session/recovered', sessionId: S1, epoch: 4 } })
+    expect(manager.getListSnapshot().items[0]?.pendingInteraction).toBeUndefined()
+
+    const session = manager.get(S1)
+    expect(session.getSnapshot().pending).toEqual([])
+    expect(session.getSnapshot().queue).toMatchObject([{ id: 'q-1', preview: 'queue baseline' }])
+    expect(session.getSnapshot().recovery).toMatchObject({ epoch: 4, state: 'review' })
   })
 })
 

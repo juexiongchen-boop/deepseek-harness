@@ -9,7 +9,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-commands/types'
-import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
+import type { MuxFrame, SessionId } from '@deepseek-ai/dsh-api-remotes/client'
+import { MessageId } from '@deepseek-ai/dsh-llm/brand'
 import { Session } from '../src/client/sessions/session.ts'
 import type {
   ChatConversationViewNode, ChatLocationNodeIndex, ChatNodeStore, ChatSnapshot,
@@ -173,6 +174,17 @@ function chatSeqs(snapshot: ConversationSnapshot): number[] {
 function histResponse(events: SessionEvent[], hasMore = false) {
   // history returns HistoryEntry[] ({event, view?}); these tests are view-less.
   return Promise.resolve(ok({ events: entries(events) as never[], hasMore }))
+}
+
+function recoveryFrame(
+  epoch: number,
+  state: Extract<MuxFrame, { type: 'session/recovery' }>['state'],
+  currentStep = `step-${state}`,
+): MuxFrame {
+  return {
+    type: 'session/recovery', sessionId: SID, epoch, state,
+    attempt: 1, pendingCount: 2, currentStep, revision: `rev-${epoch}`,
+  }
 }
 
 describe('open', () => {
@@ -965,6 +977,75 @@ describe('resync', () => {
     expect(snapshot.nodes.map(n => n.seq)).toEqual([7, 9])
   })
 
+})
+
+describe('stale-cursor recovery', () => {
+  it('publishes the latest snapshot and drops older epochs without side effects', () => {
+    const { session } = makeSession()
+    session.handleMuxEnvelope('r3' as never, recoveryFrame(3, 'detected'))
+    session.handleMuxEnvelope('r2' as never, recoveryFrame(2, 'ready'))
+    expect(session.getSnapshot().recovery).toMatchObject({ epoch: 3, state: 'detected', pendingCount: 2 })
+
+    session.handleMuxEnvelope('r3b' as never, recoveryFrame(3, 'comparing', '比较保留批次'))
+    expect(session.getSnapshot().recovery).toMatchObject({ epoch: 3, state: 'comparing', currentStep: '比较保留批次' })
+
+    session.handleMuxEnvelope('r4' as never, recoveryFrame(4, 'reloading'))
+    session.handleMuxEnvelope('r3c' as never, recoveryFrame(3, 'manual'))
+    expect(session.getSnapshot().recovery).toMatchObject({ epoch: 4, state: 'reloading' })
+  })
+
+  it('clears retired waits on a cold recovered Session without opening history', () => {
+    const { api, session } = makeSession()
+    session.handleMuxEnvelope('cold-approval' as never, {
+      type: 'approval/requested', sessionId: SID, approvalId: 'cold-old' as never, toolName: 'rm',
+    })
+    expect(session.getSnapshot().pending).toHaveLength(1)
+    session.handleMuxEnvelope('cold-recovery' as never, recoveryFrame(2, 'reloading'))
+    session.handleMuxEnvelope('cold-recovered' as never, { type: 'session/recovered', sessionId: SID, epoch: 2 })
+    expect(session.getSnapshot().pending).toEqual([])
+    expect(api.callsOf('session.history')).toEqual([])
+  })
+
+  it('recovered resets removed and resyncs while queue waits for the subscribed empty baseline', async () => {
+    const { api, session } = makeSession()
+    api.onHistory = () => histResponse(plainTurn(0, 0, '旧', '代'))
+    await session.open()
+    session.handleMuxEnvelope('queue' as never, {
+      type: 'session/queue', sessionId: SID,
+      items: [{
+        id: 'q-1' as never, placement: 'queued',
+        message: { id: MessageId('m-1'), role: 'user', content: [{ type: 'text', text: '保留队列' }], source: { kind: 'user' } },
+      }],
+    })
+    session.handleMuxEnvelope('approval' as never, {
+      type: 'approval/requested', sessionId: SID, approvalId: 'old-approval' as never, toolName: 'rm',
+    })
+    session.handleRemoved()
+    expect(session.getSnapshot()).toMatchObject({ removed: true, queue: [{ id: 'q-1' }] })
+
+    api.onHistory = () => histResponse(plainTurn(6, 1, '新', '代'))
+    const historyBefore = api.callsOf('session.history').length
+    session.handleMuxEnvelope('recovery-4' as never, recoveryFrame(4, 'reloading'))
+    session.handleMuxEnvelope('recovered-4' as never, { type: 'session/recovered', sessionId: SID, epoch: 4 })
+
+    expect(session.getSnapshot().removed).toBe(false)
+    expect(api.callsOf('session.history')).toHaveLength(historyBefore + 1)
+    await vi.waitFor(() => { expect(session.getSnapshot().openState).toBe('open') })
+    expect(session.getSnapshot().nodes.map(node => node.seq)).toEqual([7, 9])
+    expect(session.getSnapshot().pending).toEqual([])
+    // resync itself must not erase the old mirror before the replacement's baseline arrives.
+    expect(session.getSnapshot().queue).toMatchObject([{ id: 'q-1', preview: '保留队列' }])
+
+    session.handleMuxEnvelope('subscribed-4' as never, { type: 'session/subscribed', sessionId: SID, lastSeq: 9 })
+    // The Host omits session/queue for an empty replacement queue: subscribed alone proves the empty baseline.
+    expect(session.getSnapshot().queue).toEqual([])
+
+    const settledHistory = api.callsOf('session.history').length
+    session.handleMuxEnvelope('recovered-3' as never, { type: 'session/recovered', sessionId: SID, epoch: 3 })
+    session.handleMuxEnvelope('recovery-3' as never, recoveryFrame(3, 'ready'))
+    expect(api.callsOf('session.history')).toHaveLength(settledHistory)
+    expect(session.getSnapshot()).toMatchObject({ removed: false, recovery: { epoch: 4, state: 'reloading' } })
+  })
 })
 
 describe('reference stability (the memo contract)', () => {

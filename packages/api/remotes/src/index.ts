@@ -18,6 +18,7 @@ import type {} from '@deepseek-ai/dsh-todo-board/types'
 export {
   ApiRemoteSessionNotFound,
   ApiRemoteSubagentSessionOwnership,
+  apiRemoteSessionRecoveringError,
   apiRemoteSubagentOwnershipError,
   createApiRemoteAgentResolver,
   hasApiRemoteSubagentOwner,
@@ -28,6 +29,18 @@ export type {
   ApiRemoteAgentResult,
   ApiRemoteLookupError,
 } from './agent-lookup.ts'
+export {
+  ApiRemoteRecoveryConflict,
+  ApiRemoteSessionLifecycle,
+  ApiRemoteSessionRecovering,
+} from './session-recovery.ts'
+export type {
+  ApiRemoteRecoveredFrame,
+  ApiRemoteRecoveryFrame,
+  ApiRemoteRecoveryPlan,
+  ApiRemoteRecoveryState,
+  ApiRemoteSessionLifecycleOptions,
+} from './session-recovery.ts'
 export { API_REMOTE_FORWARDED_EVENTS } from './remote-events.ts'
 export type { ApiRemoteForwardedEvent } from './types.ts'
 

@@ -16,8 +16,16 @@ import {
   snapshotSessionEvent,
 } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionId, SessionHeader } from '@deepseek-ai/dsh-session'
+import { scopeOf, scopeTarget } from '@deepseek-ai/dsh-scope'
+import type { Scoped } from '@deepseek-ai/dsh-scope'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type { SessionInspection, SessionLocation } from './index.ts'
+import {
+  registerSessionRecoveryReader,
+  sessionRecoveryMetadata,
+  type SessionRecoveryMetadata,
+  type SessionRecoverySnapshot,
+} from './recovery.ts'
 import type { SessionPersistenceRevision } from './revision.ts'
 import { observeQueuedAbort, SessionPreparations } from './preparations.ts'
 import type { SessionPreparationReservation } from './preparations.ts'
@@ -238,6 +246,8 @@ interface SessionState {
 interface LiveSessionState {
   init: Promise<void>
   writes: SessionWriteBehind
+  /** Exact owner carrier captured from SessionStore's scoped lifecycle events. */
+  carrier: Scoped<Session>
 }
 
 /** One validated cold source and the exact unpublished Session built from it. */
@@ -592,6 +602,8 @@ export class PersistenceCoordinator<TornMarker = unknown> {
   private live = new Map<Session, LiveSessionState>()
   /** Exact disposed lifecycles whose buffered tail is still draining. */
   private retirements = new Map<SessionId, Promise<void>>()
+  /** Retired terminal outboxes keyed by exact Session, never by reusable id. */
+  private recoveries = new Map<Session, SessionRecoverySnapshot>()
   /** Shared cold reads, unpublished reservations, and completed LRU entries. */
   private readonly preparations: SessionPreparations<PreparedSessionSource<TornMarker>, SessionState>
   /**
@@ -621,6 +633,7 @@ export class PersistenceCoordinator<TornMarker = unknown> {
     }
     this.writeBatchMaxDelayMs = options.writeBatchMaxDelayMs
     this.preparations = new SessionPreparations(options.preparedSessionCacheSize)
+    registerSessionRecoveryReader(backend, this)
     this.installWritePath()
   }
 
@@ -707,6 +720,38 @@ export class PersistenceCoordinator<TornMarker = unknown> {
     state.materialized = true
     state.cursor += events.length
     this.preparations.invalidate(id)
+  }
+
+  /**
+   * Return body-free recovery diagnostics for one exact live or retired Session.
+   * A same-id successor cannot read the old lifecycle's state accidentally.
+   */
+  getRecoveryMetadata(session: Session): SessionRecoveryMetadata | undefined {
+    const snapshot = this.recoverySnapshot(session)
+    return snapshot === undefined ? undefined : sessionRecoveryMetadata(session.id, snapshot)
+  }
+
+  /**
+   * Explicitly read one exact lifecycle's immutable retained outbox. This is a
+   * pull-only owner detail interface: event bodies are never included in the
+   * stale-cursor notification or recovery metadata. The first recovery version
+   * leaves the durable log authoritative and never adopts or replays this tail.
+   */
+  readRecoveryOutbox(session: Session): readonly SessionEvent[] | undefined {
+    return this.recoverySnapshot(session)?.outbox
+  }
+
+  /**
+   * Release an exact retired outbox after the owning host has finished review.
+   * Live terminal queues cannot be cleared through this method, and an old
+   * Session cannot release a same-id successor's recovery state.
+   */
+  releaseRecovery(session: Session): boolean {
+    return this.recoveries.delete(session)
+  }
+
+  private recoverySnapshot(session: Session): SessionRecoverySnapshot | undefined {
+    return this.recoveries.get(session) ?? this.live.get(session)?.writes.recoverySnapshot
   }
 
   /**
@@ -1085,6 +1130,8 @@ export class PersistenceCoordinator<TornMarker = unknown> {
 
   private installWritePath(): void {
     const ctx = this.ctx
+    const initFor = this.initFor.bind(this)
+    const flush = this.flush.bind(this)
 
     // Register the disposer BEFORE the listeners. Cordis tears effects down in
     // reverse registration order, so event admission closes before this final
@@ -1115,18 +1162,20 @@ export class PersistenceCoordinator<TornMarker = unknown> {
     }, `${this.backend.name} write path`)
 
     // Capture the header on creation and persist a fork's seed once.
-    ctx.on('session/created', (session) => {
-      void this.initFor(session)
+    ctx.on('session/created', function (this: Scoped<Session>, session) {
+      void initFor(session, this)
     })
 
     // Keep a persistence-owned copy of each frozen event and start its bounded window.
-    ctx.on('session/event', (session, event) => {
-      const live = this.initFor(session)
+    ctx.on('session/event', function (this: Scoped<Session>, session, event) {
+      const live = initFor(session, this)
       live.writes.enqueue(event)
     })
 
     // Callers use flush as the immediate durability barrier for buffered writes.
-    ctx.on('session/flush', session => this.flush(session))
+    ctx.on('session/flush', function (this: Scoped<Session>, session) {
+      return flush(session, this)
+    })
 
     // Session disposal is observe-only, so retirement contains its own failure.
     ctx.on('session/disposed', (session) => { this.retire(session) })
@@ -1150,30 +1199,59 @@ export class PersistenceCoordinator<TornMarker = unknown> {
     })
   }
 
-  /** Drain and release state owned by one exact disposed Session lifecycle. */
+  /** Drain or freeze, then release state owned by one exact disposed Session lifecycle. */
   private async retireCore(session: Session): Promise<void> {
-    await this.flush(session)
+    const live = this.live.get(session)
+    if (live === undefined) return
+    let recovery = live.writes.recoverySnapshot
+    if (recovery !== undefined) {
+      // Stale retirement is not another durability attempt. The active rejection
+      // has already restored its batch; only wait for that call to finish.
+      await live.writes.settleActive()
+      recovery = live.writes.recoverySnapshot ?? recovery
+    } else {
+      try {
+        await this.flush(session)
+      } catch (error: unknown) {
+        recovery = live.writes.recoverySnapshot
+        // Ordinary I/O, foreign-owner and corruption failures keep the existing
+        // failed-retirement semantics and remain retryable at backend teardown.
+        if (recovery === undefined || recovery.error !== error) throw error
+        await live.writes.settleActive()
+        recovery = live.writes.recoverySnapshot ?? recovery
+      }
+    }
     const id = session.header.id
     await this.serialize(id, () => {
-      this.live.delete(session)
+      // Every cleanup is fenced by exact object identity. A delayed old
+      // retirement must not unregister or clear a same-id successor lifecycle.
+      if (this.live.get(session) === live) {
+        if (recovery !== undefined) this.recoveries.set(session, recovery)
+        this.live.delete(session)
+      }
       if (this.states.get(id)?.owner === session) this.states.delete(id)
     })
   }
 
   /** Return the one lifecycle controller for a live session, creating it if needed. */
-  private initFor(session: Session): LiveSessionState {
+  private initFor(session: Session, carrier?: Scoped<Session>): LiveSessionState {
     const existing = this.live.get(session)
-    if (existing) return existing
+    if (existing) {
+      if (carrier !== undefined) existing.carrier = carrier
+      return existing
+    }
+    const resolvedCarrier = carrier ?? scopeTarget(session, scopeOf(this.ctx))
     const reservation = this.preparations.reservationFor(session)
     if (reservation !== undefined) {
-      const restored = this.attachPrepared(session, reservation)
+      const restored = this.attachPrepared(session, reservation, resolvedCarrier)
       this.live.set(session, restored)
       return restored
     }
     const seed = session.events.map(e => structuredClone(e))
     const live: LiveSessionState = {
       init: Promise.resolve(),
-      writes: this.createWriteBehind(session, () => live.init),
+      writes: this.createWriteBehind(session, () => live.init, () => live.carrier),
+      carrier: resolvedCarrier,
     }
     this.live.set(session, live)
     live.init = this.serialize(session.header.id, () => this.onCreated(session, seed))
@@ -1185,6 +1263,7 @@ export class PersistenceCoordinator<TornMarker = unknown> {
   private attachPrepared(
     session: Session,
     reservation: SessionPreparationReservation<PreparedSessionSource<TornMarker>, SessionState>,
+    carrier: Scoped<Session>,
   ): LiveSessionState {
     const { source, state } = reservation
     if (source.session !== session || state.owner !== undefined
@@ -1197,7 +1276,8 @@ export class PersistenceCoordinator<TornMarker = unknown> {
     state.owner = session
     const live: LiveSessionState = {
       init: Promise.resolve(),
-      writes: this.createWriteBehind(session, () => live.init),
+      writes: this.createWriteBehind(session, () => live.init, () => live.carrier),
+      carrier,
     }
     if (suffix.length > 0) {
       live.init = this.serialize(session.id, () => this.appendCore(session.id, suffix))
@@ -1322,8 +1402,8 @@ export class PersistenceCoordinator<TornMarker = unknown> {
     if (suffix.length > 0) await this.appendCore(session.header.id, suffix)
   }
 
-  private async flush(session: Session): Promise<void> {
-    const live = this.initFor(session)
+  private async flush(session: Session, carrier?: Scoped<Session>): Promise<void> {
+    const live = this.initFor(session, carrier)
     live.writes.cancelAutomaticWait()
     try {
       await live.init
@@ -1337,7 +1417,11 @@ export class PersistenceCoordinator<TornMarker = unknown> {
   }
 
   /** Build one package-private write controller around initialization and id serialization. */
-  private createWriteBehind(session: Session, ready: () => Promise<void>): SessionWriteBehind {
+  private createWriteBehind(
+    session: Session,
+    ready: () => Promise<void>,
+    carrier: () => Scoped<Session>,
+  ): SessionWriteBehind {
     return new SessionWriteBehind({
       maxDelayMs: this.writeBatchMaxDelayMs,
       write: async (batch) => {
@@ -1346,6 +1430,13 @@ export class PersistenceCoordinator<TornMarker = unknown> {
       },
       reportBackgroundFailure: (error) => {
         this.ctx.logger.warn(`${this.backend.name}: background write for session "${session.id}" failed (buffered events retained): ${String(error)}`)
+      },
+      isTerminalConflict: error => error.sessionId === session.id,
+      reportTerminalConflict: (_error, snapshot) => {
+        // This synchronous notification covers both detached writes and flush.
+        // Only safe scalar/revision metadata crosses the event bus; the outbox
+        // remains available through the exact-Session explicit pull interface.
+        this.ctx.emit(carrier(), 'session/stale-cursor', session, sessionRecoveryMetadata(session.id, snapshot))
       },
     })
   }

@@ -72,6 +72,7 @@ interface BenchOptions {
   workspacePickerOpen?: boolean
   onRequestWorkspace?: () => void
   promptError?: ConversationSnapshot['promptError']
+  recovery?: ConversationSnapshot['recovery']
   /** Authoritative queue rows served to the machine overlay (empty = none). */
   queue?: ConversationSnapshot['queue']
   /** The hub's steer-all face (empty-draft accelerated Enter). */
@@ -108,6 +109,7 @@ function bench(over?: BenchOptions) {
     subagent: over?.subagent ?? null,
     removed: over?.disabled ?? false,
     promptError: over?.promptError ?? null,
+    recovery: over?.recovery ?? null,
     queue: over?.queue ?? [],
   }))
   type ShellDeps = ConstructorParameters<typeof SessionInputShell>[0]
@@ -949,6 +951,56 @@ describe('running and lock semantics', () => {
     expect(sink).toHaveBeenCalledWith('go', [], 'queue')
     const empty = bench()
     expect(empty.button.disabled).toBe(true)
+  })
+
+  it.each(['detected', 'comparing', 'reloading', 'review', 'manual'] as const)(
+    '%s recovery blocks click and Enter submission without locking the draft',
+    (state) => {
+      const { textarea, button, sink, shell } = bench({
+        draft: `${state} 草稿`,
+        recovery: { epoch: 4, state, attempt: 1, pendingCount: 2, currentStep: '处理中' },
+      })
+      expect(button.disabled).toBe(true)
+      expect(textarea.disabled).toBe(false)
+      fireEvent.change(textarea, { target: { value: `${state} 最新草稿` } })
+      fireEvent.keyDown(textarea, { key: 'Enter' })
+      fireEvent.click(button)
+      expect(sink).not.toHaveBeenCalled()
+      expect(shell.snapshot.draft).toBe(`${state} 最新草稿`)
+      expect(textarea.value).toBe(`${state} 最新草稿`)
+    },
+  )
+
+  it('preserves the latest draft and caret through detected → review → ready and sends only at ready', () => {
+    const { textarea, button, sink, session } = bench({
+      draft: '初始草稿',
+      recovery: { epoch: 7, state: 'detected', attempt: 1, pendingCount: 0, currentStep: '停止旧写路径' },
+    })
+    fireEvent.change(textarea, { target: { value: '恢复期间保留的最新草稿' } })
+    textarea.focus()
+    textarea.setSelectionRange(4, 4)
+
+    act(() => {
+      session.set({
+        ...session.getSnapshot(),
+        recovery: { epoch: 7, state: 'review', attempt: 1, pendingCount: 3, currentStep: '核对旧尾部' },
+      })
+    })
+    expect(button.disabled).toBe(true) // review has not been acknowledged by a Host ready frame
+    expect(textarea.value).toBe('恢复期间保留的最新草稿')
+    expect(textarea.selectionStart).toBe(4)
+    expect(sink).not.toHaveBeenCalled()
+
+    act(() => {
+      session.set({
+        ...session.getSnapshot(),
+        recovery: { epoch: 7, state: 'ready', attempt: 1, pendingCount: 0, currentStep: '可以审阅并继续' },
+      })
+    })
+    expect(button.disabled).toBe(false)
+    expect(textarea.value).toBe('恢复期间保留的最新草稿')
+    fireEvent.click(button)
+    expect(sink).toHaveBeenCalledWith('恢复期间保留的最新草稿', [], 'queue')
   })
 
   it('unlock refocuses the textarea; mousedown on the button keeps focus', () => {

@@ -43,6 +43,21 @@ const messageSchema = z.object({
 export const muxFrameSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session/event'), sessionId: sessionIdSchema, event: sessionEventSchema, view: toolEventViewSchema.optional() }),
   z.object({ type: z.literal('session/subscribed'), sessionId: sessionIdSchema, lastSeq: z.number().int() }),
+  z.object({
+    type: z.literal('session/recovery'),
+    sessionId: sessionIdSchema,
+    epoch: z.number().int().nonnegative(),
+    state: z.union([
+      z.literal('detected'), z.literal('comparing'), z.literal('reloading'),
+      z.literal('review'), z.literal('ready'), z.literal('manual'),
+    ]),
+    attempt: z.number().int().positive(),
+    pendingCount: z.number().int().nonnegative(),
+    currentStep: z.string(),
+    revision: z.string().optional(),
+    diagnosticCode: z.string().optional(),
+  }),
+  z.object({ type: z.literal('session/recovered'), sessionId: sessionIdSchema, epoch: z.number().int().nonnegative() }),
   z.object({ type: z.literal('approval/requested'), sessionId: sessionIdSchema, approvalId: approvalRequestIdSchema, toolName: z.string(), callId: z.string().optional(), reason: z.string().optional() }),
   z.object({ type: z.literal('approval/resolved'), sessionId: sessionIdSchema, approvalId: approvalRequestIdSchema, outcome: z.union([z.literal('allowed-once'), z.literal('rejected'), z.literal('cancelled'), z.literal('unavailable')]) }),
   // Non-empty by wire contract: the user-questions service rejects empty

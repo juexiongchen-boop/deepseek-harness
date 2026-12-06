@@ -6,6 +6,10 @@ import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import { TypertLookupFailure } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
+import {
+  ApiRemoteSessionLifecycle,
+  type ApiRemoteRecoveryPlan,
+} from './session-recovery.ts'
 
 /** Caller-facing failures preserved by the Gateway's RPC adapter. */
 export type ApiRemoteLookupError =
@@ -36,6 +40,17 @@ export interface ApiRemoteAgentOptions {
   readonly setup?: (
     session: { meta: SessionHeader; events: readonly SessionEvent[] },
   ) => AgentSetup | Promise<AgentSetup>
+  /** Shared with the explicit session.create/resume path so every Host-owned handle is recoverable. */
+  readonly lifecycle?: ApiRemoteSessionLifecycle
+}
+
+/** Stable admission refusal; the wire union is extended by the transport contract owner. */
+export function apiRemoteSessionRecoveringError(sessionId: SessionId): ApiRemoteLookupError {
+  return {
+    code: 'session-recovering',
+    message: `session "${sessionId}" is recovering; retry after the current epoch is ready`,
+    details: { sessionId },
+  } as unknown as ApiRemoteLookupError
 }
 
 /** Cold identity absent from the durable session store. */
@@ -123,6 +138,30 @@ export function createApiRemoteAgentResolver(
   options: ApiRemoteAgentOptions,
 ): (sessionId: SessionId) => Promise<ApiRemoteAgentResult> {
   const resumes = new Map<SessionId, Promise<Agent>>()
+  const lifecycle = options.lifecycle ?? new ApiRemoteSessionLifecycle(ctx)
+  const recoveryPlan: ApiRemoteRecoveryPlan = {
+    ...options.agentOptions === undefined ? {} : { agentOptions: options.agentOptions },
+    ...options.setup === undefined ? {} : { setup: options.setup },
+    inspect: async (sessionId) => {
+      const inspected = await inspectApiRemoteSession(ctx, sessionId)
+      if (hasApiRemoteSubagentOwner(ctx, { header: inspected.meta }, undefined)) {
+        throw new ApiRemoteSubagentSessionOwnership(sessionId)
+      }
+      return inspected
+    },
+    hasForeignOwner: (session, agent) => hasApiRemoteSubagentOwner(ctx, session, agent),
+  }
+  ctx.on('session/stale-cursor', (session, metadata) => {
+    void lifecycle.start(session, metadata, recoveryPlan)
+  })
+
+  const recoveryError = (
+    sessionId: SessionId,
+    expectedEpoch = lifecycle.epoch(sessionId),
+  ): ApiRemoteAgentResult | undefined =>
+    lifecycle.isRecovering(sessionId) || lifecycle.epoch(sessionId) !== expectedEpoch
+      ? { error: apiRemoteSessionRecoveringError(sessionId) }
+      : undefined
 
   const fencedLiveAgent = (sessionId: SessionId): ApiRemoteAgentResult | undefined => {
     const live = ctx.agents.get(sessionId)
@@ -134,6 +173,9 @@ export function createApiRemoteAgentResolver(
   }
 
   const agentFor = async (sessionId: SessionId): Promise<ApiRemoteAgentResult> => {
+    const admissionEpoch = lifecycle.epoch(sessionId)
+    const closed = recoveryError(sessionId, admissionEpoch)
+    if (closed !== undefined) return closed
     const fenced = fencedLiveAgent(sessionId)
     if (fenced !== undefined) return fenced
     const attached = ctx.sessions.get(sessionId)
@@ -164,7 +206,7 @@ export function createApiRemoteAgentResolver(
             ...options.agentOptions === undefined ? {} : { agentOptions: options.agentOptions() },
             ...setup === undefined ? {} : { setup },
           })
-          return handle.agent
+          return lifecycle.adopt(handle)
         } finally {
           resumes.delete(sessionId)
         }
@@ -172,8 +214,12 @@ export function createApiRemoteAgentResolver(
       resumes.set(sessionId, resume)
     }
     try {
-      return { agent: await resume }
+      const agent = await resume
+      const closedAfterResume = recoveryError(sessionId, admissionEpoch)
+      return closedAfterResume ?? { agent }
     } catch (error: unknown) {
+      const closedAfterFailure = recoveryError(sessionId, admissionEpoch)
+      if (closedAfterFailure !== undefined) return closedAfterFailure
       if (error instanceof ApiRemoteSessionNotFound) {
         return { error: { code: 'session-not-found', message: error.message, details: { sessionId } } }
       }

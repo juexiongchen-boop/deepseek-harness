@@ -31,6 +31,8 @@ import {
   sessionRenameValueSchema,
   sessionSearchValueSchema,
   sessionSelectModelValueSchema,
+  sessionRecoveryDetailsValueSchema,
+  sessionRecoveryAcknowledgeValueSchema,
   sessionUpdateQueueValueSchema,
 } from '../api/sessions.schema.ts'
 import {
@@ -102,6 +104,8 @@ export interface IApiClient {
     updateQueue(payload: RequestPayload<'session.updateQueue'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'session.updateQueue'>>>
     cancel(payload: RequestPayload<'session.cancel'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'session.cancel'>>>
     resume(payload: RequestPayload<'session.resume'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'session.resume'>>>
+    recoveryDetails(payload: RequestPayload<'session.recoveryDetails'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'session.recoveryDetails'>>>
+    recoveryAcknowledge(payload: RequestPayload<'session.recoveryAcknowledge'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'session.recoveryAcknowledge'>>>
   }
   subagents: {
     list(payload: RequestPayload<'subagent.list'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'subagent.list'>>>
@@ -188,6 +192,8 @@ const UNARY_VALUE_SCHEMAS: { [K in keyof RpcMethodMap]: z.ZodType<Wire<ResponseV
   'session.updateQueue': sessionUpdateQueueValueSchema,
   'session.cancel': sessionCancelValueSchema,
   'session.resume': sessionResumeValueSchema,
+  'session.recoveryDetails': sessionRecoveryDetailsValueSchema,
+  'session.recoveryAcknowledge': sessionRecoveryAcknowledgeValueSchema,
   'subagent.list': subagentListValueSchema,
   'subagent.history': subagentHistoryValueSchema,
   'subagent.prompt': subagentPromptValueSchema,
@@ -430,6 +436,8 @@ export abstract class AbstractApiClient implements IApiClient {
     updateQueue: (payload, signal) => this.callUnary('session.updateQueue', payload, signal),
     cancel: (payload, signal) => this.callUnary('session.cancel', payload, signal),
     resume: (payload, signal) => this.callUnary('session.resume', payload, signal),
+    recoveryDetails: (payload, signal) => this.callUnary('session.recoveryDetails', payload, signal),
+    recoveryAcknowledge: (payload, signal) => this.callUnary('session.recoveryAcknowledge', payload, signal),
   }
 
   readonly subagents: IApiClient['subagents'] = {

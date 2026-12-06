@@ -3,7 +3,26 @@
  * @module @deepseek-ai/dsh-session-persistence/write-behind
  */
 
+import { snapshotSessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { SessionRecoverySnapshot } from './recovery.ts'
+import { isSessionStaleCursorError } from './stale-cursor.ts'
+import type { SessionStaleCursorError } from './stale-cursor.ts'
+
+/** Detach and deeply freeze one acyclic JSON event without recursive stack use. */
+function snapshotRecoveryEvent(event: SessionEvent): SessionEvent {
+  const snapshot = snapshotSessionEvent(event)
+  const pending: object[] = [snapshot]
+  while (pending.length > 0) {
+    const current = pending.pop()
+    if (current === undefined) break
+    Object.freeze(current)
+    for (const child of Object.values(current)) {
+      if (typeof child === 'object' && child !== null && !Object.isFrozen(child)) pending.push(child)
+    }
+  }
+  return snapshot
+}
 
 /** Dependencies and scheduling policy for one live session's write controller. */
 export interface SessionWriteBehindOptions {
@@ -13,11 +32,18 @@ export interface SessionWriteBehindOptions {
   readonly write: (events: readonly SessionEvent[]) => Promise<void>
   /** Observe a detached background write failure without rejecting the producer. */
   readonly reportBackgroundFailure: (error: unknown) => void
+  /** Restrict terminal detection to the exact Session conflict at this boundary. */
+  readonly isTerminalConflict?: (error: SessionStaleCursorError) => boolean
+  /** Request recovery once for either an automatic write or an explicit flush. */
+  readonly reportTerminalConflict?: (
+    error: SessionStaleCursorError,
+    snapshot: SessionRecoverySnapshot,
+  ) => void
 }
 
 /**
  * Owns one live session's pending events, fixed batching deadline, active write,
- * failure retention, and explicit quiescence barrier.
+ * failure retention, terminal stale-cursor state, and explicit quiescence barrier.
  */
 export class SessionWriteBehind {
   private pending: SessionEvent[] = []
@@ -26,6 +52,7 @@ export class SessionWriteBehind {
   private barrier: Promise<void> | undefined
   private deadlineExpired = false
   private automaticPaused = false
+  private terminalFailure: SessionStaleCursorError | undefined
 
   /**
    * @param options - fixed scheduling policy and durable batch sink.
@@ -37,15 +64,38 @@ export class SessionWriteBehind {
     return this.pending.length > 0 || this.active !== undefined
   }
 
+  /** The exact terminal conflict retained by this lifecycle, if one occurred. */
+  get terminalError(): SessionStaleCursorError | undefined {
+    return this.terminalFailure
+  }
+
+  /**
+   * A detached, read-only view of the failed batch plus every later pending
+   * event in original order. Each read owns its event snapshots; the durable
+   * log remains authoritative and no suffix adoption or replay is attempted.
+   */
+  get recoverySnapshot(): SessionRecoverySnapshot | undefined {
+    const error = this.terminalFailure
+    return error === undefined ? undefined : this.createRecoverySnapshot(error)
+  }
+
+  private createRecoverySnapshot(error: SessionStaleCursorError): SessionRecoverySnapshot {
+    return Object.freeze({
+      error,
+      outbox: Object.freeze(this.pending.map(snapshotRecoveryEvent)),
+    })
+  }
+
   /**
    * Copy one event into the persistence-owned queue and start a fixed deadline
-   * when the automatic path is idle.
+   * when the automatic path is idle. Terminal lifecycles retain the event but
+   * never arm another timer or start another durable write.
    * @param event - frozen live event to retain independently of its producer.
    */
   enqueue(event: SessionEvent): void {
     const wasEmpty = this.pending.length === 0
     this.pending.push(structuredClone(event))
-    if (this.barrier !== undefined) return
+    if (this.terminalFailure !== undefined || this.barrier !== undefined) return
     if (this.automaticPaused) {
       this.automaticPaused = false
       this.deadlineExpired = false
@@ -57,10 +107,12 @@ export class SessionWriteBehind {
 
   /**
    * Cancel the batching wait and durably drain through a quiescent point.
-   * Concurrent callers join the same barrier.
+   * Concurrent callers join the same barrier. A terminal lifecycle rejects with
+   * the exact original conflict without touching storage again.
    * @returns a promise that rejects if the barrier's durable retry fails.
    */
   flush(): Promise<void> {
+    if (this.terminalFailure !== undefined) return Promise.reject(this.terminalFailure)
     if (this.barrier !== undefined) return this.barrier
     this.cancelTimer()
     this.deadlineExpired = false
@@ -69,6 +121,11 @@ export class SessionWriteBehind {
     this.barrier = barrier.promise
     void this.drainBarrier(barrier.resolve, barrier.reject)
     return barrier.promise
+  }
+
+  /** Wait only for an already-active terminal write to settle; never start work. */
+  async settleActive(): Promise<void> {
+    if (this.active !== undefined) await Promise.allSettled([this.active])
   }
 
   /** Cancel the current automatic deadline without draining retained work. */
@@ -92,6 +149,7 @@ export class SessionWriteBehind {
   /** Start a background write now, or remember that an active write used the budget. */
   private onDeadline(): void {
     this.timer = undefined
+    if (this.terminalFailure !== undefined) return
     if (this.active !== undefined) {
       this.deadlineExpired = true
       return
@@ -107,7 +165,7 @@ export class SessionWriteBehind {
 
   /** Continue immediately after an over-budget active write, otherwise keep its timer. */
   private continueAutomatic(): void {
-    if (this.barrier !== undefined || this.pending.length === 0) return
+    if (this.terminalFailure !== undefined || this.barrier !== undefined || this.pending.length === 0) return
     if (this.deadlineExpired) {
       this.deadlineExpired = false
       this.startBackground()
@@ -121,6 +179,7 @@ export class SessionWriteBehind {
       if (overlapping !== undefined) {
         await Promise.allSettled([overlapping])
         this.automaticPaused = false
+        if (this.terminalFailure !== undefined) throw this.terminalFailure
       }
       while (this.pending.length > 0) await this.startWrite(false)
     } catch (error: unknown) {
@@ -137,6 +196,7 @@ export class SessionWriteBehind {
 
   /** Start one stable pending prefix, retaining it in order if durability fails. */
   private startWrite(background: boolean): Promise<void> {
+    if (this.terminalFailure !== undefined) return Promise.reject(this.terminalFailure)
     const batch = this.pending.splice(0)
     this.cancelTimer()
     this.deadlineExpired = false
@@ -147,6 +207,16 @@ export class SessionWriteBehind {
         this.cancelTimer()
         this.deadlineExpired = false
         this.automaticPaused = true
+        if (this.terminalFailure === undefined && isSessionStaleCursorError(error)
+          && (this.options.isTerminalConflict?.(error) ?? true)) {
+          this.terminalFailure = error
+          try {
+            this.options.reportTerminalConflict?.(error, this.createRecoverySnapshot(error))
+          } catch {
+            // Recovery notification is best-effort; the durable conflict and
+            // its retained outbox remain authoritative and must not be masked.
+          }
+        }
         if (background) this.options.reportBackgroundFailure(error)
         throw error
       })

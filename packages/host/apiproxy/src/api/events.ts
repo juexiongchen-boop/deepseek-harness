@@ -43,6 +43,26 @@ export interface QueuedInboxItem {
   message: Message
 }
 
+/** Terminal and intermediate states of one stale-cursor recovery attempt. */
+export type SessionRecoveryState = 'detected' | 'comparing' | 'reloading' | 'review' | 'ready' | 'manual'
+
+/** Ephemeral recovery facts published beside, never inside, the durable session event log. */
+export interface SessionRecoverySnapshot {
+  /** Monotonic recovery generation; lower-epoch frames are stale. */
+  epoch: number
+  state: SessionRecoveryState
+  /** Automatic attempt number (the first version permits one attempt). */
+  attempt: number
+  /** Old-outbox events retained for user review, not automatically replayed. */
+  pendingCount: number
+  /** Human-readable current recovery step. */
+  currentStep: string
+  /** Durable revision observed by the recovery transaction, when available. */
+  revision?: string
+  /** Safe diagnostic code for manual recovery, without event bodies. */
+  diagnosticCode?: string
+}
+
 /** Streaming face of the contract: the two logical stream openers (mux + host). */
 export interface EventsApi {
   /**
@@ -69,6 +89,10 @@ export interface EventsApi {
 export type MuxFrame =
   | { type: 'session/event'; sessionId: SessionId; event: SessionEvent; view?: ToolEventView }
   | { type: 'session/subscribed'; sessionId: SessionId; lastSeq: number }
+  /** Current transient recovery snapshot. This is control state, not a durable session event. */
+  | ({ type: 'session/recovery'; sessionId: SessionId } & SessionRecoverySnapshot)
+  /** The replacement generation is published; clients reset removal and rebuild their history window. */
+  | { type: 'session/recovered'; sessionId: SessionId; epoch: number }
   | { type: 'approval/requested'; sessionId: SessionId; approvalId: ApprovalRequestId; toolName: string; callId?: CallId; reason?: string }
   | { type: 'approval/resolved'; sessionId: SessionId; approvalId: ApprovalRequestId; outcome: ApprovalOutcome }
   | { type: 'question/requested'; sessionId: SessionId; questions: AskUserQuestionItem[] }

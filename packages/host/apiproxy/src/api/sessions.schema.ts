@@ -418,3 +418,25 @@ export const sessionResumeRequestSchema = z.object({
 export const sessionResumeValueSchema = z.object({
   resumed: z.literal(true),
 }) satisfies z.ZodType<Wire<ResponseValue<'session.resume'>>>
+
+/** session.recoveryDetails request payload. */
+export const sessionRecoveryDetailsRequestSchema = z.object({
+  sessionId: sessionIdSchema,
+  epoch: z.number().int().nonnegative(),
+}) satisfies z.ZodType<Wire<RequestPayload<'session.recoveryDetails'>>>
+
+/** session.recoveryDetails response value (event bodies arrive only on demand). */
+export const sessionRecoveryDetailsValueSchema = z.object({
+  events: z.array(sessionEventSchema),
+}) as unknown as z.ZodType<Wire<ResponseValue<'session.recoveryDetails'>>>
+
+/** session.recoveryAcknowledge request payload. */
+export const sessionRecoveryAcknowledgeRequestSchema = z.object({
+  sessionId: sessionIdSchema,
+  epoch: z.number().int().nonnegative(),
+}) satisfies z.ZodType<Wire<RequestPayload<'session.recoveryAcknowledge'>>>
+
+/** session.recoveryAcknowledge response value. */
+export const sessionRecoveryAcknowledgeValueSchema = z.object({
+  acknowledged: z.literal(true),
+}) satisfies z.ZodType<Wire<ResponseValue<'session.recoveryAcknowledge'>>>

@@ -71,6 +71,9 @@ export class FakeApiClient implements IApiClient {
   onUpdateQueue: (payload: unknown) => Promise<RpcResponse<{ accepted: true }>> = () => Promise.resolve(ok({ accepted: true as const }))
   onCancel: (payload: unknown) => Promise<RpcResponse<{ accepted: true }>> = () => Promise.resolve(ok({ accepted: true as const }))
   onResume: (payload: unknown) => Promise<RpcResponse<{ resumed: true }>> = () => Promise.resolve(ok({ resumed: true as const }))
+  onRecoveryDetails: (payload: unknown) => Promise<RpcResponse<{ events: never[] }>> = () => Promise.resolve(ok({ events: [] }))
+  onRecoveryAcknowledge: (payload: unknown) => Promise<RpcResponse<{ acknowledged: true }>> =
+    () => Promise.resolve(ok({ acknowledged: true as const }))
   onArtifacts: (payload: unknown) => Promise<RpcResponse<{
     files: { path: string; op: string; time: number }[]
     lastAssistantText?: string
@@ -130,6 +133,8 @@ export class FakeApiClient implements IApiClient {
     updateQueue: (payload: unknown) => this.record('session.updateQueue', payload, this.onUpdateQueue(payload)),
     cancel: (payload: unknown) => this.record('session.cancel', payload, this.onCancel(payload)),
     resume: (payload: unknown) => this.record('session.resume', payload, this.onResume(payload)),
+    recoveryDetails: (payload: unknown) => this.record('session.recoveryDetails', payload, this.onRecoveryDetails(payload)),
+    recoveryAcknowledge: (payload: unknown) => this.record('session.recoveryAcknowledge', payload, this.onRecoveryAcknowledge(payload)),
   }
 
   readonly subagents: IApiClient['subagents'] = {
