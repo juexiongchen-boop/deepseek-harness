@@ -9,49 +9,49 @@ DeepSeek Harness is a plugin-based agent harness on vendored Cordis: **everythin
 ## Repository layout
 
 ```
-vendor/      Vendored Cordis source — manifest + sync procedure in vendor/README.md
+vendor/      Vendored Cordis; manifest and sync in vendor/README.md
 packages/    @deepseek-ai/dsh-<pkg> workspaces at packages/<group>/<pkg>/
-  core/        product API spine: session, system-prompt, tools, agent, agent-loop
-  api/         Remote BFF assembly and Typert RPC gateway
-  typert/      type graph generator, loader, and runtime registry
-  llm/         LLM capability: Service Definition/Consumer + DeepSeek providers
-  e2b/         E2B POC: sandbox + FS/subprocess adapters
-  shell/        bash capability: Service Definition + local/pwsh providers + shell Consumers
-  subprocess/  subprocess capability + local process-tree provider
-  terminal/         persistent sessions
-  fs/          filesystem capability + policy
-  lsp/         language-server capability
-  skill/       skill provider registry + local impl + catalog/loader tool
-  web/         web capability: Service Definition + search/fetch providers + tool Consumer
-  compaction/     compaction capability + basic provider
+  core/        product spine: session, prompts, tools, agent loop
+  api/         Remote BFF and Typert RPC gateway
+  typert/      type graph, loader and runtime registry
+  llm/         LLM Service Definition/Consumer and DeepSeek providers
+  e2b/         E2B POC: sandbox and adapters
+  shell/       shell capability, local/pwsh providers and Consumers
+  subprocess/  subprocess capability and process-tree provider
+  terminal/    persistent sessions
+  fs/          filesystem and policy
+  lsp/         language servers
+  skill/       skill registry, catalog and loader
+  web/         search/fetch and tool Consumer
+  compaction/  compaction capability and provider
   context/     request-context plugins
-  subagent/    subagent capability: Service Definition + providers + delegation Consumers
-  bundle/      installable dsh --profile patch-layer bundles
-  workflow/    workflow capability + worker-thread provider + tool Consumer
-  todo/        todo_write tool
-  plan/        plan mode as logged state
-  preset/      per-session agent composition from preset cordis.yml files
-  guard/       loop-hygiene + tool-timeout plugins
-  self-modification/  the agent inspects/mounts its own plugins
-  hooks/       Claude Code/Codex hook bridges + wire-protocol library
-  session/     durable session data: persistence, projection, titles, telemetry
+  subagent/    subagent capability, providers and Consumers
+  bundle/      installable profile patch layers
+  workflow/    workflow capability, worker provider and Consumer
+  todo/        todo_write
+  plan/        plan-mode logged state
+  preset/      session composition from preset cordis.yml
+  guard/       loop hygiene and timeouts
+  self-modification/  inspect and mount own plugins
+  hooks/       Claude Code/Codex bridges and wire protocol
+  session/     durable session data and telemetry
   identity/    anonymous identity
-  settings/    user-settings capability + file provider
-  credentials/ credential-reference capability + env/.env provider
-  acp/         automation-only Agent Client Protocol server
-  interaction/ approval/interaction capabilities, permission, commands, ask-user
+  settings/    settings capability and file provider
+  credentials/ credential references and env/.env provider
+  acp/         automation-only ACP server
+  interaction/ approval, permission, commands and ask-user
   boot/        shared app-bin glue
-  sdk/         JSON-RPC protocol, server, and TypeScript client
-  examples/    demo bundles (agent-spine + CLI/ACP/JSON-RPC bins)
-  support/     dev/test infrastructure
+  sdk/         JSON-RPC server and TypeScript client
+  examples/    agent-spine CLI/ACP/JSON-RPC bins
+  support/     development and test infrastructure
   util/        zero-dependency utilities
-python/      Python SDK and bundled runtime (see python/README.md)
-native/      @deepseek-ai/node-addon-landlock-run source of record (see native/README.md)
-examples/    Runnable cordis.yml leaves over packages/examples bundles (see examples/AGENTS.md)
-.agents/     Agent workflows and Agent Notes (`notes/`)
-docs/        architecture, generated catalogs, postmortems, cookbook (see docs/AGENTS.md)
-scripts/     repo gates and generators
-website/     VitePress projection of selected bilingual docs/ sources
+python/      Python SDK and bundled runtime
+native/      node-addon-landlock-run source
+examples/    runnable cordis.yml leaves (examples/AGENTS.md)
+.agents/     agent workflows and notes
+docs/        architecture, catalogs, postmortems and cookbook
+scripts/     repository gates and generators
+website/     VitePress projection of selected docs
 ```
 
 Package groups: [packages/README.md](packages/README.md).
@@ -81,54 +81,60 @@ pnpm run demo:acp       # ACP automation server (needs DEEPSEEK_API_KEY)
 
 ### Host sandbox failures
 
-When required `gh`, `pnpm`, build, test, or generator commands fail because the agent sandbox blocks credentials, network, IPC, file watching, or nested `sandbox-exec`, retry unchanged with the narrowest host escalation before diagnosing authentication or project failure. Require sandbox evidence; never bypass genuine test failures or the product sandbox under test.
+If the agent sandbox blocks credentials, network, IPC, file watching, or nested `sandbox-exec` for `gh`, `pnpm`, builds, tests, or generators, retry unchanged with the narrowest host escalation. Require sandbox evidence; never bypass genuine failures or the product sandbox.
 
 ### Run relevant checks locally
 
-- Local self-check changes and source/config changes affecting Web startup must run `pnpm run doctor` before handoff; report failures and skipped stages, never treat `--quick` as full validation. Use `pnpm run doctor:watch` for automatic serialized checks and `pnpm run dsh:checked` for preflight plus the `/doctor` plugin. Configuration, architecture and limitations live in [local self-check](integrations/dsh-plugins/dsh-self-check/README.md).
+- Local self-check or Web-startup-affecting source/config changes run `pnpm run doctor` before handoff; report failures/skips and never equate `--quick` with full validation. Use `doctor:watch` or `dsh:checked`; see [local self-check](integrations/dsh-plugins/dsh-self-check/README.md).
 
-Run checks before pushes via [dsh-pre-push-checks](.agents/skills/dsh-pre-push-checks/SKILL.md); report only commands run. After `gh stack sync`, validate immediately; do not merge before checks pass.
+Use [dsh-pre-push-checks](.agents/skills/dsh-pre-push-checks/SKILL.md) before pushes and after `gh stack sync`; report executed commands and never merge with failing checks.
 
-- Match evidence to the surface: focused tests for behavior, snapshots for model or user output, `doc-sync` for docs, build/hygiene and built smokes for published paths, and real-API e2e for provider behavior.
-- Never default to the full suite or repeat a passing check for commit or push. CI owns exhaustive coverage and the platform matrix; rehearse all locally only by explicit request, for CI diagnosis, or for an irreducibly repository-wide change.
+- Match evidence: focused behavior tests, output snapshots, `doc-sync` for docs, build/hygiene and built smokes for published paths, and real-API e2e for providers.
+- Do not repeat passing checks or default to full suites. CI owns exhaustive/platform coverage, except by explicit request, for CI diagnosis, or for genuinely repo-wide changes.
 - `test:coverage`, not `test`, is the CI coverage gate ([why](docs/testing.md)).
+
+## Local recovery versions for DSH changes
+
+- Every approved batch changing core code, runtime configuration, or `integrations/dsh-plugins/`, including design and skin plugins, follows [dsh-git-versioned-change](.agents/skills/dsh-git-versioned-change/SKILL.md).
+- Protect the exact target state before editing; a HEAD tag does not cover dirty files. After verification and user acceptance, create one independent local commit on the destination branch before reporting completion. A sandbox WIP or recovery commit is not a completed product version.
+- Stage explicit paths, leave unrelated dirty work untouched, and report the baseline, final commit, evidence, recovery path, and remote state. Push requires separate confirmation; destructive recovery requires an impact review and explicit approval ([decision](.agents/notes/implemented/process/2026-12-06-local-recovery-commits.md)).
 
 ## Secrets / .env
 
-Real-API tests and demos read `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL`, and root `.env`. cordis.yml allows `!!js` (never `!js`) under plugin `config` and entry `disabled`; other metadata stays literal, so conditional composition also uses overlays ([primer](docs/cordis-primer.md#loader-configuration)). Never commit credentials. CI e2e skips without a key; [testing.md](docs/testing.md) owns key policy.
+Real-API tests/demos read `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL`, and root `.env`. cordis.yml permits `!!js` (never `!js`) only for plugin `config` and entry `disabled`; use overlays for conditional composition ([primer](docs/cordis-primer.md#loader-configuration)). Never commit credentials; keyless CI e2e skips ([policy](docs/testing.md)).
 
 ## Conventions
 
-- Every npm package is `@deepseek-ai/dsh-<name>`; vendored packages are rescoped ([mapping](docs/rescope.md)) and `private: true`. `@deepseek-ai/cordis` is a peerDependency (+ dev) of every harness package.
-- ESM everywhere (`"type": "module"`). Use package names across packages and `.ts` in local relative imports. Config subprocesses run built `lib/` under plain Node; source regressions use their declared launcher ([testing policy](docs/testing.md#test-subprocess-launch-modes)). The `dsh` CLI source launch runs through tsx's ESM-only hook (`node --import tsx/esm`); modules it reaches must stay ESM (no CJS-only exports) — Node's native TypeScript modes are unavailable across the engines range ([source-launch contract](.agents/notes/implemented/architecture/2026-07-29-dsh-source-launch-tsx-esm.md)). Raw/Web `cordis.yml` bare plugins must appear in their resolver manifest's `dependencies`; `verify-cordis-config` enforces it.
-- **Registrations are effects**: every contribution goes through `ctx.effect()` / `ctx.on()`; a registry's `register()` returns the disposer.
-- **Runtime invariants assert owned relationships.** Check authoritative event streams or mutable data, not service or method presence, plugin metadata or effects, or fixed pure examples. Without a plausible relationship, an explained empty companion is correct ([package invariant rules](packages/AGENTS.md)).
-- **Typed events use declaration merging** and merge-extensible maps. Event JSDoc needs `@mode` and payload `@param`; scoped keys absent from payloads need `@dshScopeScan unsupported`. Public service methods document parameters and non-void returns. A `SessionEventMap` member is required-on-read by default — builds that do not know its type refuse the log unless the event carries the envelope's `ignorable: true`; only structural format changes bump `SESSION_FORMAT_VERSION` ([mechanism](.agents/notes/implemented/architecture/2026-08-10-session-log-version-mechanism.md)).
-- **Switch on discriminant tags.** Closed unions end in `assertNever`; merge-extensible unions fall through a documented default.
-- **Waterfall listeners MUST call `next()`** to delegate; returning without it short-circuits the chain ([semantics](docs/cordis-primer.md#cordis-waterfall-semantics)).
-- **Model-visible ⟺ logged**: anything that reaches a model request must be reconstructable from the session log; a new model-visible input requires a session event.
-- **Plugins, not loop changes**: new behavior goes on documented extension points; changing `agent-loop` requires updating docs/architecture.md.
-- **A capability seam comprises Service Definition / Service Provider / Consumer roles.** It is complete, never one role; split only when roles evolve independently ([glossary](docs/glossary.md#capability-seam)).
-- **Prefer maintained dependencies over hand-rolling** when they genuinely delete owned code and tests ([policy](.agents/notes/implemented/process/2026-07-26-dependencies-over-hand-rolling.md)).
-- **Explicit > implicit at package boundaries**: defaulting is an explicit `resolve(request): Spec` step in the owning implementation, never a hidden `?? default` inside `run()` (the `dsh-shell` request/spec split is the template).
-- **No hardcoded tunables in plugins**: deployment-varying choices are validated `Config` fields changeable from cordis.yml; a `DEFAULT_*` constant or test hook is not configurability. Protocol constants, external specs, and security invariants stay fixed.
-- **Misconfiguration fails loud** at load when self-contained, otherwise at the earliest resolvable point; never silently skip a missing referent.
-- **Opaque cross-boundary ids are branded** (`Branded<B>` from `dsh-brand`), never bare `string`.
-- **Trust TypeScript at typed same-process boundaries.** Do not add runtime validation, fallback behavior, or hostile-input tests solely for values the static interface requires; validate at parser/config, queued, model/tool JSON, durable/file, worker, process, and wire boundaries.
-- **Source plane vs artifact plane, never mixed.** Static gates and tests resolve workspace imports through tsconfig `paths` to `src` and pass on a clean tree; gates consuming built `lib/` declare that dependency ([layout](docs/development.md#typescript-project-layout)).
-- **Keep compiler faces explicit.** Each package uses one aggregate except `api/remotes`; repo-wide programs seed a face config, never the root solution ([layout](docs/development.md#typescript-project-layout)).
-- **An empty `catch` names what it swallows** and why nothing else can reach it; keep the `try` to one statement.
+- Packages are `@deepseek-ai/dsh-<name>`; vendored packages are rescoped and `private: true` ([mapping](docs/rescope.md)). `@deepseek-ai/cordis` is a peer and dev dependency.
+- ESM only (`"type": "module"`). Use package names across packages and `.ts` in relative imports. Config subprocesses run built `lib/` under plain Node; source regressions use declared launchers. CLI source launch uses `node --import tsx/esm`; reached modules stay ESM because native TypeScript cannot cover supported engines ([details](.agents/notes/implemented/architecture/2026-07-29-dsh-source-launch-tsx-esm.md)). Raw/Web `cordis.yml` bare plugins must be resolver-manifest dependencies (`verify-cordis-config`).
+- **Registrations are effects**: use `ctx.effect()` / `ctx.on()`; registry `register()` returns a disposer.
+- **Runtime invariants assert owned relationships.** Use authoritative events or mutable state, not service presence, metadata, effects, or fixed examples; explain valid empty companions ([rules](packages/AGENTS.md)).
+- **Typed events use declaration merging** and extensible maps. Event JSDoc includes `@mode` and payload `@param`; unsupported scoped keys use `@dshScopeScan unsupported`. Document public service inputs and non-void outputs. `SessionEventMap` members are required-on-read by default; opaque events set `ignorable: true`. Only structural changes bump `SESSION_FORMAT_VERSION` ([mechanism](.agents/notes/implemented/architecture/2026-08-10-session-log-version-mechanism.md)).
+- **Switch on discriminant tags.** Closed unions end in `assertNever`; extensible unions have a documented default.
+- **Waterfall listeners MUST call `next()`** to delegate ([semantics](docs/cordis-primer.md#cordis-waterfall-semantics)).
+- **Model-visible ⟺ logged**: every model input must be reconstructable from session events.
+- **Plugins, not loop changes**: use documented extension points; `agent-loop` changes also update `docs/architecture.md`.
+- **A capability seam comprises Service Definition, Provider, and Consumer.** Split only when roles evolve independently ([glossary](docs/glossary.md#capability-seam)).
+- **Prefer maintained dependencies** when they genuinely delete owned code and tests ([policy](.agents/notes/implemented/process/2026-07-26-dependencies-over-hand-rolling.md)).
+- **Explicit boundaries**: defaults use the owner's `resolve(request): Spec`, never hidden `?? default` inside `run()` (`dsh-shell` template).
+- **No hardcoded tunables**: deployment-varying plugin values are validated `Config` fields, not `DEFAULT_*` constants or test hooks; protocol and security constants stay fixed.
+- **Misconfiguration fails loud** at load or earliest resolution; never silently skip a missing referent.
+- **Opaque cross-boundary ids are branded** (`Branded<B>`), never `string`.
+- **Trust TypeScript in-process.** Validate parser/config, queued, model/tool JSON, durable/file, worker, process, and wire boundaries, not statically guaranteed values.
+- **Keep source and artifacts separate.** Gates/tests resolve `src` through tsconfig paths; `lib/` consumers declare build dependencies ([layout](docs/development.md#typescript-project-layout)).
+- **Keep compiler faces explicit.** Each package has one aggregate except `api/remotes`; repo programs seed a face config ([layout](docs/development.md#typescript-project-layout)).
+- **An empty `catch` names what it swallows** and why nothing else can reach it; `try` contains one statement.
 - Do not comment on facts obvious from code.
-- **Prefer symmetry for parallel values**; unexplained asymmetry usually signals a missed extraction.
-- **Tests describe behavior, not correctness.** Change obsolete behavior with its tests; explain why in the PR.
-- **Non-trivial changes MUST include an Agent Note in the same PR;** only mechanical/local edits are exempt ([scope](.agents/notes/README.md#when-to-write-one)). Archived notes are frozen: never edit or treat them as current authority ([archive policy](.agents/notes/README.md#archiving-and-deletion)).
-- **Testing policy** — [docs/testing.md](docs/testing.md). Every non-trivial model- or product-user-visible behavior change adds or updates a keyless snapshot through a real runnable example in the same PR; package tests, e2e-only assertions, and mock-only fixtures do not substitute for the assembled application transcript. Fixtures must replay on macOS/Linux; fix fixtures, not normalizers.
-- **A tool's UI render intent is part of its design**, decided up front (`generic`/`terminal`/`diff`, `locations`); presentation methods are pure functions of `args` ([cookbook](docs/cookbook/adding-a-tool.md)).
-- **Plan unit, e2e, and snapshot coverage** for capability seams, lifecycle paths, and transcript output; include missing snapshot-harness support in the same change.
-- **Choose PR history deliberately.** Split independent changes; fix the introducing PR before propagation. Standalone PRs and official stacks may merge-forward or rebase after review. Rewrites use `--force-with-lease`, abort on remote movement, never raw `--force`; an in-progress merge-forward preserves its checkpoint before taking a newer base ([rationale](.agents/notes/implemented/process/2026-08-02-native-github-stacks-and-optional-rebases.md)).
+- **Prefer symmetry for parallel values**; explain asymmetry.
+- **Tests describe behavior.** Update obsolete behavior and tests together; explain changes in the PR.
+- **Non-trivial changes include an Agent Note in the same PR;** only mechanical/local edits are exempt ([scope](.agents/notes/README.md#when-to-write-one)). Archived notes are frozen and non-authoritative ([policy](.agents/notes/README.md#archiving-and-deletion)).
+- **Testing policy** — [docs/testing.md](docs/testing.md). Model/product-visible behavior changes add keyless snapshots through real runnable examples; package, e2e-only, and mock-only tests do not replace assembled transcripts. Fixtures replay on macOS/Linux; fix fixtures, not normalizers.
+- **Decide tool UI render intent up front** (`generic`/`terminal`/`diff`, `locations`); presentation methods are pure over `args` ([cookbook](docs/cookbook/adding-a-tool.md)).
+- **Plan unit, e2e, and snapshot coverage** for seams, lifecycle paths, and transcript output; add missing snapshot-harness support in the same change.
+- **Choose PR history deliberately.** Split independent changes; fix introducing PRs before propagation. Reviewed standalone/stacked PRs may merge-forward or rebase. Rewrites use `--force-with-lease`, never raw `--force`; preserve in-progress checkpoints ([rationale](.agents/notes/implemented/process/2026-08-02-native-github-stacks-and-optional-rebases.md)).
 - **Labels:** one PR `kind/*`, all material `area/*`, and native Issue Type ([taxonomy](.agents/notes/implemented/process/2026-08-08-unified-github-label-taxonomy.md)).
 - TODO markers: `FIXME`/`TODO`/`XXX` by urgency ([semantics](docs/development.md)).
-- Files end with exactly one trailing newline; `git diff --cached --check` (pre-commit) gates it.
+- Files end with exactly one trailing newline; `git diff --cached --check` gates it.
 
 ## Defensive patterns
 

@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-12-06-local-recovery-commits.md
+2026-12-06-local-recovery-commits.md: bf06dbf6c647068fcccd95cb1735649ccc950e76
+2026-12-06-local-recovery-commits.zh.md: dd733ded0c9a7e82914aa144144a26643fb13bea
