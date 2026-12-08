@@ -9,6 +9,9 @@
 
 import { useEffect, useRef } from 'react'
 import css from './HeroVideoBackdrop.module.css'
+import {
+  createHeroLiquidRenderer, HERO_LIQUID_BASE_SIZE, HERO_LIQUID_BLUR, HERO_LIQUID_MIN_SCALE, HERO_LIQUID_OPACITY, HERO_LIQUID_PERIOD,
+} from './HeroLiquidBlob.ts'
 
 /** Particle budget per CSS px² of layer area (capped by MAX_PARTICLES). */
 const DENSITY = 1 / 320
@@ -78,6 +81,7 @@ export function HeroVideoBackdrop() {
     if (host === null) return
 
     const perm = buildPermutation()
+    const liquid = createHeroLiquidRenderer()
 
     const noise2 = (x: number, y: number): number => {
       const xi = Math.floor(x) & 255
@@ -243,32 +247,28 @@ export function HeroVideoBackdrop() {
       }
     }
 
-    /** Luminous core: a soft breathing radial glow. The gradient is drawn
-     *  well past its bright centre with several long falloff stops, so the
-     *  edge dissolves into the backdrop instead of reading as a solid ball. */
+    /** Two independent liquid color layers, rendered offscreen and composited
+     *  here with the existing click pulse. The blur applies only to the liquid;
+     *  the particle field and all interactive UI stay sharp. */
     const drawCore = (): void => {
       const ex = emitterX()
       const ey = emitterY()
-      const coreR = 150 + pulse * 80 + Math.sin(time * 2) * 6
-      context.globalCompositeOperation = dark ? 'lighter' : 'source-over'
-      const grad = context.createRadialGradient(ex, ey, 0, ex, ey, coreR)
-      if (dark) {
-        grad.addColorStop(0, 'rgba(255,255,255,' + (0.38 + pulse * 0.3).toFixed(3) + ')')
-        grad.addColorStop(0.2, 'rgba(215,240,255,0.2)')
-        grad.addColorStop(0.45, 'rgba(160,215,255,0.09)')
-        grad.addColorStop(0.7, 'rgba(110,185,250,0.035)')
-        grad.addColorStop(1, 'rgba(77,184,255,0)')
-      } else {
-        grad.addColorStop(0, 'rgba(125,190,255,' + (0.2 + pulse * 0.16).toFixed(3) + ')')
-        grad.addColorStop(0.3, 'rgba(125,190,255,0.1)')
-        grad.addColorStop(0.6, 'rgba(125,190,255,0.045)')
-        grad.addColorStop(0.85, 'rgba(125,190,255,0.015)')
-        grad.addColorStop(1, 'rgba(125,190,255,0)')
-      }
-      context.fillStyle = grad
-      context.beginPath()
-      context.arc(ex, ey, coreR, 0, Math.PI * 2)
-      context.fill()
+      const breathe = 0.5 - 0.5 * Math.cos(time / HERO_LIQUID_PERIOD * Math.PI * 2)
+      const size = Math.min(HERO_LIQUID_BASE_SIZE, height * 0.82, width * 0.72) * (1 - breathe * (1 - HERO_LIQUID_MIN_SCALE))
+      const frame = liquid.render(reduced ? 6 : time)
+      if (frame === null || size <= 0) return
+      context.save()
+      context.globalCompositeOperation = 'source-over'
+      context.globalAlpha = HERO_LIQUID_OPACITY
+      const scale = 1 + pulse * 0.22
+      context.translate(ex, ey)
+      context.scale(scale, scale)
+      context.translate(-ex, -ey)
+      context.filter = `blur(${HERO_LIQUID_BLUR}px)`
+      context.drawImage(frame, ex - size / 2, ey - size / 2, size, size)
+      context.restore()
+      context.filter = 'none'
+      context.globalAlpha = 1
     }
 
     /** One paint pass: dissolve trails into the backdrop, then advance. */
@@ -295,6 +295,7 @@ export function HeroVideoBackdrop() {
       context.setTransform(dpr, 0, 0, dpr, 0, 0)
       canvas.style.width = String(width) + 'px'
       canvas.style.height = String(height) + 'px'
+      liquid.resize(width < 600 ? 256 : 384)
       context.globalCompositeOperation = 'source-over'
       context.fillStyle = 'rgb(' + backdrop + ')'
       context.fillRect(0, 0, width, height)
@@ -320,7 +321,7 @@ export function HeroVideoBackdrop() {
     }
 
     const start = (): void => {
-      if (reduced) return
+      if (reduced || document.hidden) return
       last = performance.now()
       rafId = requestAnimationFrame(frame)
     }
@@ -378,8 +379,14 @@ export function HeroVideoBackdrop() {
     })
     themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
 
+    const onVisibilityChange = (): void => {
+      cancelAnimationFrame(rafId)
+      if (!document.hidden) start()
+    }
+
     window.addEventListener('pointermove', onPointerMove, { passive: true })
     window.addEventListener('pointerdown', onPointerDown, { passive: true })
+    document.addEventListener('visibilitychange', onVisibilityChange)
 
     start()
 
@@ -389,8 +396,10 @@ export function HeroVideoBackdrop() {
       window.removeEventListener('resize', resize)
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       reduceQuery.removeEventListener('change', onReduceChange)
       themeObserver.disconnect()
+      liquid.dispose()
     }
   }, [])
 

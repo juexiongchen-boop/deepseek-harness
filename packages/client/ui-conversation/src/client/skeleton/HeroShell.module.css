@@ -35,13 +35,14 @@
   font-size: 42px;
   line-height: 48px;
   font-weight: 700;
-  color: var(--dsw-alias-label-primary);
+  color: #003b94;
   transform: translateY(66px);
+  pointer-events: none;
   animation: headline-blur 4s var(--ds-ease-in-out) infinite;
   will-change: filter;
 }
 
-@keyframes headline-blur {
+ @keyframes headline-blur {
   0%, 100% {
     filter: blur(0);
   }
