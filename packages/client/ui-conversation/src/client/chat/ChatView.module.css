@@ -369,7 +369,7 @@
   max-height: 38vh;
   overflow-y: auto;
   padding: 9px 6px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0;
   border-radius: 100px;
   background: var(--dsw-alias-button-floating-fill);
   box-shadow: var(--dsw-shadow-lv2);
