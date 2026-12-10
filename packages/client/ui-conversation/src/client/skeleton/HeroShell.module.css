@@ -35,19 +35,24 @@
   font-size: 48px;
   line-height: 56px;
   font-weight: 700;
-  color: #5c9dff;
+  background: linear-gradient(180deg, rgba(245, 252, 255, 1) 0%, rgba(169, 216, 255, 0.85) 55%, rgba(169, 216, 255, 0) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 12px rgba(255, 255, 255, 0.85));
   transform: translateY(66px);
   pointer-events: none;
   animation: headline-blur 4s var(--ds-ease-in-out) infinite;
   will-change: filter;
 }
 
- @keyframes headline-blur {
+@keyframes headline-blur {
   0%, 100% {
-    filter: blur(0);
+    filter: drop-shadow(0 2px 12px rgba(255, 255, 255, 0.85)) blur(0);
   }
   50% {
-    filter: blur(1.5px);
+    filter: drop-shadow(0 2px 12px rgba(255, 255, 255, 0.85)) blur(1.5px);
   }
 }
 
