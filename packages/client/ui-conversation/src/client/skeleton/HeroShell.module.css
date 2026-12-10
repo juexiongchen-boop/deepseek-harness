@@ -35,7 +35,7 @@
   font-size: 48px;
   line-height: 56px;
   font-weight: 700;
-  background: linear-gradient(180deg, rgba(169, 216, 255, 1) 0%, rgba(245, 252, 255, 0.85) 55%, rgba(245, 252, 255, 0) 100%);
+  background: linear-gradient(180deg, rgba(0, 59, 148, 1) 0%, rgba(0, 59, 148, 0.85) 55%, rgba(0, 59, 148, 0) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
