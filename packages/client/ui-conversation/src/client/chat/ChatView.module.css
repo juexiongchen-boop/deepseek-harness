@@ -363,11 +363,9 @@
   flex-direction: column;
   align-items: center;
   gap: 7px;
-  /* 38vh keeps the pill clear of the right-bottom floating panels (版本历史/
-     用量监控, ~bottom 40vh zone); overflow stays reachable via the rail's
-     own scrollbox (scrollspy keeps the current dot in view). */
-  max-height: 38vh;
-  overflow-y: auto;
+  /* Expand to the full turn list so no turn dot is hidden in an internal scrollbox. */
+  max-height: none;
+  overflow-y: visible;
   padding: 9px 6px;
   border: 0;
   border-radius: 100px;
