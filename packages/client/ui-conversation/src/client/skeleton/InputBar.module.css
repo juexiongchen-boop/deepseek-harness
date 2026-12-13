@@ -115,6 +115,13 @@
   background: var(--dsw-alias-state-business-primary);
 }
 
+/* Hero only: hierarchy comes from negative space, the pale surface and the
+   existing elevation, not a decorative outline. The workspace trigger keeps
+   its functional dashed affordance above; active/message pages are untouched. */
+:global([data-phase='hero']) .card {
+  border: 0;
+}
+
 .accessory {
   display: flex;
   align-items: center;

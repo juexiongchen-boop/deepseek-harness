@@ -61,7 +61,7 @@
    display:contents [data-slot] div, so a declined renderer leaves the seat
    with a CHILDLESS wrapper instead of being :empty itself. Those seats are
    invisible but still stack the 16px column gap into a blank band between
-   the process card and the answer (实测: 10 seats ≈ 160px+). */
+   the process card and the answer (瀹炴祴: 10 seats 鈮?160px+). */
 .flowItem:has(> [data-slot]:empty) {
   display: none;
 }
@@ -70,8 +70,8 @@
   border-radius: 6px;
 }
 
-/* Turn container (对话体验重构 P1 + 过程卡 v1.1): one card per turn — header
-   轮号/状态/耗时, question area, bounded folded process card, document answer
+/* Turn container (瀵硅瘽浣撻獙閲嶆瀯 P1 + 杩囩▼鍗?v1.1): one card per turn 鈥?header
+   杞彿/鐘舵€?鑰楁椂, question area, bounded folded process card, document answer
    area, tail footer. Neutral tokens only; skins adapt via data-turn-* hooks. */
 .turnContainer {
   display: flex;
@@ -160,7 +160,7 @@
   padding: 0 14px 12px;
 }
 
-/* Breakpoint marker (路线 B): divider between the aborted segment and the
+/* Breakpoint marker (璺嚎 B): divider between the aborted segment and the
    resumed continuation inside one turn container. */
 .turnBreakpoint {
   display: flex;
@@ -178,8 +178,7 @@
   border-top: 1px dashed var(--dsw-alias-border-l2);
 }
 
-/* Selection still sets data-selected for details linkage; no outline —
-   tool rows match Think chrome (no selected ring). */
+/* Selection still sets data-selected for details linkage; no outline 鈥?   tool rows match Think chrome (no selected ring). */
 
 /* Turn activity keeps the former loader's one-line footprint. A pale
    brand-blue band sweeps from left to right; reduced-motion keeps it static. */
@@ -315,7 +314,7 @@
   border-color: transparent;
 }
 
-/* Breakpoint continuation entry (P3 续跑): one ghost button at the card's
+/* Breakpoint continuation entry (P3 缁窇): one ghost button at the card's
    bottom, only on the latest closed resumable turn. */
 .turnResume {
   display: flex;
@@ -338,100 +337,4 @@
   background: var(--dsw-alias-button-hover-fill);
   color: var(--dsw-alias-button-hover-fg);
   border-color: transparent;
-}
-
-/* Turn rail (对话体验重构 P3): zero-height sticky dock at the viewport top so
-   the rail never extends scrollHeight; the rail floats in the right gutter
-   beside the chat column (hugging the column edge like the to-bottom control,
-   pushed one rail-width further into the gutter). */
-.railDock {
-  position: sticky;
-  top: 18vh;
-  z-index: 8;
-  height: 0;
-  display: flex;
-  /* Do NOT stretch the rail to the dock's zero height — it sizes to its dot
-     list (capped by max-height) and overflows the dock downward. */
-  align-items: flex-start;
-  justify-content: flex-end;
-  padding-right: max(0px, calc((100% - var(--dsh-chat-content-width)) / 2 - 34px));
-  pointer-events: none;
-}
-
-.rail {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  /* 38vh keeps the pill clear of the right-bottom floating panels (版本历史/
-     用量监控, ~bottom 40vh zone); overflow stays reachable via the rail's
-     own scrollbox (scrollspy keeps the current dot in view). */
-  max-height: 38vh;
-  overflow-y: auto;
-  padding: 9px 6px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 100px;
-  background: var(--dsw-alias-button-floating-fill);
-  box-shadow: var(--dsw-shadow-lv2);
-  pointer-events: auto;
-  scrollbar-width: none;
-}
-
-.rail::-webkit-scrollbar {
-  display: none;
-}
-
-.railDot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: var(--dsw-alias-label-caption);
-  opacity: 0.55;
-  cursor: pointer;
-  transition: transform 120ms ease, opacity 120ms ease;
-}
-
-.railDot[data-state='running'] {
-  background: var(--dsw-static-deepseek-500);
-  opacity: 1;
-  animation: railDotPulse 1.2s ease-in-out infinite;
-}
-
-.railDot[data-state='interrupted'],
-.railDot[data-state='error'] {
-  background: var(--dsw-alias-state-error-primary);
-  opacity: 0.9;
-}
-
-/* Turns outside the loaded window: dimmed hollow dots that page history in. */
-.railDot[data-unloaded] {
-  width: 7px;
-  height: 7px;
-  background: transparent;
-  border: 1.5px solid var(--dsw-alias-border-l2);
-  opacity: 1;
-}
-
-.railDot[data-current] {
-  outline: 2px solid var(--dsw-static-deepseek-500);
-  outline-offset: 2px;
-  opacity: 1;
-}
-
-.railDot[data-loading] {
-  animation: railDotPulse 1.2s ease-in-out infinite;
-}
-
-.railDot:hover {
-  opacity: 1;
-  transform: scale(1.3);
-}
-
-@keyframes railDotPulse {
-  50% {
-    opacity: 0.3;
-  }
 }

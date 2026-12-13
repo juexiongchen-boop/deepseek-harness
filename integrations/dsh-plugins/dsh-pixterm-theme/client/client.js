@@ -4,7 +4,7 @@
  * Pixel Terminal Blue — a REGISTERED SKIN FAMILY: one light skin ("pixterm")
  * and one dark skin ("pixterm-dark"). Each registers itself into the theme
  * service's skin registry (registerSkin), and the single injected stylesheet
- * carries BOTH looks — VT323 / Press Start 2P fonts, CRT scanlines, sharp
+ * carries BOTH looks — system sans-serif UI fonts, CRT scanlines, sharp
  * corners, hard borders and offset shadows — around #4176E6.
  *
  * The two skins share ONE rule template (`buildCss`), differing in palette
@@ -14,8 +14,8 @@
  * (#e8edfb/#9db0d9/#adb2b8), #4176e6 accent borders + tab underline, #1f62ff
  * user bubble with hard 6px offset shadow, white composer card, #034188
  * floating pills, 6px radii — with the old pixel-terminal traits (scanlines,
- * Press Start 2P headings, text shadows, sharp corners, stepped transitions)
- * removed. VT323 typography stays: the Figma design itself specifies VT323.
+ * system sans-serif headings, text shadows, sharp corners, stepped transitions)
+ * removed. System sans-serif now replaces VT323 for UI text; code/terminal/ASCII keep monospace.
  *
  * Every rule is scoped to `body[data-ds-skin='pixterm']` or
  * `body[data-ds-skin='pixterm-dark']`, so a skin only paints while it is the
@@ -375,12 +375,14 @@ window.__ModuleLoader__.load({
         '}',
         S + ' textarea[data-phase] { background-color: transparent !important; }',
         '',
-        '/* user message bubble: frame + hard projection */',
+'/* user message bubble: theme-blue surface + white text + soft Gaussian elevation */',
         S + ' [data-time-hover-root]:not([data-turn-tail]) > div > div:last-child {',
-        '  background-color: ' + p.bubble + ' !important;',
+        '  background-color: #4176e6 !important;',
         '  border: 0 !important;',
         '  box-shadow: 6px 6px 0 ' + p.hardShadow + ' !important;',
         '}',
+        S + ' [data-time-hover-root]:not([data-turn-tail]) > div > div:last-child,',
+        S + ' [data-time-hover-root]:not([data-turn-tail]) > div > div:last-child * { color: #ffffff !important; }',
         '',
         '/* header + sidebar foot rows (direct trigger children only) */',
         S + ' header { background-color: ' + p.bgBase + ' !important; }',
@@ -429,11 +431,12 @@ window.__ModuleLoader__.load({
         '  color: ' + p.pressedFg + ' !important;',
         '}',
         '',
-        '/* pixel font + sharp corners everywhere */',
+        '/* system sans-serif font + sharp corners everywhere */',
         S + ' *, ' + S + ' *::before, ' + S + ' *::after {',
-        '  font-family: "VT323", "Microsoft YaHei", monospace !important;',
+        '  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;',
         '  border-radius: 0 !important;',
         '}',
+        S + ' code, ' + S + ' pre, ' + S + ' kbd, ' + S + ' samp, ' + S + ' [data-terminal] { font-family: "VT323", "Microsoft YaHei", monospace !important; }',
         S + ' { font-size: 17px; letter-spacing: 0.02em; }',
         '',
         '/* faint paper-CRT scanlines + soft vignette */',
@@ -446,9 +449,9 @@ window.__ModuleLoader__.load({
         '  background: radial-gradient(ellipse at 50% 40%, transparent 60%, ' + p.vignette + ' 100%);',
         '}',
         '',
-        '/* main headings: bold + accent (Press Start 2P + hard shadow) */',
+        '/* main headings: bold + accent (system sans-serif + hard shadow) */',
         S + ' h1, ' + S + ' h2, ' + S + ' [role="heading"][aria-level="1"], ' + S + ' [role="heading"][aria-level="2"] {',
-        '  font-family: "Press Start 2P", "VT323", "Microsoft YaHei", monospace !important;',
+        '  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;',
         '  font-weight: 700 !important;',
         '  color: ' + p.headingColor + ' !important;',
         '  text-shadow: 4px 4px 0 ' + p.headingShadow + ';',
@@ -599,8 +602,9 @@ window.__ModuleLoader__.load({
         '/* 2. radius system: 6px on everything (Figma cornerRadius=6), overriding the sharp-corner rule */',
         S + ' *, ' + S + ' *::before, ' + S + ' *::after { border-radius: 6px !important; }',
         '',
-        '/* 2b. global typography: VT323 everywhere; 时钟/ASCII 背景保留 VT323 */',
-        S + ' *, ' + S + ' *::before, ' + S + ' *::after { font-family: "VT323", "Microsoft YaHei", monospace !important; }',
+        '/* 2b. global typography: system sans-serif everywhere; 时钟/ASCII 背景保留 VT323 */',
+        S + ' *, ' + S + ' *::before, ' + S + ' *::after { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important; }',
+        S + ' code, ' + S + ' pre, ' + S + ' kbd, ' + S + ' samp, ' + S + ' [data-terminal] { font-family: "VT323", "Microsoft YaHei", monospace !important; }',
         '',
         '/* 3. typography per Figma: VT323 14px base, letter-spacing .34px */',
         S + ' { font-size: 14px !important; letter-spacing: 1px !important; }',
@@ -673,7 +677,7 @@ window.__ModuleLoader__.load({
         '',
         '/* 5b. session title (header breadcrumb current crumb) = 大正文: VT323 / 16px / #E8EDFB / 400 */',
         S + ' header nav button:disabled {',
-        '  font-family: "VT323", "Microsoft YaHei", monospace !important;',
+        '  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;',
         '  font-size: 16px !important;',
         '  font-weight: 400 !important;',
         '  letter-spacing: 1px !important;',
@@ -687,9 +691,9 @@ window.__ModuleLoader__.load({
         '       shell 用 .header::after 画了一条 border-l2 蓝线，这里去掉它 */',
         S + ' header::after { display: none !important; }',
         '',
-        '/* 6. headings: VT323, 行高 30px, 字距 .0208em */',
+        '/* 6. headings: system sans-serif, 行高 30px, 字距 .0208em */',
         S + ' h1, ' + S + ' h2, ' + S + ' h3, ' + S + ' h4, ' + S + ' h5, ' + S + ' h6, ' + S + ' [role="heading"] {',
-        '  font-family: "VT323", "Microsoft YaHei", monospace !important;',
+        '  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;',
         '  color: #ffd012 !important;',
         '  text-shadow: 3px 3px 0 rgba(8, 29, 56, 0.6) !important;',
         '  text-transform: none !important;',
@@ -701,8 +705,8 @@ window.__ModuleLoader__.load({
         S + ' h5, ' + S + ' [role="heading"][aria-level="5"] { font-size: 16px !important; font-weight: 600 !important; letter-spacing: 0.0208em !important; line-height: 30px !important; }',
         S + ' h6, ' + S + ' [role="heading"][aria-level="6"] { font-size: 14px !important; font-weight: 600 !important; letter-spacing: 0.0208em !important; line-height: 30px !important; }',
         '',
-        '/* 6b. markdown body: VT323 / #e0e0e0 / 16px / lh 28px; 重点 strong */',
-        S + ' [class*="markdown"] { font-family: "VT323", "Microsoft YaHei", monospace !important; color: #e0e0e0 !important; font-size: 16px !important; font-weight: 150 !important; line-height: 28px !important; letter-spacing: 1.5px !important; }',
+        '/* 6b. markdown body: system sans-serif / #e0e0e0 / 16px / lh 28px; 重点 strong */',
+        S + ' [class*="markdown"] { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important; color: #e0e0e0 !important; font-size: 16px !important; font-weight: 150 !important; line-height: 28px !important; letter-spacing: 1.5px !important; }',
         S + ' [class*="markdown"] strong { color: #afafaf !important; font-weight: 400 !important; }',
         '',
         '/* 6b2. spacing per Figma 319:2: 段落上下 3px, 标题上边距 36px, 列表左缩进 18px */',
@@ -743,7 +747,7 @@ window.__ModuleLoader__.load({
         '',
         '/* 7. user bubble per Figma 327:3: rgba(31,98,255,.8) bg + 24px 圆角 + 玻璃发光 (白外发光 + 蓝/白内发光) + 24px 内边距 */',
         S + ' [data-time-hover-root]:not([data-turn-tail]) > div > div:last-child {',
-        '  background-color: rgba(31, 98, 255, 0.8) !important;',
+        '  background-color: #4176e6 !important;',
         '  border: 0 !important;',
         '  border-radius: 24px !important;',
         '  padding: 24px !important;',
@@ -751,7 +755,7 @@ window.__ModuleLoader__.load({
         '}',
         S + ' [data-time-hover-root]:not([data-turn-tail]) > div > div:last-child,',
         S + ' [data-time-hover-root]:not([data-turn-tail]) > div > div:last-child * {',
-        '  color: ' + p.bubbleInk + ' !important;',
+        '  color: #ffffff !important;',
         '  font-family: "VT323", "Microsoft YaHei", monospace !important;',
         '  font-size: 16px !important;',
         '  font-weight: 200 !important;',
@@ -1881,11 +1885,9 @@ window.__ModuleLoader__.load({
         D + ' .W-zNGW_bottomPanel.W-zNGW_bottomPanel { border-top: 1px solid #2a3864 !important; }',
         '',
         '',
-        '/* 9. 对话轮次卡（2026-10-31 第四轮）：用户试去掉描边、只要投影——',
-        '      shell 的 .turnContainer 自带 border: 1px solid border-l2，这里显式清掉，',
-        '      层次由「2px 同色描边」单独承担：第十一轮按用户要求再次去掉投影。 */',
-        L + ' [data-turn-id] { border: 2px solid #b9cbf0 !important; background-color: #ffffff !important; box-shadow: none !important; }',
-        D + ' [data-turn-id] { border: 2px solid #0d1c3d !important; box-shadow: none !important; }',
+        '/* 9. 对话轮次卡：每个轮次独立成圆角卡片，轮次间距加大至 36px，并加深浅蓝柔影。 */',
+        L + ' [data-turn-id] { border: 0 !important; border-radius: 14px !important; margin-bottom: 36px !important; background-color: #ffffff !important; box-shadow: 0 0 0 12px #ffffff, 0 10px 28px rgba(65, 118, 230, 0.30), 0 3px 10px rgba(65, 118, 230, 0.18) !important; }',
+        D + ' [data-turn-id] { border: 0 !important; border-radius: 14px !important; margin-bottom: 36px !important; box-shadow: 0 10px 28px rgba(92, 157, 255, 0.32), 0 3px 10px rgba(92, 157, 255, 0.20) !important; }',
         '',
         '/* 10. 左栏图标列（知识图谱 / OpenMontage / 看板 / 插件管理 / 设置）：底色见下 */',
         '/* 图标列底色（展开 / 折叠同一套）：与聊天区 composer 背板同源的蓝白渐变；',

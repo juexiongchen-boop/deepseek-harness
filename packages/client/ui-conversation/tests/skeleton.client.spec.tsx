@@ -258,11 +258,13 @@ function mount(
 }
 
 describe('Hero chrome', () => {
+
   it('renders the headline through the hero locale seat without the preview badge', () => {
     const view = render(<HeroShell t={makeTranslate(en, commonEn)} />)
     expect(view.getByText('Into the Unknown')).toBeTruthy()
     expect(view.queryByText('Preview')).toBeNull()
   })
+
 })
 
 describe('ConversationRoot resident composer', () => {
